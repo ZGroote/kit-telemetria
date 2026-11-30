@@ -5,7 +5,8 @@
    Funciona também em sites de uma página só (React, Next, Vue): troca de rota conta como página.
 
    Uso (antes dos outros scripts da página):
-     <script src="telemetria.js" data-projeto="meu-site"></script>
+     <script src="telemetria.js" data-projeto="meu-site"
+             data-endpoint="https://SEU-ID.supabase.co/functions/v1/coletar"></script>
    Seções: <section id="..."> ou qualquer elemento com data-secao="nome".
    Nome fixo de um botão/link: data-tel="nome".   Área ignorada: data-telemetry-mask.
    Meta:   Telemetria.goal('compra', { valor: 99.9 })
@@ -15,12 +16,14 @@
    O que coletar (e reconhecer quem volta, com Telemetria.consentir()) se escolhe na aba Configurações do painel. */
 (function () {
   'use strict';
-  var COLETA = 'https://SEU-PROJETO.supabase.co/functions/v1/coletar';   // <- troque SEU-PROJETO pelo ID do seu projeto Supabase
   var nada = function () {};
   var script = document.currentScript;
+  // Endereço da coleta: data-endpoint no <script> ou, se preferir, troque SEU-PROJETO aqui.
+  var COLETA = (script && script.getAttribute('data-endpoint')) || 'https://SEU-PROJETO.supabase.co/functions/v1/coletar';
   var projeto = script && script.getAttribute('data-projeto');
   if (!projeto || window.Telemetria) return;
   window.Telemetria = { etapa: nada, evento: nada, goal: nada, consentir: nada, revogar: nada };
+  if (COLETA.indexOf('SEU-PROJETO') >= 0) return console.warn('[telemetria] falta data-endpoint="https://SEU-ID.supabase.co/functions/v1/coletar" no <script>');
 
   // ?telemetria=off vale já nesta página, mesmo se o navegador bloquear o armazenamento
   var q = new URLSearchParams(location.search), modo = q.get('telemetria'), desligado = modo === 'off';

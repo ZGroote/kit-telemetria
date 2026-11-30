@@ -71,8 +71,10 @@ painel (1 arquivo HTML) ──GET + chave──> função "relatorio" ──> re
 
 1. Crie um projeto grátis no Supabase e rode as migrações de `supabase/migrations/`.
 2. Publique as funções `coletar` e `relatorio` e crie a chave do painel.
-3. Ponha `<script src="telemetria.js" data-projeto="meu-site"></script>` no `<head>` do site.
-4. Abra `painel/index.html`, cole a chave e acompanhe.
+3. Ponha `<script src="telemetria.js" data-projeto="meu-site" data-endpoint="https://SEU-ID.supabase.co/functions/v1/coletar"></script>` no `<head>` do site.
+4. Abra `painel/index.html`, informe o endereço do projeto e a chave, e acompanhe.
+
+Nenhum arquivo do kit precisa ser editado: o endereço do servidor vai no `<script>` e na entrada do painel.
 
 O passo a passo completo, com os comandos e um caminho só pelo navegador (sem terminal), está no manual abaixo.
 
@@ -160,8 +162,9 @@ Abra o terminal **dentro desta pasta** e siga:
    O `--no-verify-jwt` é necessário: os visitantes do site não fazem login.
    A proteção vem do cadastro de sites (coletar) e da chave (relatorio).
 
-6. **Aponte o script e o painel para o seu servidor:** troque `SEU-PROJETO` pelo seu ID em
-   `sdk/telemetria.js` (linha `var COLETA = …`) e em `painel/index.html` (linha `const API = …`).
+6. **Não precisa editar código.** O endereço do servidor vai no próprio `<script>` do site (`data-endpoint`, seção 5)
+   e o painel pergunta o endereço na entrada, junto com a chave. Assim, atualizar o kit é só trocar os arquivos.
+   (Opcional: para o painel não perguntar, troque `SEU-PROJETO` pelo seu ID na linha `const API_FIXA = …` de `painel/index.html`.)
 
 7. **Teste** (opcional, recomendado):
    ```
@@ -181,7 +184,6 @@ Abra o terminal **dentro desta pasta** e siga:
      `regras.ts` com o conteúdo de `_shared/regras.ts` e troque, no `index.ts`, `'../_shared/regras.ts'` por `'./regras.ts'`.
    - Em cada uma, nas configurações, **desligue "Verify JWT"**.
 4. **Edge Functions → Secrets**: crie `RELATORIO_CHAVE` com uma senha longa e aleatória (32+ letras e números).
-5. Faça o passo 6 da seção 3A.
 
 ---
 
@@ -212,8 +214,11 @@ Depois disso, domínios, dias de retenção e o que coletar se mudam pelo painel
 1. Copie `sdk/telemetria.js` para a pasta do site.
 2. No `<head>` de cada página, **antes dos outros scripts**:
    ```html
-   <script src="telemetria.js" data-projeto="loja"></script>
+   <script src="telemetria.js" data-projeto="loja"
+           data-endpoint="https://SEU-ID.supabase.co/functions/v1/coletar"></script>
    ```
+   `data-projeto` é o `id` cadastrado na seção 4; `data-endpoint` é o endereço da função `coletar` do seu projeto.
+   (Prefere não repetir o endereço em cada página? Troque `SEU-PROJETO` na linha `var COLETA = …` do arquivo e omita o `data-endpoint`.)
 3. Pronto: visitas, origem, aparelho, tempo, rolagem, cliques, erros e velocidade já são medidos.
    Em sites React/Next/Vue, a troca de rota já conta como página nova, sem configurar nada.
 
@@ -307,7 +312,8 @@ cookie (EDPB, Diretrizes 2/2023): exige o mesmo consentimento. Por isso o kit n�
 1. Abra `painel/index.html` no navegador (duplo clique já funciona).
    Para acessar de qualquer lugar, publique esse arquivo em qualquer hospedagem estática
    (GitHub Pages, Netlify, Cloudflare Pages…). Ele não contém segredo nenhum.
-2. Cole a **chave do relatório** (do passo 4). Ela fica salva só naquele navegador.
+2. Informe o **endereço do projeto** (`https://SEU-ID.supabase.co`, ou só o ID) e a **chave do relatório** (do passo 4).
+   Os dois ficam salvos só naquele navegador.
 3. Escolha o site, o período (ou "Personalizado") e, se quiser, filtre por página, fonte ou aparelho.
    Clicar numa fonte ou página da tabela também filtra.
 
@@ -437,7 +443,8 @@ delete from projetos where id = 'loja';
 Cada versão roda por cima da anterior sem perder dados:
 1. rode `npx supabase db push` (ou cole no SQL Editor, em ordem, só as migrações que você ainda não rodou);
 2. publique as duas funções de novo (passo 5);
-3. troque o `telemetria.js` dos sites e o `index.html` do painel pelos novos (mantendo o seu `SEU-PROJETO`).
+3. troque o `telemetria.js` dos sites e o `index.html` do painel pelos novos (se você tinha trocado `SEU-PROJETO`
+   dentro deles em vez de usar `data-endpoint`, troque de novo).
 
 Visitas de antes da v2 continuam no relatório; elas só não têm visitante do dia nem meio.
 
@@ -453,7 +460,8 @@ Visitas de antes da v2 continuam no relatório; elas só não têm visitante do 
 | `coletar` responde **429** | Passou do limite de envios por minuto (seção 9). Em uso normal não acontece. |
 | `coletar` responde **401** | A função foi publicada sem `--no-verify-jwt` (ou com "Verify JWT" ligado). |
 | `coletar` responde **500** | Faltou rodar alguma migração: a coleta nova precisa de todas (veja "Atualizar para uma versão nova"). Os *Logs* da função dizem qual tabela ou coluna falta. |
-| Nenhum pedido `coletar` aparece | O script não carregou (caminho errado no `src`), falta `data-projeto`, você está com `?telemetria=off` ativo, ou um bloqueador barrou. |
+| Nenhum pedido `coletar` aparece | O script não carregou (caminho errado no `src`), falta `data-projeto` ou `data-endpoint` (o console do F12 avisa), você está com `?telemetria=off` ativo, ou um bloqueador barrou. |
+| Painel diz "Não consegui falar com esse endereço" | Endereço do projeto errado na entrada do painel, ou a função `relatorio` não foi publicada. |
 | Painel diz "chave inválida" | A chave colada é diferente da `RELATORIO_CHAVE` (confira espaços no começo/fim), ou o segredo não foi criado. |
 | Projeto parou de responder | Plano grátis pausado por inatividade: restaure no painel do Supabase. |
 

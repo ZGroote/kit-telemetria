@@ -6,11 +6,11 @@ import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
 
 const SDK = readFileSync(new URL('./sdk/telemetria.js', import.meta.url), 'utf8');
-const COLETA = SDK.match(/var COLETA = '([^']+)'/)[1];
+const COLETA = 'https://coleta.teste/functions/v1/coletar';
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
 const TUDO = { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off' };
 const pagina = (corpo = '') => `<!doctype html><html><head><title>Teste</title>
-<script src="/telemetria.js" data-projeto="teste"></script></head><body>${corpo}</body></html>`;
+<script src="/telemetria.js" data-projeto="teste" data-endpoint="${COLETA}"></script></head><body>${corpo}</body></html>`;
 
 const navegador = await chromium.launch({ args: ['--disable-blink-features=AutomationControlled'] });
 // Abre um "site" em https://site.teste com o script e devolve os lotes que ele enviou.
@@ -119,6 +119,18 @@ for (const caso of [{ url: 'https://site.teste/?telemetria=off' }, { ua: 'Mozill
   const t = await abrir({ ua: 'Mozilla/5.0 (Linux; Android 10; Cubot X19) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36' });
   await t.fechar();
   assert.ok(t.eventos().some((e) => e.tipo === 'view'));
+  await t.c.close();
+}
+
+// 9) sem data-endpoint (e sem trocar SEU-PROJETO no arquivo): avisa no console, não envia nada e a API existe
+{
+  const t = await abrir({ html: pagina().replace(/ data-endpoint="[^"]+"/, '') });
+  const avisos = []; t.pg.on('console', (m) => avisos.push(m.text()));
+  await t.pg.reload(); await t.pg.waitForTimeout(300);
+  await t.pg.evaluate(() => Telemetria.goal('x'));
+  await t.fechar();
+  assert.equal(t.lotes.length, 0);
+  assert.ok(avisos.some((a) => a.includes('data-endpoint')), 'avisa que falta data-endpoint');
   await t.c.close();
 }
 

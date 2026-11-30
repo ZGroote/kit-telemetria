@@ -79,17 +79,25 @@ button:disabled{opacity:.65;cursor:default}
 </header>
 <div id="demo" hidden>Modo demonstração: dados inventados de um site fictício (exemplo.com.br).</div>
 <form id="entrar" hidden>
-  <p>Cole a chave do relatório (fica salva só neste navegador).</p>
-  <input id="chave" type="password" autocomplete="off" required>
+  <p id="entrar-texto">Cole a chave do relatório (fica salva só neste navegador).</p>
+  <input id="servidor" placeholder="https://SEU-ID.supabase.co" aria-label="Endereço do projeto Supabase" autocomplete="url" hidden>
+  <input id="chave" type="password" autocomplete="off" required aria-label="Chave do relatório">
   <button>Entrar</button>
 </form>
 <main id="main"></main>
 <script>
-const API = 'https://SEU-PROJETO.supabase.co/functions/v1/relatorio';
+// Opcional: troque SEU-PROJETO pelo ID do seu projeto para o painel não perguntar o endereço.
+const API_FIXA = 'https://SEU-PROJETO.supabase.co/functions/v1/relatorio';
+const PERGUNTAR = API_FIXA.includes('SEU-PROJETO');
 const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 const ler = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const gravar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+// "abc123", "https://abc123.supabase.co" ou o endereço completo da função
+const apiDe = (v) => { v = v.trim().replace(/\/+$/, '');
+  return !v ? '' : !/^https?:\/\//.test(v) ? `https://${v}.supabase.co/functions/v1/relatorio`
+    : /\/relatorio$/.test(v) ? v : v + '/functions/v1/relatorio'; };
+let API = PERGUNTAR ? apiDe(ler('tel-servidor') || '') : API_FIXA;
 let chave = ler('tel-chave') || '';
 let prefs = {}; try { prefs = JSON.parse(ler('tel-prefs')) || {}; } catch (e) {}
 
@@ -158,16 +166,24 @@ const card = (titulo, valor, ...extra) => h('div', { className: 'card' }, h('b',
 
 async function pedir(qs, opcoes = {}) {
   if (DEMO) return qs.includes('projeto=') ? REL : [{ id: 'demo', nome: 'exemplo.com.br', sessoes: REL.resumo.sessoes }];
-  const r = await fetch(`${API}${qs}`, { ...opcoes, headers: { 'x-chave': chave, ...opcoes.headers } });
-  if (r.status === 401) { try { localStorage.removeItem('tel-chave'); } catch (e) {} chave = ''; mostrarEntrar(); throw new Error('chave'); }
+  const r = await fetch(`${API}${qs}`, { ...opcoes, headers: { 'x-chave': chave, ...opcoes.headers } }).catch((e) => {
+    if (PERGUNTAR) { mostrarEntrar('Não consegui falar com esse endereço. Confira o endereço do projeto.'); throw new Error('chave'); }
+    throw e;
+  });
+  if (r.status === 401) { try { localStorage.removeItem('tel-chave'); } catch (e) {} chave = ''; mostrarEntrar('Chave inválida.'); throw new Error('chave'); }
   if (!r.ok) {
     const erro = await r.json().catch(() => null);
     throw new Error(erro?.erro || 'HTTP ' + r.status);
   }
   return r.json();
 }
-function mostrarEntrar() {
+function mostrarEntrar(aviso) {
   $('entrar').hidden = false;
+  $('entrar-texto').textContent = (aviso ? aviso + ' ' : '') + (PERGUNTAR
+    ? 'Informe o endereço do seu projeto Supabase e a chave do relatório (ficam salvos só neste navegador).'
+    : 'Cole a chave do relatório (fica salva só neste navegador).');
+  $('servidor').hidden = !PERGUNTAR; $('servidor').required = PERGUNTAR;
+  if (PERGUNTAR && !$('servidor').value) $('servidor').value = ler('tel-servidor') || '';
   fecharConfig();
   botaoConfig.disabled = true;
   seq++;
@@ -175,6 +191,7 @@ function mostrarEntrar() {
 }
 $('entrar').onsubmit = (e) => {
   e.preventDefault(); chave = $('chave').value.trim(); gravar('tel-chave', chave);
+  if (PERGUNTAR) { gravar('tel-servidor', $('servidor').value.trim()); API = apiDe($('servidor').value); }
   $('entrar').hidden = true; iniciar().catch(erroTela);
 };
 const erroTela = (e) => e.message !== 'chave' && relatorio.replaceChildren(h('p', { className: 'ruim' }, 'Erro: ' + e.message));
@@ -209,7 +226,7 @@ function ajustarPeriodo() {
 }
 
 async function iniciar() {
-  if (!chave && !DEMO) return mostrarEntrar();
+  if ((!chave || !API) && !DEMO) return mostrarEntrar();
   const d = $('dias').value;
   const projetos = await pedir(`?dias=${d === 'p' ? 365 : d}`);
   botaoConfig.disabled = !projetos.length;
