@@ -292,3 +292,9 @@ delete from projetos where id = 'loja';
 - `relatorio` exige a chave e compara sem vazar tempo.
 - O painel monta a tela sem `innerHTML`: texto vindo do site nunca vira código.
 - Não há limite de envios por IP. Se aparecer spam, adicione um contador por minuto na função `coletar`.
+
+---
+
+## Licença
+
+MIT: pode usar, copiar, modificar e distribuir à vontade, inclusive em projetos comerciais. Veja `LICENSE`.
