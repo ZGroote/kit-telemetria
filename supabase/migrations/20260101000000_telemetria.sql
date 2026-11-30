@@ -25,10 +25,10 @@ alter table public.projetos enable row level security;
 alter table public.eventos  enable row level security;
 
 -- Cadastre aqui seus sites (troque pelos seus domínios, com e sem www).
--- "teste" aceita qualquer origem: serve só para o teste.mjs e para experimentar.
+-- "teste" só aceita https://teste.invalid (domínio reservado, nenhum site real tem): serve para o teste.mjs.
 insert into public.projetos (id, nome, origens) values
   ('meu-site', 'Meu site', array['https://exemplo.com.br','https://www.exemplo.com.br','http://localhost:*']),
-  ('teste',    'Testes',   '{}');
+  ('teste',    'Testes',   array['https://teste.invalid']);
 
 -- Relatório de um projeto num período. "tempo" chega acumulado várias vezes
 -- por página (ao trocar de aba, ao sair): vale sempre o maior valor de cada pv.

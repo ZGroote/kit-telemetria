@@ -190,7 +190,9 @@ Abra o terminal **dentro desta pasta** e siga:
 ## 4. Cadastrar um site
 
 Cada site é um **projeto** com uma lista de **origens** (os endereços de onde ele pode enviar dados).
-Envio vindo de um endereço fora da lista é recusado. Isso impede que outra pessoa encha seu banco de lixo.
+Envio vindo de um endereço fora da lista é recusado. Isso impede que outros sites usem o seu projeto.
+Um programa rodando fora do navegador consegue falsificar a origem; contra isso valem o limite de envios por minuto
+e o filtro de robôs (seção 9).
 
 **Criar** um site novo é pelo **SQL Editor** do Supabase:
 
@@ -204,8 +206,9 @@ Depois disso, domínios, dias de retenção e o que coletar se mudam pelo painel
 - O `id` usa só letras minúsculas, números e hífen (é o que vai no `data-projeto`).
 - Coloque **com e sem `www`** se o site abre dos dois jeitos.
 - `'http://localhost:*'` aceita qualquer porta local, útil enquanto desenvolve.
-- Lista vazia (`'{}'`) aceita qualquer origem. Use só para testes. O projeto `teste`, criado pela primeira migração, vem assim:
-  depois de rodar o `teste.mjs`, apague-o (`delete from projetos where id = 'teste';`) ou dê a ele uma lista de domínios.
+- Lista vazia (`'{}'`) aceita qualquer origem. Use só para testes.
+- O projeto `teste`, criado pela primeira migração, só aceita `https://teste.invalid`: um domínio reservado que
+  nenhum site real tem. Serve para o `teste.mjs`; se não for usar, pode apagar (`delete from projetos where id = 'teste';`).
 - A coleta guarda a lista em memória por 1 minuto: mudanças valem em até 60 s.
 
 ---
@@ -478,7 +481,7 @@ Visitas de antes da v2 continuam no relatório; elas só não têm visitante do 
 - As tabelas têm RLS ligado **sem nenhuma política**: ninguém lê nem escreve direto no banco.
   Só as duas funções, com a chave de serviço do próprio Supabase, acessam. As funções do banco que leem ou gravam
   dados também não podem ser chamadas pela chave pública.
-- `coletar` aceita apenas projetos e origens cadastrados (lembre de fechar o projeto `teste`, seção 4), apenas os campos conhecidos de cada tipo,
+- `coletar` aceita apenas projetos e origens cadastrados, apenas os campos conhecidos de cada tipo,
   com tamanho limitado (64 KB por envio, 60 eventos, textos cortados) e com limite por minuto.
 - O IP nunca é gravado (nem no limite por minuto, que usa o mesmo código com sal); o sal do código diário é aleatório e apagado no dia seguinte.
 - `relatorio` (ler relatório e ler/salvar configurações) exige a chave.

@@ -11,7 +11,7 @@ const c = (p) => `/t${run}${p}`;
 const id = (s) => (s + run + 'xxxxxxxx').slice(0, 20);
 
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36';
-async function coletar(sessao, eventos, { projeto = 'teste', origem = 'https://qualquer.site', ua = CHROME, extra = {}, pessoa } = {}) {
+async function coletar(sessao, eventos, { projeto = 'teste', origem = 'https://teste.invalid', ua = CHROME, extra = {}, pessoa } = {}) {
   const r = await fetch(`${BASE}/coletar`, {
     method: 'POST', headers: { 'content-type': 'text/plain', origin: origem, 'user-agent': ua, ...extra },
     body: JSON.stringify({ projeto, sessao, eventos, ...(pessoa ? { pessoa } : {}) }),
