@@ -65,17 +65,40 @@ Só as Edge Functions, com a service role, acessam.
 9. **Migração aplicada não se edita.** Mudança no banco = arquivo novo em `supabase/migrations/` com nome maior, que roda por cima sem perder dados.
 10. **Nenhum dado pessoal no repositório**: use `meu-site`, `exemplo.com.br`, `SEU-ID`, `SEU-PROJETO`.
 
+### Quais testes garantem cada regra
+
+A documentação não garante nada sozinha: as regras acima são conferidas a cada push, e uma mudança que quebre alguma reprova.
+
+| Regra | Teste |
+|---|---|
+| 1. IP nunca gravado | `teste-sql.mjs`: depois de várias coletas, nenhuma linha de nenhuma tabela contém os IPs usados |
+| 2. Sem identificação sem consentimento | `teste-sdk.mjs` (cenário 6) no navegador e `teste.mjs` no servidor |
+| 3. Máscara de textos | `teste-regras.mjs` (e-mail, CPF, telefone, UUID, token, JWT) |
+| 4. Só campos conhecidos | `teste-regras.mjs` (`limpar`) e `teste.mjs` |
+| 5. Sem URL com parâmetros | `teste-sdk.mjs` (cenário 1: o valor do `fbclid` não sai do navegador) |
+| 6. Nada digitado sai do navegador | `teste-sdk.mjs` (cenário 9) |
+| 7. Painel sem `innerHTML` | CI: `grep` em `painel/index.html` e `sdk/telemetria.js` |
+| 8. Desligado = não coletado | `teste-sdk.mjs` (cenário 5), `teste-regras.mjs` e `teste.mjs` |
+| Funções SQL fechadas para a chave pública | `teste-sql.mjs` |
+
 ## Rodar os testes
 
+Versões fixas: dependências dos testes no `package-lock.json`, das funções no `deno.lock`, Deno e Supabase CLI no workflow.
+
 ```
-npm i --no-save @electric-sql/pglite playwright && npx playwright install chromium
-node teste-regras.mjs     # regras.ts (Node 23.6+, lê TypeScript direto)
-node teste-sql.mjs        # migrações e relatório num Postgres em memória (PGlite)
-node teste-sdk.mjs        # script num Chromium de verdade, site e coleta simulados
-deno check supabase/functions/coletar/index.ts supabase/functions/relatorio/index.ts
+npm ci && npx playwright install chromium
+npm test                  # teste-regras.mjs + teste-sql.mjs + teste-sdk.mjs
+deno check --node-modules-dir=none supabase/functions/coletar/index.ts supabase/functions/relatorio/index.ts
 ```
 
-O CI (`.github/workflows/testes.yml`) roda tudo isso a cada push. `teste.mjs` só roda à mão, contra um projeto real.
+- `teste-regras.mjs`: `regras.ts` (Node 23.6+, lê TypeScript direto).
+- `teste-sql.mjs`: migrações e relatório num Postgres em memória (PGlite).
+- `teste-sdk.mjs`: o script num Chromium de verdade, com site e coleta simulados.
+- `teste.mjs`: ponta a ponta, com as funções e o banco de verdade. O CI roda contra um Supabase local (Docker);
+  à mão, rode contra o seu projeto (`TEL_URL` e `TEL_CHAVE`, README seção 3A). Duas checagens de IP falsificado
+  só valem no Supabase hospedado, porque dependem da Cloudflare, e são puladas no local.
+
+O CI (`.github/workflows/testes.yml`) roda tudo isso a cada push e pull request, sem segredos.
 
 ## Como estender
 

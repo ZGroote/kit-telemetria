@@ -10,6 +10,9 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 - `examples/`: instalação em HTML, WordPress, Next.js, React (Vite), Vue e banner de consentimento.
 - `README.en.md`: apresentação em inglês.
 - Testes sem servidor no repositório (`teste-regras.mjs`, `teste-sql.mjs`) e validação automática a cada push (`.github/workflows/testes.yml`).
+- O `teste.mjs` (ponta a ponta) roda no CI contra um Supabase local, sem segredos.
+- Testes das regras de privacidade: IP nunca no banco, texto digitado nunca sai do navegador, painel sem `innerHTML`.
+- Versões fixas: `package-lock.json`, `deno.lock`, Deno e Supabase CLI no workflow.
 
 ### Corrigido
 - Tipos em `regras.ts` que o `deno check` recusava (não afetava o funcionamento).
