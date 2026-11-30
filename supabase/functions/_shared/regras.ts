@@ -1,0 +1,144 @@
+// Regras sem dependências: o que cada tipo de evento pode trazer, quem é robô
+// e de onde veio a visita. Ficam aqui para poderem ser testadas fora do Supabase.
+
+export type Campo = 'n' | 's' | 'mapa' | 'lista' | 'props';
+export const TIPOS: Record<string, Record<string, Campo>> = {
+  view: { titulo: 's', ref: 's', utm: 'props', clid: 's', disp: 's', nav: 's', so: 's', largura: 'n' },
+  tempo: { ativo_s: 'n', rolagem: 'n', secoes: 'mapa', lcp: 'n', cls: 'n', inp: 'n', ttfb: 'n', carga: 'n' },
+  clique: { alvo: 's', tag: 's' },
+  erro: { msg: 's', fonte: 's' },
+  etapa: { nome: 's', ordem: 'n' },
+  inventario: { alvos: 'lista' },
+  evento: { nome: 's', props: 'props' },
+  goal: { nome: 's', props: 'props' },
+};
+
+// Só chaves próprias: "constructor" ou "__proto__" não podem virar tipo, fonte ou meio.
+export const de = <T>(mapa: Record<string, T>, k: string): T | undefined => (Object.hasOwn(mapa, k) ? mapa[k] : undefined);
+
+// Todo texto gravado passa por aqui: corta o tamanho e mascara e-mail e números longos
+// (CPF, telefone, cartão) que escapem numa mensagem de erro, endereço ou propriedade.
+export const texto = (v: unknown, max = 200) => String(v)
+  .replace(/[^\s@/?#&=]+@[^\s@/?#&=]+\.[a-z]{2,}/gi, '[email]')
+  .replace(/\d[\d .()-]{7,}\d/g, '[numero]')
+  .slice(0, max);
+const numero = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(v, 1e7)) : undefined);
+
+// props: até 10 campos curtos (texto, número ou sim/não). Nada aninhado.
+function props(v: object) {
+  return Object.fromEntries(Object.entries(v).slice(0, 10).flatMap(([c, x]) => {
+    if (typeof x === 'string') return [[texto(c, 40), texto(x, 100)]];
+    if (typeof x === 'boolean') return [[texto(c, 40), x]];
+    if (typeof x === 'number' && Number.isFinite(x)) return [[texto(c, 40), Math.max(-1e9, Math.min(x, 1e9))]];
+    return [];
+  }));
+}
+
+export function limpar(spec: Record<string, Campo>, d: Record<string, unknown>) {
+  const out: Record<string, unknown> = {};
+  for (const [k, tipo] of Object.entries(spec)) {
+    const v = d?.[k];
+    if (v == null) continue;
+    const objeto = typeof v === 'object' && !Array.isArray(v);
+    if (tipo === 's') out[k] = texto(v);
+    else if (tipo === 'n') { const n = numero(v); if (n !== undefined) out[k] = n; }
+    else if (tipo === 'props' && objeto) out[k] = props(v as object);
+    else if (tipo === 'mapa' && objeto) {
+      out[k] = Object.fromEntries(Object.entries(v as object).slice(0, 40)
+        .map(([s, n]) => [texto(s, 60), numero(n)]).filter(([, n]) => n !== undefined));
+    } else if (tipo === 'lista' && Array.isArray(v)) out[k] = v.slice(0, 150).map((s) => texto(s, 80));
+  }
+  return out;
+}
+
+// Robôs, pré-visualizações de link e ferramentas automáticas. O script já filtra no navegador;
+// aqui pega quem chama a função direto.
+// Cuidado com "bot" solto: existe celular da marca Cubot. Robô de verdade traz "bot/", "bot-"
+// ou um endereço http no identificador; navegador de gente nunca traz.
+export const ROBO = /bot\/|bot-|\bbot\b|telegrambot|https?:\/\/|crawl|spider|slurp|headless|lighthouse|preview|facebookexternalhit|whatsapp\/|python|curl\/|wget|go-http|java\/|axios|node-fetch|okhttp|scrapy|phantom|selenium|puppeteer|playwright/i;
+export const eRobo = (ua: string) => !ua || ROBO.test(ua);
+
+// ---- de onde veio a visita ----
+// Ordem: utm_source > identificador de clique (fbclid, gclid…) > site anterior > navegador de app > direto.
+type Origem = { fonte: string; meio: string; campanha: string };
+
+const APELIDOS: Record<string, string> = {
+  ig: 'instagram', insta: 'instagram', fb: 'facebook', yt: 'youtube', tw: 'twitter', x: 'twitter',
+  wpp: 'whatsapp', zap: 'whatsapp', whats: 'whatsapp', wa: 'whatsapp', li: 'linkedin', tt: 'tiktok',
+  adwords: 'google', 'google ads': 'google', googleads: 'google',
+};
+const MEIOS: Record<string, string> = {
+  cpc: 'pago', ppc: 'pago', paid: 'pago', pago: 'pago', ads: 'pago', paidsocial: 'pago', paid_social: 'pago', 'paid-social': 'pago',
+  email: 'email', 'e-mail': 'email', newsletter: 'email', social: 'social', organic_social: 'social', referral: 'indicacao',
+};
+// identificador de clique -> [fonte, meio]
+const CLIQUES: Record<string, [string, string]> = {
+  gclid: ['google', 'pago'], gbraid: ['google', 'pago'], wbraid: ['google', 'pago'], srsltid: ['google', 'busca'],
+  msclkid: ['bing', 'pago'], ttclid: ['tiktok', 'pago'], li_fat_id: ['linkedin', 'pago'], twclid: ['twitter', 'pago'],
+  yclid: ['yandex', 'pago'], fbclid: ['facebook', 'social'], igshid: ['instagram', 'social'], igsh: ['instagram', 'social'],
+  epik: ['pinterest', 'social'],
+};
+// site anterior (sem "www.") -> [fonte, meio]. A primeira regra que bate vale.
+const SITES: [RegExp, string, string][] = [
+  [/(^|\.)gemini\.google\.com$/, 'gemini', 'ia'],
+  [/(^|\.)mail\.google\.com$|^com\.google\.android\.gm$/, 'gmail', 'email'],
+  // domínio do país no fim (google.com, google.com.br, google.de); "google.exemplo.com" não conta
+  [/(^|\.)google\.(com|[a-z]{2})(\.[a-z]{2})?$|^com\.google\.android\.googlequicksearchbox$/, 'google', 'busca'],
+  [/(^|\.)bing\.com$/, 'bing', 'busca'],
+  [/(^|\.)duckduckgo\.com$/, 'duckduckgo', 'busca'],
+  [/(^|\.)yahoo\.(com|[a-z]{2})(\.[a-z]{2})?$/, 'yahoo', 'busca'],
+  [/(^|\.)ecosia\.org$/, 'ecosia', 'busca'],
+  [/^search\.brave\.com$/, 'brave', 'busca'],
+  [/(^|\.)yandex\.(com|ru)$/, 'yandex', 'busca'],
+  [/(^|\.)instagram\.com$/, 'instagram', 'social'],
+  [/(^|\.)(facebook\.com|fb\.com|fb\.me|messenger\.com)$/, 'facebook', 'social'],
+  [/(^|\.)(t\.co|x\.com|twitter\.com)$/, 'twitter', 'social'],
+  [/(^|\.)(linkedin\.com|lnkd\.in)$/, 'linkedin', 'social'],
+  [/(^|\.)(youtube\.com|youtu\.be)$/, 'youtube', 'social'],
+  [/(^|\.)tiktok\.com$/, 'tiktok', 'social'],
+  [/(^|\.)pinterest\.(com|[a-z]{2})(\.[a-z]{2})?$/, 'pinterest', 'social'],
+  [/(^|\.)reddit\.com$/, 'reddit', 'social'],
+  [/(^|\.)threads\.(net|com)$/, 'threads', 'social'],
+  [/(^|\.)(whatsapp\.com|wa\.me)$/, 'whatsapp', 'social'],
+  [/(^|\.)(t\.me|telegram\.org)$/, 'telegram', 'social'],
+  [/(^|\.)linktr\.ee$/, 'linktree', 'social'],
+  [/(^|\.)(chatgpt\.com|openai\.com)$/, 'chatgpt', 'ia'],
+  [/(^|\.)perplexity\.ai$/, 'perplexity', 'ia'],
+  [/(^|\.)claude\.ai$/, 'claude', 'ia'],
+  [/(^|\.)copilot\.microsoft\.com$/, 'copilot', 'ia'],
+  [/(^|\.)(outlook\.live\.com|outlook\.office\.com|outlook\.office365\.com)$/, 'outlook', 'email'],
+];
+// Navegador embutido em app: quem toca num link dentro do Instagram/Facebook/TikTok
+// abre o site num navegador do próprio app, que quase nunca informa o site anterior.
+const APPS: [RegExp, string][] = [
+  [/Instagram/, 'instagram'], [/FBAN|FBAV|FB_IAB|FBIOS/, 'facebook'], [/musical_ly|BytedanceWebview|TikTok/i, 'tiktok'],
+  [/LinkedInApp/, 'linkedin'], [/Snapchat/, 'snapchat'], [/Pinterest/, 'pinterest'], [/\bLine\//, 'line'], [/\bGSA\//, 'google'],
+];
+const MEIO_DA_FONTE: Record<string, string> = Object.fromEntries([
+  ...SITES.map(([, f, m]) => [f, m]), ...APPS.map(([, f]) => [f, 'social']), ['google', 'busca'],
+]);
+
+const minusculo = (v: unknown) => (typeof v === 'string' ? v.trim().toLowerCase().slice(0, 100) : '');
+
+export function origemDaVisita(d: Record<string, unknown>, ua: string): Origem {
+  const utm = (d.utm && typeof d.utm === 'object' ? d.utm : {}) as Record<string, unknown>;
+  const campanha = minusculo(utm.campaign);
+  const app = APPS.find(([re]) => re.test(ua))?.[1];
+
+  const fonteUtm = minusculo(utm.source);
+  if (fonteUtm) {
+    const fonte = de(APELIDOS, fonteUtm) ?? fonteUtm;
+    const meio = minusculo(utm.medium);
+    return { fonte, meio: de(MEIOS, meio) ?? (meio || de(MEIO_DA_FONTE, fonte) || 'outro'), campanha };
+  }
+  const clique = de(CLIQUES, minusculo(d.clid));
+  if (clique) return { fonte: clique[0] === 'facebook' && app === 'instagram' ? 'instagram' : clique[0], meio: clique[1], campanha };
+
+  const ref = minusculo(d.ref).replace(/^www\./, '');
+  if (ref && ref !== 'direto') {
+    const site = SITES.find(([re]) => re.test(ref));
+    return site ? { fonte: site[1], meio: site[2], campanha } : { fonte: ref, meio: 'indicacao', campanha };
+  }
+  if (app) return { fonte: app, meio: 'social', campanha };
+  return { fonte: 'direto', meio: 'direto', campanha };
+}

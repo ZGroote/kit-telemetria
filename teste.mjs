@@ -10,9 +10,10 @@ const run = Date.now().toString(36);              // caminhos únicos por rodada
 const c = (p) => `/t${run}${p}`;
 const id = (s) => (s + run + 'xxxxxxxx').slice(0, 20);
 
-async function coletar(sessao, eventos, { projeto = 'teste', origem = 'https://qualquer.site' } = {}) {
+const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36';
+async function coletar(sessao, eventos, { projeto = 'teste', origem = 'https://qualquer.site', ua = CHROME, extra = {} } = {}) {
   const r = await fetch(`${BASE}/coletar`, {
-    method: 'POST', headers: { 'content-type': 'text/plain', origin: origem },
+    method: 'POST', headers: { 'content-type': 'text/plain', origin: origem, 'user-agent': ua, ...extra },
     body: JSON.stringify({ projeto, sessao, eventos }),
   });
   return r.status;
@@ -55,8 +56,51 @@ assert.ok(!r.nunca_clicados.some((x) => x.caminho === c('/a') && x.alvo === 'Con
 assert.equal(r.funil.find((x) => x.etapa === `dia${run}`).sessoes, 1);
 assert.equal(r.funil[0].etapa, 'visitou o site');
 assert.ok(r.funil[0].sessoes >= 3, 'primeiro passo = todas as visitas');
-assert.equal(r.entradas_funil.find((x) => x.entrada === c('/a')).origem, 'google.com', 'B entrou por /a vindo do google');
+assert.equal(r.entradas_funil.find((x) => x.entrada === c('/a')).origem, 'google', 'B entrou por /a vindo do google');
 assert.equal(r.erros.find((x) => x.mensagem === `quebrou${run}`).vezes, 1);
 assert.equal(pag('/b').saidas, 2, 'A e C saíram em /b');
 assert.equal(pag('/a').saidas, 1, 'B saiu em /a');
+
+// ---- v2: origem normalizada, visitante do dia, metas, filtros, robôs, limite ----
+const IG = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 Instagram 350.0.0.0';
+const D = id('sessaod'), E = id('sessaoe'), F = id('sessaof');
+const v2 = (pv, caminho, dados) => ({ tipo: 'view', pv, caminho, dados: { disp: 'celular', ...dados } });
+assert.equal(await coletar(D, [v2(id('pvd1'), c('/v2'), {})], { ua: IG }), 204);                       // navegador do Instagram, sem site anterior
+assert.equal(await coletar(E, [v2(id('pve1'), c('/v2'), { utm: { source: 'ig', campaign: `camp${run}` } }),
+  { tipo: 'goal', pv: id('pve1'), caminho: c('/v2'), dados: { nome: `meta${run}`, props: { valor: 25, cor: 'azul' } } }]), 204);
+assert.equal(await coletar(F, [v2(id('pvf1'), c('/v2'), { ref: 'www.google.com.br', clid: 'gclid' }),
+  { tipo: 'tempo', pv: id('pvf1'), caminho: c('/v2'), dados: { ativo_s: 5, lcp: 1500, inp: 180, cls: 0.05 } }]), 204);
+assert.equal(await coletar(id('sessaog'), [v2(id('pvg1'), c('/v2'), {})], { ua: 'Googlebot/2.1 (+http://www.google.com/bot.html)' }), 204);  // descartado
+
+const pedir = async (qs) => (await fetch(`${BASE}/relatorio?projeto=teste&${qs}`, { headers: { 'x-chave': CHAVE } })).json();
+const v = await pedir(`dias=1&caminho=${encodeURIComponent(c('/v2'))}`);
+assert.equal(v.resumo.sessoes, 3, 'o robô não entrou');
+const fontes = Object.fromEntries(v.fontes.map((x) => [x.fonte + '/' + x.meio, x]));
+assert.equal(fontes['instagram/social'].sessoes, 2, 'navegador do Instagram + utm_source=ig');
+assert.equal(fontes['google/pago'].sessoes, 1, 'gclid vence o site anterior');
+assert.equal(v.campanhas[0].campanha, `camp${run}`);
+assert.equal(v.goals[0].nome, `meta${run}`); assert.equal(+v.goals[0].valor, 25);
+assert.equal(v.resumo.conversoes, 1);
+assert.ok(v.resumo.visitantes >= 1, 'visitante do dia calculado');
+assert.equal(+v.vitals.inp_p75_ms, 180);
+assert.ok(v.anterior && 'sessoes' in v.anterior, 'resumo do período anterior');
+assert.equal((await pedir(`dias=1&caminho=${encodeURIComponent(c('/v2'))}&fonte=instagram`)).resumo.sessoes, 2, 'filtro de fonte');
+const desde = new Date(Date.now() - 3600e3).toISOString(), ate = new Date(Date.now() + 600e3).toISOString();   // folga para relógio local atrasado
+assert.equal((await pedir(`desde=${desde}&ate=${ate}&caminho=${encodeURIComponent(c('/v2'))}`)).resumo.sessoes, 3, 'período livre');
+assert.equal((await fetch(`${BASE}/relatorio?projeto=teste&desde=x`, { headers: { 'x-chave': CHAVE } })).status, 400);
+
+// IP inventado nos cabeçalhos não pode criar visitantes novos (nem fugir do limite)
+const uaIp = CHROME + ' ip' + run;
+for (const [i, ipFalso] of ['10.0.0.1', '10.0.0.2'].entries())
+  assert.equal(await coletar(id('sessaoi' + i), [v2(id('pvi' + i), c('/ip'), {})],
+    { ua: uaIp, extra: { 'x-forwarded-for': ipFalso, 'x-real-ip': ipFalso } }), 204);
+// o cf-connecting-ip (o que a coleta usa) a própria Cloudflare recusa quando vem do cliente
+assert.equal(await coletar(id('sessaoj'), [], { extra: { 'cf-connecting-ip': '10.0.0.3' } }), 403, 'Cloudflare barra IP inventado');
+assert.equal((await pedir(`dias=1&caminho=${encodeURIComponent(c('/ip'))}`)).resumo.visitantes, 1, 'IP falso foi ignorado');
+
+// limite: um visitante mandando 240 eventos no mesmo minuto (limite padrão 200) é barrado
+const lote = [...Array(60)].map(() => ({ tipo: 'evento', pv: id('pvz1'), caminho: c('/limite'), dados: { nome: 'spam' } }));
+const ua = CHROME + ' limite' + run, status = [];
+for (let i = 0; i < 4; i++) status.push(await coletar(id('sessaoz'), lote, { ua }));
+assert.deepEqual(status, [204, 204, 204, 429], 'quarto lote passa do limite');
 console.log('ok — relatório confere');

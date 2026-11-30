@@ -1,12 +1,16 @@
-/* Telemetria — mede visitas, origem, tempo por página e por seção, cliques,
-   erros e velocidade. Sem cookies e sem dados pessoais: não lê campos de
-   formulário, não grava endereço com parâmetros e a sessão some ao fechar a aba.
+/* Telemetria v2 — mede visitas, origem, tempo por página e por seção, cliques,
+   metas, erros e velocidade (LCP, INP, CLS). Sem cookies e sem dados pessoais:
+   não lê campos de formulário, não grava o endereço com parâmetros (só os utm_*
+   e o NOME de um identificador de clique, como "fbclid") e a sessão some ao fechar a aba.
+   Funciona também em sites de uma página só (React, Next, Vue): troca de rota conta como página.
 
    Uso (antes dos outros scripts da página):
      <script src="telemetria.js" data-projeto="meu-site"></script>
    Seções: <section id="..."> ou qualquer elemento com data-secao="nome".
-   Nome fixo de um botão/link: data-tel="nome".
-   Funil: Telemetria.etapa('escolheu-dia', 2)   Evento solto: Telemetria.evento('nome')
+   Nome fixo de um botão/link: data-tel="nome".   Área ignorada: data-telemetry-mask.
+   Meta:   Telemetria.goal('compra', { valor: 99.9 })
+   Funil:  Telemetria.etapa('pagamento', 2)
+   Evento: Telemetria.evento('cupom invalido', { codigo: 'X' })
    Não contar suas visitas: abra o site uma vez com ?telemetria=off (volta com ?telemetria=on). */
 (function () {
   'use strict';
@@ -15,16 +19,19 @@
   var script = document.currentScript;
   var projeto = script && script.getAttribute('data-projeto');
   if (!projeto || window.Telemetria) return;
-  window.Telemetria = { etapa: nada, evento: nada };
+  window.Telemetria = { etapa: nada, evento: nada, goal: nada };
 
-  var q = new URLSearchParams(location.search), desligado = false;
+  // ?telemetria=off vale já nesta página, mesmo se o navegador bloquear o armazenamento
+  var q = new URLSearchParams(location.search), modo = q.get('telemetria'), desligado = modo === 'off';
   try {
-    if (q.get('telemetria') === 'off') localStorage.setItem('telemetria-off', '1');
-    if (q.get('telemetria') === 'on') localStorage.removeItem('telemetria-off');
-    desligado = localStorage.getItem('telemetria-off') === '1';
+    if (modo === 'off') localStorage.setItem('telemetria-off', '1');
+    if (modo === 'on') localStorage.removeItem('telemetria-off');
+    desligado = desligado || (modo !== 'on' && localStorage.getItem('telemetria-off') === '1');
   } catch (e) {}
   var ua = navigator.userAgent;
-  if (desligado || navigator.webdriver || /bot|crawl|spider|slurp|headless|lighthouse|preview/i.test(ua)) return;
+  // "bot" solto não: existe celular Cubot. Mesma regra do servidor (regras.ts).
+  if (desligado || navigator.webdriver ||
+      /bot\/|bot-|\bbot\b|telegrambot|https?:\/\/|crawl|spider|slurp|headless|lighthouse|preview/i.test(ua)) return;
 
   function novoId() { return Math.random().toString(36).slice(2, 12) + Date.now().toString(36); }
   var sessao;
@@ -32,7 +39,7 @@
   catch (e) { sessao = novoId(); }
 
   // ---- envio em lote ----
-  var fila = [], timer = 0;
+  var fila = [], timer = 0, pag;
   function enviar() {
     clearTimeout(timer); timer = 0;
     while (fila.length) {
@@ -43,104 +50,153 @@
     }
   }
   function por(tipo, dados) {
-    fila.push({ tipo: tipo, pv: pv, caminho: location.pathname, dados: dados || {} });
+    fila.push({ tipo: tipo, pv: pag.pv, caminho: pag.caminho, dados: dados || {} });
     if (!timer) timer = setTimeout(enviar, 5000);
   }
 
-  // ---- abertura da página ----
-  var pv = novoId();
+  // ---- de onde veio (só na primeira página da aba; o servidor transforma em fonte/meio) ----
+  var utm = {};
+  ['source', 'medium', 'campaign', 'content', 'term'].forEach(function (k) {
+    var v = q.get('utm_' + k); if (v) utm[k] = v.slice(0, 100);
+  });
+  var clid = ['gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'twclid', 'li_fat_id', 'igshid', 'igsh', 'srsltid', 'yclid', 'epik']
+    .filter(function (k) { return q.has(k); })[0] || '';
   var ref = '';
-  try { ref = document.referrer ? new URL(document.referrer).hostname : 'direto'; } catch (e) {}
+  try { ref = document.referrer ? new URL(document.referrer).hostname : ''; } catch (e) {}
   if (ref === location.hostname) ref = '';   // navegação dentro do próprio site
+
   var largura = window.innerWidth || 0, toque = matchMedia('(pointer:coarse)').matches;
-  var nav = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /SamsungBrowser/.test(ua) ? 'Samsung'
-    : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Outro';
-  var so = /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) || (/Mac/.test(ua) && toque) ? 'iOS'
-    : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Outro';
-  por('view', {
-    titulo: document.title, ref: ref, utm: q.get('utm_source') || '',
+  var aparelho = {
     disp: largura < 768 ? 'celular' : toque && largura < 1200 ? 'tablet' : 'computador',
-    nav: nav, so: so, largura: largura
-  });
+    nav: /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /SamsungBrowser/.test(ua) ? 'Samsung'
+      : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Outro',
+    so: /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) || (/Mac/.test(ua) && toque) ? 'iOS'
+      : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Outro'
+  };
 
-  // ---- tempo ativo, rolagem e seções ----
-  // Conta 1 s quando a aba está visível e houve mexida nos últimos 30 s.
-  // A seção do segundo é a que está no meio da tela.
-  var ativo = 0, rolagem = 0, secoes = {}, ultimaMexida = Date.now();
-  ['mousemove', 'keydown', 'scroll', 'touchstart', 'click'].forEach(function (ev) {
-    addEventListener(ev, function () { ultimaMexida = Date.now(); }, { passive: true, capture: true });
-  });
-  function medirRolagem() {
-    var alto = document.documentElement.scrollHeight, tela = innerHeight;
-    var r = alto <= tela ? 100 : Math.round((scrollY + tela) / alto * 100);
-    if (r > rolagem) rolagem = Math.min(100, r);
+  // ---- velocidade, no algoritmo do web-vitals (só para a página carregada de verdade) ----
+  // ponytail: sem tratamento de voltar/avançar pelo cache (bfcache) nem pré-renderização; usar a lib web-vitals se precisar.
+  var lcp = 0, cls = 0, janela = 0, janelaIni = 0, janelaUlt = 0, interacoes = {};
+  var ocultaEm = document.visibilityState === 'hidden' ? 0 : Infinity, lcpParou = false;
+  ['keydown', 'click'].forEach(function (t) { addEventListener(t, function () { lcpParou = true; }, { once: true, capture: true }); });
+  function observar(tipo, fn, extra) {
+    try {
+      var o = { type: tipo, buffered: true };
+      for (var k in extra) o[k] = extra[k];
+      new PerformanceObserver(function (l) { l.getEntries().forEach(fn); }).observe(o);
+    } catch (e) {}
   }
-  addEventListener('scroll', medirRolagem, { passive: true });
-  setInterval(function () {
-    if (document.hidden || Date.now() - ultimaMexida > 30000) return;
-    ativo++;
-    var meio = innerHeight / 2, els = document.querySelectorAll('[data-secao], section[id]');
-    for (var i = els.length - 1; i >= 0; i--) {   // de trás pra frente: a seção mais interna ganha
-      var r = els[i].getBoundingClientRect();
-      if (r.top <= meio && r.bottom >= meio && r.height > 0) {
-        var nome = els[i].getAttribute('data-secao') || els[i].id;
-        secoes[nome] = (secoes[nome] || 0) + 1;
-        break;
-      }
-    }
-  }, 1000);
-
-  // ---- velocidade (Web Vitals simplificado) ----
-  // ponytail: CLS somado sem janelas de sessão e sem INP; usar a lib web-vitals se precisar do número oficial.
-  var lcp = 0, cls = 0;
-  try {
-    new PerformanceObserver(function (l) { var e = l.getEntries(); lcp = Math.round(e[e.length - 1].startTime); })
-      .observe({ type: 'largest-contentful-paint', buffered: true });
-    new PerformanceObserver(function (l) { l.getEntries().forEach(function (e) { if (!e.hadRecentInput) cls += e.value; }); })
-      .observe({ type: 'layout-shift', buffered: true });
-  } catch (e) {}
-
-  function fecharPagina() {
-    medirRolagem();
-    var n = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
-    por('tempo', {
-      ativo_s: ativo, rolagem: rolagem, secoes: secoes,
-      lcp: lcp || undefined, cls: Math.round(cls * 1000) / 1000,
-      ttfb: n ? Math.round(n.responseStart) : undefined,
-      carga: n && n.loadEventEnd ? Math.round(n.loadEventEnd) : undefined
-    });
-    enviar();
+  // LCP: maior elemento pintado antes da primeira tecla/clique e antes de a aba sumir
+  observar('largest-contentful-paint', function (e) { if (!lcpParou && e.startTime < ocultaEm) lcp = Math.round(e.startTime); });
+  // CLS: maior "janela" de pulos (pulos a menos de 1 s um do outro, janela de até 5 s)
+  observar('layout-shift', function (e) {
+    if (e.hadRecentInput) return;
+    if (janela && e.startTime - janelaUlt < 1000 && e.startTime - janelaIni < 5000) janela += e.value;
+    else { janela = e.value; janelaIni = e.startTime; }
+    janelaUlt = e.startTime;
+    if (janela > cls) cls = janela;
+  });
+  // INP: pior resposta a um toque/clique/tecla (ignorando 1 a cada 50 interações, como o oficial)
+  function interacao(e) { if (e.interactionId) interacoes[e.interactionId] = Math.max(interacoes[e.interactionId] || 0, e.duration); }
+  observar('event', interacao, { durationThreshold: 40 });
+  observar('first-input', interacao);
+  function inp() {
+    var d = Object.keys(interacoes).map(function (k) { return interacoes[k]; }).sort(function (a, b) { return b - a; });
+    if (!d.length) return undefined;
+    return Math.round(d[Math.min(d.length - 1, Math.floor((performance.interactionCount || d.length) / 50))]);
   }
-  // "tempo" é acumulado: mandar de novo não duplica, o relatório usa o maior valor.
-  document.addEventListener('visibilitychange', function () { if (document.hidden) fecharPagina(); });
-  addEventListener('pagehide', fecharPagina);
 
-  // ---- cliques e o que existe para clicar ----
+  // ---- página aberta ----
   var CLICAVEL = 'a,button,[role=button],[data-tel],summary';
   function rotulo(el) {
     var t = el.getAttribute('data-tel') || (el.innerText || '').replace(/\s+/g, ' ').trim() ||
       el.getAttribute('aria-label') || el.getAttribute('title') || el.id || el.tagName.toLowerCase();
     return t.length > 60 ? t.slice(0, 60) + '…' : t;
   }
+  function abrirPagina(primeira) {
+    pag = { pv: novoId(), caminho: location.pathname, ativo: 0, rolagem: 0, secoes: {}, primeira: primeira };
+    var d = { titulo: document.title, disp: aparelho.disp, nav: aparelho.nav, so: aparelho.so, largura: largura };
+    if (primeira) { d.ref = ref; d.utm = utm; d.clid = clid; }
+    por('view', d);
+    // Uma vez por sessão e página: o que está visível para clicar, para o relatório mostrar o que ninguém clicou.
+    var esta = pag;
+    function inventario() {
+      setTimeout(function () {
+        if (pag !== esta) return;
+        var chave = 'tel-inv:' + esta.caminho;
+        try { if (sessionStorage.getItem(chave)) return; sessionStorage.setItem(chave, '1'); } catch (e) {}
+        var alvos = {};
+        document.querySelectorAll(CLICAVEL).forEach(function (el) {
+          if (el.offsetParent !== null && !el.closest('[data-telemetry-mask]')) alvos[rotulo(el)] = 1;
+        });
+        por('inventario', { alvos: Object.keys(alvos) });
+      }, 2000);
+    }
+    if (document.readyState === 'complete') inventario(); else addEventListener('load', inventario, { once: true });
+  }
+  function fecharPagina() {
+    medirRolagem();
+    var d = { ativo_s: pag.ativo, rolagem: pag.rolagem, secoes: pag.secoes };
+    if (pag.primeira) {
+      var n = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+      d.lcp = lcp || undefined; d.cls = Math.round(cls * 1000) / 1000; d.inp = inp();
+      d.ttfb = n ? Math.round(n.responseStart) : undefined;
+      d.carga = n && n.loadEventEnd ? Math.round(n.loadEventEnd) : undefined;
+    }
+    por('tempo', d);   // "tempo" é acumulado: mandar de novo não duplica, o relatório usa o maior valor
+    enviar();
+  }
+  abrirPagina(true);
+
+  // Sites de uma página só: a rota muda sem recarregar.
+  function trocouRota() {
+    if (location.pathname === pag.caminho) return;
+    fecharPagina();
+    abrirPagina(false);
+  }
+  ['pushState', 'replaceState'].forEach(function (m) {
+    var original = history[m];
+    history[m] = function () { var r = original.apply(this, arguments); trocouRota(); return r; };
+  });
+  addEventListener('popstate', trocouRota);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { ocultaEm = Math.min(ocultaEm, performance.now()); fecharPagina(); }
+  });
+  addEventListener('pagehide', fecharPagina);
+
+  // ---- tempo ativo, rolagem e seções ----
+  // Conta 1 s quando a aba está visível e houve mexida nos últimos 30 s.
+  // A seção do segundo é a que está no meio da tela.
+  var ultimaMexida = Date.now();
+  ['mousemove', 'keydown', 'scroll', 'touchstart', 'click'].forEach(function (ev) {
+    addEventListener(ev, function () { ultimaMexida = Date.now(); }, { passive: true, capture: true });
+  });
+  function medirRolagem() {
+    var alto = document.documentElement.scrollHeight, tela = innerHeight;
+    var r = alto <= tela ? 100 : Math.round((scrollY + tela) / alto * 100);
+    if (r > pag.rolagem) pag.rolagem = Math.min(100, r);
+  }
+  addEventListener('scroll', medirRolagem, { passive: true });
+  setInterval(function () {
+    if (document.hidden || Date.now() - ultimaMexida > 30000) return;
+    pag.ativo++;
+    var meio = innerHeight / 2, els = document.querySelectorAll('[data-secao], section[id]');
+    for (var i = els.length - 1; i >= 0; i--) {   // de trás pra frente: a seção mais interna ganha
+      var r = els[i].getBoundingClientRect();
+      if (r.top <= meio && r.bottom >= meio && r.height > 0) {
+        var nome = els[i].getAttribute('data-secao') || els[i].id;
+        pag.secoes[nome] = (pag.secoes[nome] || 0) + 1;
+        break;
+      }
+    }
+  }, 1000);
+
+  // ---- cliques ----
   document.addEventListener('click', function (e) {
     var el = e.target && e.target.closest && e.target.closest(CLICAVEL);
     if (!el || el.closest('[data-telemetry-mask]')) return;
     por('clique', { alvo: rotulo(el), tag: el.tagName.toLowerCase() });
   }, true);
-
-  // Uma vez por sessão e página: a lista do que está visível para clicar,
-  // para o relatório mostrar o que ninguém clicou.
-  addEventListener('load', function () {
-    setTimeout(function () {
-      var chave = 'tel-inv:' + location.pathname;
-      try { if (sessionStorage.getItem(chave)) return; sessionStorage.setItem(chave, '1'); } catch (e) {}
-      var alvos = {};
-      document.querySelectorAll(CLICAVEL).forEach(function (el) {
-        if (el.offsetParent !== null && !el.closest('[data-telemetry-mask]')) alvos[rotulo(el)] = 1;
-      });
-      por('inventario', { alvos: Object.keys(alvos) });
-    }, 2000);
-  });
 
   // ---- erros ----
   var erros = 0;
@@ -158,8 +214,10 @@
     por('erro', { msg: String(e.reason && e.reason.message || e.reason), fonte: 'promise' });
   });
 
+  // props: até 10 campos de texto curto, número ou sim/não. NUNCA mande e-mail, nome, telefone ou CPF.
   window.Telemetria = {
     etapa: function (nome, ordem) { por('etapa', { nome: String(nome), ordem: ordem || 0 }); },
-    evento: function (nome) { por('evento', { nome: String(nome) }); }
+    evento: function (nome, props) { por('evento', { nome: String(nome), props: props }); },
+    goal: function (nome, props) { por('goal', { nome: String(nome), props: props }); enviar(); }
   };
 })();

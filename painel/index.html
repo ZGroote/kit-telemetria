@@ -5,33 +5,43 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Painel de telemetria</title>
 <style>
-:root{--bg:#f6f6f4;--card:#fff;--tx:#1c1c1a;--mut:#6b6b66;--linha:#e4e4df;--cor:#3d6ee8;--ruim:#c8452c;--bom:#2f8a57}
-@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--tx:#ecece8;--mut:#9a9a94;--linha:#2e2e2b;--cor:#7da0ff;--ruim:#ff7b61;--bom:#5fc48a}}
+:root{--bg:#f6f6f4;--card:#fff;--tx:#1c1c1a;--mut:#6b6b66;--linha:#e4e4df;--cor:#3d6ee8;--ruim:#c8452c;--bom:#2f8a57;--med:#b7791f}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--tx:#ecece8;--mut:#9a9a94;--linha:#2e2e2b;--cor:#7da0ff;--ruim:#ff7b61;--bom:#5fc48a;--med:#e0b04a}}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
-header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:16px;border-bottom:1px solid var(--linha);position:sticky;top:0;background:var(--bg);z-index:1}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:hidden}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:16px;border-bottom:1px solid var(--linha);position:sticky;top:0;background:var(--bg);z-index:2}
 header h1{font-size:17px;margin:0 auto 0 0}
-select,button,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--linha);border-radius:8px;padding:6px 10px}
+#custom{display:flex;flex-wrap:wrap;gap:6px}
+select,button,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--linha);border-radius:8px;padding:6px 10px;max-width:100%}
 button{cursor:pointer}
-main{max-width:1100px;margin:0 auto;padding:16px;display:grid;gap:16px}
+button.mini{font-size:12px;padding:2px 8px;flex:none}
+button.link{border:0;padding:0;background:none;color:var(--cor);text-align:left;text-decoration:underline dotted}
+main{max-width:1100px;margin:0 auto;padding:16px;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+main>*,.duas>*{min-width:0}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
 .card,section{background:var(--card);border:1px solid var(--linha);border-radius:12px;padding:14px 16px}
-.card b{display:block;font-size:26px;font-variant-numeric:tabular-nums}
-.card span,.dica{color:var(--mut);font-size:13px}
+.card b{display:block;font-size:clamp(19px,5.5vw,26px);font-variant-numeric:tabular-nums;white-space:nowrap}
+.card span,.dica,small{color:var(--mut);font-size:13px}
+.card small{display:block}
+small.bom{color:var(--bom)}small.ruim{color:var(--ruim)}small.med{color:var(--med)}
+.topo{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 section h2{font-size:15px;margin:0 0 4px}
 .dica{margin:0 0 10px}
-.tabela{overflow-x:auto}
+.tabela{overflow:auto;max-height:480px}
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--linha);white-space:nowrap}
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
-th{color:var(--mut);font-weight:500;font-size:12px}
+th{color:var(--mut);font-weight:500;font-size:12px;position:sticky;top:0;background:var(--card)}
 td:has(>.barra){width:40%;min-width:80px}
 .barra{height:8px;border-radius:4px;background:var(--cor);min-width:2px}
-.ruim{color:var(--ruim)}.bom{color:var(--bom)}
-.duas{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+tr.queda td{color:var(--ruim);font-weight:600}
+.ruim{color:var(--ruim)}.bom{color:var(--bom)}.med{color:var(--med)}
+.duas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px}
 .vazio{color:var(--mut);font-size:14px}
-#entrar{max-width:420px;margin:60px auto;display:grid;gap:10px}
+#demo{background:var(--cor);color:var(--bg);padding:6px 16px;font-size:13px;text-align:center}
+#entrar{max-width:420px;margin:60px auto;padding:0 16px;display:grid;gap:10px}
 [hidden]{display:none!important}
+@media (max-width:700px){header{position:static}}
 </style>
 </head>
 <body>
@@ -41,9 +51,17 @@ td:has(>.barra){width:40%;min-width:80px}
   <select id="dias" aria-label="Período">
     <option value="1">Últimas 24 h</option><option value="7">7 dias</option>
     <option value="30" selected>30 dias</option><option value="90">90 dias</option><option value="365">1 ano</option>
+    <option value="p">Personalizado</option>
   </select>
+  <span id="custom" hidden>
+    <input id="desde" type="date" aria-label="De"><input id="ate" type="date" aria-label="Até (inclusive)">
+  </span>
+  <select id="f-caminho" aria-label="Página"><option value="">Todas as páginas</option></select>
+  <select id="f-fonte" aria-label="Fonte"><option value="">Todas as fontes</option></select>
+  <select id="f-disp" aria-label="Dispositivo"><option value="">Todos os aparelhos</option></select>
   <button id="atualizar">Atualizar</button>
 </header>
+<div id="demo" hidden>Modo demonstração: dados inventados de um site fictício (exemplo.com.br).</div>
 <form id="entrar" hidden>
   <p>Cole a chave do relatório (fica salva só neste navegador).</p>
   <input id="chave" type="password" autocomplete="off" required>
@@ -53,30 +71,74 @@ td:has(>.barra){width:40%;min-width:80px}
 <script>
 const API = 'https://SEU-PROJETO.supabase.co/functions/v1/relatorio';
 const $ = (id) => document.getElementById(id);
-let chave = ''; try { chave = localStorage.getItem('tel-chave') || ''; } catch (e) {}
+const DEMO = new URLSearchParams(location.search).has('demo');
+const ler = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const gravar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+let chave = ler('tel-chave') || '';
+let prefs = {}; try { prefs = JSON.parse(ler('tel-prefs')) || {}; } catch (e) {}
 
 // Monta elementos sem innerHTML: dado vindo do site nunca vira HTML.
 function h(tag, props, ...filhos) {
   const el = document.createElement(tag);
   Object.assign(el, props || {});
-  for (const f of filhos.flat()) if (f != null) el.append(f instanceof Node ? f : String(f));
+  for (const f of filhos.flat()) if (f != null && f !== false) el.append(f instanceof Node ? f : String(f));
   return el;
 }
-const num = (v) => v == null ? '—' : Number(v).toLocaleString('pt-BR');
-const seg = (v) => v == null ? '—' : v < 60 ? `${Math.round(v)} s` : `${Math.floor(v / 60)} min ${Math.round(v % 60)} s`;
+// Número do Postgres pode vir como string; null/lixo vira null.
+const N = (v) => v == null || v === '' || !Number.isFinite(+v) ? null : +v;
+const num = (v, d = 1) => N(v) == null ? '—' : N(v).toLocaleString('pt-BR', { maximumFractionDigits: d });
+const pct = (a, b) => N(b) ? num(100 * N(a) / N(b)) + '%' : '—';
+const seg = (v) => { v = N(v); return v == null ? '—' : v < 60 ? `${Math.round(v)} s` : `${Math.floor(v / 60)} min ${Math.round(v % 60)} s`; };
+const ms = (v) => { v = N(v); return v == null ? '—' : v >= 1000 ? num(v / 1000) + ' s' : Math.round(v) + ' ms'; };
+const diaBR = (d) => String(d).split('-').reverse().join('/');
+const faixa = (v, bom, ruim) => { v = N(v); return v == null ? '' : v <= bom ? 'bom' : v <= ruim ? 'med' : 'ruim'; };
+const colorir = (v, txt, bom, ruim) => v == null ? '—' : h('span', { className: faixa(v, bom, ruim) }, txt);
 
-function tabela(linhas, colunas) {
+// Tabela: colunas = [título, função(linha), numérica?]. Coluna com título vazio (barra) não vai para o CSV.
+function tabela(linhas, colunas, classe) {
   if (!linhas.length) return h('p', { className: 'vazio' }, 'Nada ainda.');
-  return h('div', { className: 'tabela' }, h('table', null,
+  const el = h('div', { className: 'tabela' }, h('table', null,
     h('thead', null, h('tr', null, colunas.map(([t, , n]) => h('th', { className: n ? 'n' : '' }, t)))),
-    h('tbody', null, linhas.map((l) => h('tr', null, colunas.map(([, f, n]) => {
-      const v = f(l); return h('td', { className: n ? 'n' : '' }, v);
-    }))))));
+    h('tbody', null, linhas.map((l) => h('tr', { className: classe ? classe(l) : '' }, colunas.map(([, f, n]) => h('td', { className: n ? 'n' : '' }, f(l))))))));
+  el._csv = { linhas, colunas };
+  return el;
 }
-const barra = (v, max) => h('div', { className: 'barra', style: `width:${max ? Math.round(100 * v / max) : 0}%` });
-const bloco = (titulo, dica, ...conteudo) => h('section', null, h('h2', null, titulo), dica && h('p', { className: 'dica' }, dica), conteudo);
+const barra = (v, max) => h('div', { className: 'barra', style: `width:${N(max) ? Math.round(100 * N(v) / N(max)) : 0}%` });
+const bloco = (titulo, dica, ...c) => {
+  const t = c.flat().find((e) => e && e._csv);
+  return h('section', null,
+    h('div', { className: 'topo' }, h('h2', null, titulo), t && h('button', { className: 'mini', onclick: () => exportar(titulo, t._csv) }, 'Exportar CSV')),
+    dica && h('p', { className: 'dica' }, dica), c);
+};
+
+// CSV com ";" e BOM UTF-8 (Excel em português). Texto que parece fórmula ganha um apóstrofo.
+function exportar(nome, { linhas, colunas }) {
+  const cs = colunas.filter((c) => c[0]);
+  const cel = (v) => {
+    let s = v instanceof Node ? v.textContent : v == null ? '' : String(v);
+    if (/^[=+@\t\r]|^-(?!\d)/.test(s)) s = "'" + s;
+    return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  };
+  const txt = [cs.map((c) => cel(c[0])), ...linhas.map((l) => cs.map((c) => cel(c[1](l))))].map((r) => r.join(';')).join('\r\n');
+  const a = h('a', {
+    href: URL.createObjectURL(new Blob(['﻿' + txt], { type: 'text/csv;charset=utf-8' })),
+    download: nome.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.csv'
+  });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// Variação vs período anterior. inv = subir é ruim.
+function variacao(atual, antes, inv) {
+  atual = N(atual); antes = N(antes);
+  if (atual == null || !antes) return h('small', null, 'sem comparação');
+  const p = 100 * (atual - antes) / antes;
+  if (Math.abs(p) < 0.05) return h('small', null, '= igual ao anterior');
+  return h('small', { className: (p > 0) !== !!inv ? 'bom' : 'ruim' }, `${p > 0 ? '▲' : '▼'} ${num(Math.abs(p))}% vs anterior`);
+}
+const card = (titulo, valor, ...extra) => h('div', { className: 'card' }, h('b', null, valor), h('span', null, titulo), extra);
 
 async function pedir(qs) {
+  if (DEMO) return qs.includes('projeto=') ? REL : [{ id: 'demo', nome: 'exemplo.com.br', sessoes: REL.resumo.sessoes }];
   const r = await fetch(`${API}${qs}`, { headers: { 'x-chave': chave } });
   if (r.status === 401) { try { localStorage.removeItem('tel-chave'); } catch (e) {} chave = ''; mostrarEntrar(); throw new Error('chave'); }
   if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -84,85 +146,227 @@ async function pedir(qs) {
 }
 function mostrarEntrar() { $('entrar').hidden = false; $('main').replaceChildren(); }
 $('entrar').onsubmit = (e) => {
-  e.preventDefault(); chave = $('chave').value.trim();
-  try { localStorage.setItem('tel-chave', chave); } catch (er) {}
-  $('entrar').hidden = true; iniciar();
+  e.preventDefault(); chave = $('chave').value.trim(); gravar('tel-chave', chave);
+  $('entrar').hidden = true; iniciar().catch(erroTela);
 };
+const erroTela = (e) => e.message !== 'chave' && $('main').replaceChildren(h('p', { className: 'ruim' }, 'Erro: ' + e.message));
+
+// Opções dos filtros só crescem (a selecionada nunca some); zeram ao trocar de projeto.
+const FILTROS = ['caminho', 'fonte', 'disp'];
+function addOpcao(id, v) {
+  const s = $(id);
+  if (v && ![...s.options].some((o) => o.value === v)) s.append(h('option', { value: v, textContent: v }));
+}
+function zerarFiltros() { for (const f of FILTROS) { const s = $('f-' + f); while (s.options.length > 1) s.remove(1); s.value = ''; } }
+function filtrar(f, v) { addOpcao('f-' + f, v); $('f-' + f).value = v; carregar(); }
+const linkFiltro = (f, v) => v == null ? '—' : h('button', { className: 'link', title: 'Filtrar por este valor', onclick: () => filtrar(f, v) }, v);
+
+// Período: 'dias=N' ou desde/ate (meia-noite local; "até" é exclusivo, então vai o dia seguinte).
+function periodo() {
+  const p = $('dias').value;
+  if (p !== 'p') return `dias=${p}`;
+  const d = $('desde').value, a = $('ate').value;
+  if (!d || !a || d > a) return null;
+  const fim = new Date(a + 'T00:00'); fim.setDate(fim.getDate() + 1);
+  return `desde=${encodeURIComponent(new Date(d + 'T00:00').toISOString())}&ate=${encodeURIComponent(fim.toISOString())}`;
+}
+function ajustarPeriodo() {
+  const p = $('dias').value === 'p';
+  $('custom').hidden = !p;
+  if (p && !$('ate').value) {
+    const hoje = new Date(), ini = new Date(); ini.setDate(ini.getDate() - 29);
+    const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    $('desde').value = iso(ini); $('ate').value = iso(hoje);
+  }
+}
 
 async function iniciar() {
-  if (!chave) return mostrarEntrar();
-  const projetos = await pedir(`?dias=${$('dias').value}`);
-  const atual = $('projeto').value || (() => { try { return localStorage.getItem('tel-projeto'); } catch (e) { return ''; } })();
-  $('projeto').replaceChildren(...projetos.map((p) => h('option', { value: p.id, textContent: `${p.nome} (${p.sessoes})` })));
+  if (!chave && !DEMO) return mostrarEntrar();
+  const d = $('dias').value;
+  const projetos = await pedir(`?dias=${d === 'p' ? 365 : d}`);
+  if (!projetos.length) return $('main').replaceChildren(h('p', { className: 'vazio' }, 'Nenhum projeto ainda.'));
+  const atual = $('projeto').value || prefs.projeto;
+  $('projeto').replaceChildren(...projetos.map((p) => h('option', { value: p.id, textContent: `${p.nome} (${num(p.sessoes, 0)})` })));
   if (projetos.some((p) => p.id === atual)) $('projeto').value = atual;
   carregar();
 }
 
+let seq = 0;
 async function carregar() {
-  const projeto = $('projeto').value;
-  try { localStorage.setItem('tel-projeto', projeto); } catch (e) {}
+  const projeto = $('projeto').value, per = periodo(), n = ++seq;
+  gravar('tel-prefs', JSON.stringify(prefs = {
+    projeto, dias: $('dias').value, desde: $('desde').value, ate: $('ate').value,
+    caminho: $('f-caminho').value, fonte: $('f-fonte').value, disp: $('f-disp').value
+  }));
+  if (!per) return $('main').replaceChildren(h('p', { className: 'vazio' }, 'Escolha as duas datas (o início não pode ser depois do fim).'));
+  let qs = `?projeto=${encodeURIComponent(projeto)}&${per}`;
+  for (const f of FILTROS) if ($('f-' + f).value) qs += `&${f}=${encodeURIComponent($('f-' + f).value)}`;
   $('main').replaceChildren(h('p', { className: 'vazio' }, 'Carregando…'));
   let r;
-  try { r = await pedir(`?projeto=${encodeURIComponent(projeto)}&dias=${$('dias').value}`); }
-  catch (e) { if (e.message !== 'chave') $('main').replaceChildren(h('p', { className: 'ruim' }, 'Não consegui buscar: ' + e.message)); return; }
-  const s = r.resumo;
-  const maxDia = Math.max(0, ...r.por_dia.map((d) => d.sessoes));
-  const maxOrig = Math.max(0, ...r.origens.map((d) => d.sessoes));
-  const topoFunil = r.funil[0]?.sessoes || 0;
+  try { r = await pedir(qs); }
+  catch (e) { if (e.message !== 'chave' && n === seq) $('main').replaceChildren(h('p', { className: 'ruim' }, 'Não consegui buscar: ' + e.message)); return; }
+  if (n !== seq) return;
+  const L = (k) => r[k] || [];
+  for (const p of L('paginas')) addOpcao('f-caminho', p.caminho);
+  for (const f of L('fontes')) addOpcao('f-fonte', f.fonte);
+  for (const d of L('dispositivos')) addOpcao('f-disp', d.dispositivo);
+  for (const f of FILTROS) $('f-' + f).value = prefs[f] || '';   // addOpcao já criou a opção salva
+
+  const s = r.resumo || {}, a = r.anterior || {};
+  const sai = (x) => N(x.sessoes) ? 100 * N(x.sairam_na_primeira_pagina) / N(x.sessoes) : null;
+  const maxDia = Math.max(0, ...L('por_dia').map((d) => N(d.sessoes) || 0));
+  const maxFonte = Math.max(0, ...L('fontes').map((d) => N(d.sessoes) || 0));
+  const funil = [...L('funil')].sort((x, y) => N(x.ordem) - N(y.ordem));
+  const topoFunil = N(funil[0]?.sessoes) || 0;
+  let pior = -1, menor = 1;   // maior queda entre etapas consecutivas
+  funil.forEach((f, i) => { const p = i && N(funil[i - 1].sessoes); if (p > 0 && N(f.sessoes) / p < menor) { menor = N(f.sessoes) / p; pior = i; } });
+  const v = r.vitals || {};
+  const vit = (titulo, val, txt, bom, ruim) => {
+    const fx = faixa(val, bom, ruim);
+    return card(titulo, txt, h('small', { className: fx }, { bom: 'bom', med: 'precisa melhorar', ruim: 'ruim', '': 'sem dados' }[fx]));
+  };
+  const taxaConv = (x) => N(x.sessoes) ? 100 * N(x.conversoes) / N(x.sessoes) : null;
 
   $('main').replaceChildren(
     h('div', { className: 'cards' },
-      [['Visitas (sessões)', num(s.sessoes)], ['Páginas abertas', num(s.visualizacoes)],
-       ['Páginas por visita', num(s.paginas_por_sessao)], ['Tempo por visita', seg(s.tempo_medio_sessao_s)],
-       ['Tempo por página', seg(s.tempo_medio_pagina_s)],
-       ['Saíram na 1ª página', s.sessoes ? Math.round(100 * s.sairam_na_primeira_pagina / s.sessoes) + '%' : '—']]
-        .map(([t, v]) => h('div', { className: 'card' }, h('b', null, v), h('span', null, t)))),
+      card('Visitas (sessões)', num(s.sessoes, 0), variacao(s.sessoes, a.sessoes)),
+      card('Visitantes únicos', num(s.visitantes, 0), variacao(s.visitantes, a.visitantes)),
+      card('Páginas abertas', num(s.visualizacoes, 0), variacao(s.visualizacoes, a.visualizacoes)),
+      card('Tempo por visita', seg(s.tempo_medio_sessao_s), variacao(s.tempo_medio_sessao_s, a.tempo_medio_sessao_s)),
+      card('Saíram na 1ª página', pct(s.sairam_na_primeira_pagina, s.sessoes), variacao(sai(s), sai(a), true)),
+      card('Conversões', num(s.conversoes, 0), h('small', null, `taxa ${pct(s.conversoes, s.sessoes)}`), variacao(s.conversoes, a.conversoes))),
+    h('p', { className: 'dica' }, 'Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo). Variação: comparada ao período anterior de mesma duração.'),
 
-    bloco('Visitas por dia', null, tabela(r.por_dia, [['Dia', (d) => d.dia], ['', (d) => barra(d.sessoes, maxDia)], ['Visitas', (d) => num(d.sessoes), 1]])),
+    bloco('Velocidade (Web Vitals)', `Valor de 75% das visitas${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} amostras` : ''}. LCP: bom até 2,5 s. INP: bom até 200 ms. CLS: bom até 0,1.`,
+      h('div', { className: 'cards' },
+        vit('LCP (conteúdo principal aparece)', v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000),
+        vit('INP (resposta ao toque/clique)', v.inp_p75_ms, ms(v.inp_p75_ms), 200, 500),
+        vit('CLS (a página "pula")', v.cls_p75, num(v.cls_p75, 3), 0.1, 0.25))),
+
+    bloco('Metas', 'Objetivos do site: quantas visitas cumpriram cada um.',
+      L('goals').length
+        ? h('div', { className: 'cards' }, L('goals').map((g) => card(g.nome, num(g.sessoes, 0),
+            h('small', null, `${num(g.vezes, 0)} vezes · ${num(g.taxa)}% das visitas`), N(g.valor) != null && h('small', null, 'valor somado: ' + num(g.valor, 2)))))
+        : h('p', { className: 'vazio' }, 'Nenhuma meta registrada ainda.')),
+
+    bloco('Visitas por dia', null, tabela(L('por_dia'), [['Dia', (d) => diaBR(d.dia)], ['', (d) => barra(d.sessoes, maxDia)],
+      ['Visitas', (d) => num(d.sessoes, 0), 1], ['Visitantes', (d) => num(d.visitantes, 0), 1]])),
 
     h('div', { className: 'duas' },
-      bloco('De onde vêm', 'Site que trouxe a visita, ou o utm_source do link.',
-        tabela(r.origens, [['Origem', (o) => o.origem], ['', (o) => barra(o.sessoes, maxOrig)], ['Visitas', (o) => num(o.sessoes), 1]])),
-      bloco('Aparelhos', null,
-        tabela(r.dispositivos, [['Tipo', (d) => d.dispositivo], ['Sistema', (d) => d.sistema], ['Navegador', (d) => d.navegador], ['Visitas', (d) => num(d.sessoes), 1]]))),
+      bloco('Fontes', 'De onde vêm as visitas. Clique numa fonte para filtrar o painel por ela.',
+        tabela(L('fontes'), [['Fonte', (f) => linkFiltro('fonte', f.fonte)], ['Meio', (f) => f.meio], ['', (f) => barra(f.sessoes, maxFonte)],
+          ['Visitas', (f) => num(f.sessoes, 0), 1], ['Visitantes', (f) => num(f.visitantes, 0), 1], ['Conversões', (f) => num(f.conversoes, 0), 1],
+          ['Taxa', (f) => pct(f.conversoes, f.sessoes), 1]])),
+      bloco('Campanhas', 'Links com utm_campaign.',
+        tabela(L('campanhas'), [['Campanha', (c) => c.campanha], ['Fonte', (c) => c.fonte], ['Visitas', (c) => num(c.sessoes, 0), 1],
+          ['Conversões', (c) => num(c.conversoes, 0), 1], ['Taxa', (c) => pct(c.conversoes, c.sessoes), 1]]))),
 
-    bloco('Páginas', 'Saída = foi a última página da visita. LCP = quanto demora para aparecer o conteúdo principal (bom até 2,5 s). CLS = quanto a página "pula" ao carregar (bom até 0,1). Valores de 75% das visitas.',
-      tabela(r.paginas, [
-        ['Página', (p) => p.caminho], ['Aberturas', (p) => num(p.visualizacoes), 1], ['Tempo médio', (p) => seg(p.tempo_medio_s), 1],
-        ['Rolou até', (p) => p.rolagem_media == null ? '—' : p.rolagem_media + '%', 1], ['Saídas', (p) => `${num(p.saidas)} (${p.taxa_saida}%)`, 1],
-        ['LCP', (p) => p.lcp_p75_ms == null ? '—' : h('span', { className: p.lcp_p75_ms > 2500 ? 'ruim' : 'bom' }, (p.lcp_p75_ms / 1000).toFixed(1) + ' s'), 1],
-        ['CLS', (p) => p.cls_p75 == null ? '—' : h('span', { className: p.cls_p75 > 0.1 ? 'ruim' : 'bom' }, p.cls_p75), 1],
-        ['Carregou em', (p) => p.carga_p75_ms == null ? '—' : (p.carga_p75_ms / 1000).toFixed(1) + ' s', 1]])),
+    bloco('Páginas', 'Saída = foi a última página da visita. Velocidade de 75% das visitas: LCP bom até 2,5 s, INP bom até 200 ms, CLS bom até 0,1.',
+      tabela(L('paginas'), [
+        ['Página', (p) => linkFiltro('caminho', p.caminho)], ['Aberturas', (p) => num(p.visualizacoes, 0), 1], ['Tempo médio', (p) => seg(p.tempo_medio_s), 1],
+        ['Rolou até', (p) => N(p.rolagem_media) == null ? '—' : num(p.rolagem_media, 0) + '%', 1], ['Saídas', (p) => `${num(p.saidas, 0)} (${num(p.taxa_saida)}%)`, 1],
+        ['LCP', (p) => colorir(N(p.lcp_p75_ms), ms(p.lcp_p75_ms), 2500, 4000), 1],
+        ['INP', (p) => colorir(N(p.inp_p75_ms), ms(p.inp_p75_ms), 200, 500), 1],
+        ['CLS', (p) => colorir(N(p.cls_p75), num(p.cls_p75, 3), 0.1, 0.25), 1],
+        ['Carregou em', (p) => ms(p.carga_p75_ms), 1]])),
 
     bloco('Partes da página', 'Alcance = em quantas aberturas a pessoa chegou a ver essa parte. Tempo = quanto ficou nela, entre quem chegou.',
-      tabela(r.secoes, [['Página', (x) => x.caminho], ['Parte', (x) => x.secao], ['', (x) => barra(x.alcance, 100)],
-        ['Alcance', (x) => x.alcance + '%', 1], ['Tempo', (x) => seg(x.tempo_medio_s), 1]])),
+      tabela(L('secoes'), [['Página', (x) => x.caminho], ['Parte', (x) => x.secao], ['', (x) => barra(x.alcance, 100)],
+        ['Alcance', (x) => num(x.alcance, 0) + '%', 1], ['Tempo', (x) => seg(x.tempo_medio_s), 1]])),
 
-    bloco('Funil', 'Das visitas ao site, quantas chegaram em cada passo. A maior queda é onde as pessoas desistem.',
-      tabela(r.funil, [['Passo', (f) => f.etapa], ['', (f) => barra(f.sessoes, topoFunil)], ['Visitas', (f) => num(f.sessoes), 1],
-        ['Do início', (f) => topoFunil ? Math.round(100 * f.sessoes / topoFunil) + '%' : '—', 1]])),
+    bloco('Funil', 'Das visitas ao site, quantas chegaram em cada passo. A maior queda (em vermelho) é onde as pessoas desistem.',
+      tabela(funil, [['Passo', (f) => funil.indexOf(f) === pior ? `${f.etapa} (maior queda)` : f.etapa], ['', (f) => barra(f.sessoes, topoFunil)],
+        ['Visitas', (f) => num(f.sessoes, 0), 1], ['% do início', (f) => pct(f.sessoes, topoFunil), 1],
+        ['% da etapa anterior', (f) => funil.indexOf(f) ? pct(f.sessoes, funil[funil.indexOf(f) - 1].sessoes) : '—', 1]],
+        (f) => funil.indexOf(f) === pior ? 'queda' : '')),
 
     bloco('Como chegaram ao funil', 'Visitas que entraram no funil: por qual página entraram no site, de onde vieram e quantas foram até o último passo.',
-      tabela(r.entradas_funil || [], [['Entrou por', (x) => x.entrada], ['Veio de', (x) => x.origem], ['Visitas', (x) => num(x.sessoes), 1],
-        ['Chegaram ao fim', (x) => `${num(x.chegaram_ao_fim)} (${x.sessoes ? Math.round(100 * x.chegaram_ao_fim / x.sessoes) : 0}%)`, 1]])),
+      tabela(L('entradas_funil'), [['Entrou por', (x) => x.entrada], ['Veio de', (x) => x.origem], ['Visitas', (x) => num(x.sessoes, 0), 1],
+        ['Chegaram ao fim', (x) => `${num(x.chegaram_ao_fim, 0)} (${pct(x.chegaram_ao_fim, x.sessoes)})`, 1]])),
 
     h('div', { className: 'duas' },
-      bloco('Mais clicados', null, tabela(r.cliques, [['Página', (c) => c.caminho], ['Botão/link', (c) => c.alvo], ['Cliques', (c) => num(c.cliques), 1], ['Visitas', (c) => num(c.sessoes), 1]])),
+      bloco('Mais clicados', null, tabela(L('cliques'), [['Página', (c) => c.caminho], ['Botão/link', (c) => c.alvo], ['Cliques', (c) => num(c.cliques, 0), 1], ['Visitas', (c) => num(c.sessoes, 0), 1]])),
       bloco('Ninguém clicou', 'Botões e links que apareceram na tela e não tiveram nenhum clique no período.',
-        tabela(r.nunca_clicados, [['Página', (c) => c.caminho], ['Botão/link', (c) => c.alvo]]))),
+        tabela(L('nunca_clicados'), [['Página', (c) => c.caminho], ['Botão/link', (c) => c.alvo]]))),
 
     h('div', { className: 'duas' },
-      bloco('Acontecimentos', 'O que o site registrou com Telemetria.evento(nome).', tabela(r.eventos, [['O quê', (e) => e.nome], ['Vezes', (e) => num(e.vezes), 1], ['Visitas', (e) => num(e.sessoes), 1]])),
+      bloco('Acontecimentos', 'O que o site registrou com Telemetria.evento(nome).', tabela(L('eventos'), [['O quê', (e) => e.nome], ['Vezes', (e) => num(e.vezes, 0), 1], ['Visitas', (e) => num(e.sessoes, 0), 1]])),
       bloco('Erros no site', 'Erros de JavaScript e arquivos que não carregaram.',
-        tabela(r.erros, [['Página', (e) => e.caminho], ['Erro', (e) => e.mensagem], ['Onde', (e) => e.fonte], ['Vezes', (e) => num(e.vezes), 1],
-          ['Último', (e) => new Date(e.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })]])))
+        tabela(L('erros'), [['Página', (e) => e.caminho], ['Erro', (e) => e.mensagem], ['Onde', (e) => e.fonte], ['Vezes', (e) => num(e.vezes, 0), 1],
+          ['Último', (e) => e.ultimo && !isNaN(new Date(e.ultimo)) ? new Date(e.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—']]))),
+
+    bloco('Aparelhos', null,
+      tabela(L('dispositivos'), [['Tipo', (d) => d.dispositivo], ['Sistema', (d) => d.sistema], ['Navegador', (d) => d.navegador], ['Visitas', (d) => num(d.sessoes, 0), 1]]))
   );
 }
 
-$('projeto').onchange = carregar;
-$('dias').onchange = iniciar;
-$('atualizar').onclick = iniciar;
-iniciar().catch((e) => e.message !== 'chave' && $('main').replaceChildren(h('p', { className: 'ruim' }, 'Erro: ' + e.message)));
+// ---- Modo demonstração (?demo): relatório inventado, gerado uma vez ----
+function gerarDemo() {
+  let x = 7; const rnd = () => (x = x * 16807 % 2147483647) / 2147483647;
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const por_dia = Array.from({ length: 30 }, (_, i) => {
+    const d = new Date(hoje); d.setDate(d.getDate() - 30 + i);
+    const s = Math.round((d.getDay() % 6 ? 290 : 190) * (0.85 + rnd() * 0.3) * (1 + i / 120));
+    return { dia: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, sessoes: s, visitantes: Math.round(s * 0.82) };
+  });
+  const sessoes = por_dia.reduce((t, d) => t + d.sessoes, 0), visitantes = por_dia.reduce((t, d) => t + d.visitantes, 0);
+  const iso = (dias, hora) => { const d = new Date(); d.setDate(d.getDate() - dias); d.setHours(hora, 12); return d.toISOString(); };
+  return {
+    projeto: 'demo', desde: iso(30, 0), ate: iso(0, 0), filtros: { caminho: null, fonte: null, disp: null },
+    resumo: { sessoes, visualizacoes: Math.round(sessoes * 2.6), visitantes, paginas_por_sessao: 2.6, tempo_medio_sessao_s: 142, tempo_medio_pagina_s: 55,
+      sairam_na_primeira_pagina: Math.round(sessoes * 0.38), conversoes: 196, taxa_conversao: 196 / sessoes * 100 },
+    anterior: { sessoes: Math.round(sessoes * 0.88), visualizacoes: Math.round(sessoes * 2.4), visitantes: Math.round(visitantes * 0.9), paginas_por_sessao: 2.4, tempo_medio_sessao_s: 151,
+      tempo_medio_pagina_s: 58, sairam_na_primeira_pagina: Math.round(sessoes * 0.88 * 0.42), conversoes: 171, taxa_conversao: 171 / (sessoes * 0.88) * 100 },
+    por_dia,
+    fontes: [
+      { fonte: 'google', meio: 'busca', sessoes: 3100, visitantes: 2650, conversoes: 74 }, { fonte: '(direto)', meio: 'direto', sessoes: 2200, visitantes: 1700, conversoes: 52 },
+      { fonte: 'instagram', meio: 'social', sessoes: 1250, visitantes: 1120, conversoes: 31 }, { fonte: 'newsletter', meio: 'email', sessoes: 420, visitantes: 330, conversoes: 24 },
+      { fonte: 'facebook', meio: 'social', sessoes: 480, visitantes: 430, conversoes: 6 }, { fonte: 'chatgpt.com', meio: 'ia', sessoes: 310, visitantes: 290, conversoes: 7 },
+      { fonte: 'g1.globo.com', meio: 'indicacao', sessoes: 240, visitantes: 225, conversoes: 2 }],
+    campanhas: [{ campanha: 'black-friday', fonte: 'instagram', sessoes: 640, conversoes: 21 }, { campanha: 'black-friday', fonte: 'newsletter', sessoes: 380, conversoes: 22 },
+      { campanha: 'frete-gratis', fonte: 'facebook', sessoes: 210, conversoes: 3 }],
+    dispositivos: [{ dispositivo: 'celular', sistema: 'Android', navegador: 'Chrome', sessoes: 3400 }, { dispositivo: 'celular', sistema: 'iOS', navegador: 'Safari', sessoes: 1900 },
+      { dispositivo: 'computador', sistema: 'Windows', navegador: 'Chrome', sessoes: 1700 }, { dispositivo: 'computador', sistema: 'macOS', navegador: 'Safari', sessoes: 540 },
+      { dispositivo: 'computador', sistema: 'Windows', navegador: 'Edge', sessoes: 330 }, { dispositivo: 'tablet', sistema: 'iOS', navegador: 'Safari', sessoes: 130 }],
+    paginas: [
+      { caminho: '/', visualizacoes: 7200, sessoes: 6100, visitantes: 5200, tempo_medio_s: 38, rolagem_media: 54, saidas: 1900, taxa_saida: 26.4, lcp_p75_ms: 2100, inp_p75_ms: 150, cls_p75: 0.04, carga_p75_ms: 2600 },
+      { caminho: '/produtos', visualizacoes: 5400, sessoes: 3900, visitantes: 3300, tempo_medio_s: 71, rolagem_media: 68, saidas: 1100, taxa_saida: 20.4, lcp_p75_ms: 3300, inp_p75_ms: 260, cls_p75: 0.12, carga_p75_ms: 3900 },
+      { caminho: '/produtos/camiseta-basica', visualizacoes: 3100, sessoes: 2400, visitantes: 2100, tempo_medio_s: 92, rolagem_media: 77, saidas: 800, taxa_saida: 25.8, lcp_p75_ms: 4300, inp_p75_ms: 540, cls_p75: 0.31, carga_p75_ms: 5000 },
+      { caminho: '/carrinho', visualizacoes: 1500, sessoes: 1300, visitantes: 1150, tempo_medio_s: 64, rolagem_media: 49, saidas: 640, taxa_saida: 42.7, lcp_p75_ms: 1900, inp_p75_ms: 120, cls_p75: 0.02, carga_p75_ms: 2200 },
+      { caminho: '/contato', visualizacoes: 900, sessoes: 820, visitantes: 760, tempo_medio_s: 45, rolagem_media: null, saidas: 600, taxa_saida: 66.7, lcp_p75_ms: null, inp_p75_ms: null, cls_p75: null, carga_p75_ms: null }],
+    vitals: { lcp_p75_ms: 2900, inp_p75_ms: 230, cls_p75: 0.08, amostras: 5120 },
+    secoes: [{ caminho: '/', secao: 'topo', alcance: 100, tempo_medio_s: 9 }, { caminho: '/', secao: 'destaques', alcance: 71, tempo_medio_s: 14 },
+      { caminho: '/', secao: 'depoimentos', alcance: 33, tempo_medio_s: 7 }, { caminho: '/produtos/camiseta-basica', secao: 'fotos', alcance: 96, tempo_medio_s: 22 },
+      { caminho: '/produtos/camiseta-basica', secao: 'tabela de medidas', alcance: 41, tempo_medio_s: 18 }],
+    cliques: [{ caminho: '/', alvo: 'Ver produtos', cliques: 2100, sessoes: 1800 }, { caminho: '/produtos/camiseta-basica', alvo: 'Comprar', cliques: 1250, sessoes: 1100 },
+      { caminho: '/', alvo: 'WhatsApp', cliques: 760, sessoes: 640 }, { caminho: '/carrinho', alvo: 'Finalizar compra', cliques: 560, sessoes: 520 }],
+    nunca_clicados: [{ caminho: '/', alvo: 'Blog' }, { caminho: '/produtos', alvo: 'Ordenar por avaliação' }],
+    funil: [{ etapa: 'visitou o site', ordem: 0, sessoes }, { etapa: 'viu um produto', ordem: 1, sessoes: 3900 }, { etapa: 'adicionou ao carrinho', ordem: 2, sessoes: 1300 },
+      { etapa: 'iniciou o pagamento', ordem: 3, sessoes: 620 }, { etapa: 'comprou', ordem: 4, sessoes: 118 }],
+    entradas_funil: [{ entrada: '/', origem: 'google', sessoes: 760, chegaram_ao_fim: 41 }, { entrada: '/produtos/camiseta-basica', origem: 'instagram', sessoes: 520, chegaram_ao_fim: 38 },
+      { entrada: '/produtos', origem: '(direto)', sessoes: 340, chegaram_ao_fim: 39 }],
+    goals: [{ nome: 'Compra concluída', vezes: 118, sessoes: 112, taxa: 112 / sessoes * 100, valor: 18432.9 }, { nome: 'Pediu orçamento', vezes: 54, sessoes: 49, taxa: 49 / sessoes * 100, valor: null },
+      { nome: 'Clicou no WhatsApp', vezes: 310, sessoes: 280, taxa: 280 / sessoes * 100, valor: null }],
+    eventos: [{ nome: 'adicionou_ao_carrinho', vezes: 1480, sessoes: 1300 }, { nome: 'cupom_aplicado', vezes: 210, sessoes: 205 }, { nome: 'newsletter_inscricao', vezes: 96, sessoes: 96 }],
+    erros: [{ caminho: '/produtos/camiseta-basica', mensagem: "Cannot read properties of undefined (reading 'preco')", fonte: '/js/produto.js:88', vezes: 37, sessoes: 31, ultimo: iso(0, 9) },
+      { caminho: '/', mensagem: 'Falha ao carregar /img/banner-natal.webp', fonte: '/img/banner-natal.webp', vezes: 12, sessoes: 12, ultimo: iso(2, 15) }]
+  };
+}
+const REL = DEMO ? gerarDemo() : null;
+
+// ---- Início ----
+$('dias').onchange = () => { ajustarPeriodo(); carregar(); };
+$('desde').onchange = $('ate').onchange = carregar;
+for (const f of FILTROS) $('f-' + f).onchange = carregar;
+$('projeto').onchange = () => { zerarFiltros(); carregar(); };
+$('atualizar').onclick = () => iniciar().catch(erroTela);
+
+if (DEMO) $('demo').hidden = false;
+if (prefs.dias && [...$('dias').options].some((o) => o.value === prefs.dias)) $('dias').value = prefs.dias;
+$('desde').value = prefs.desde || ''; $('ate').value = prefs.ate || '';
+ajustarPeriodo();
+for (const f of FILTROS) { addOpcao('f-' + f, prefs[f]); $('f-' + f).value = prefs[f] || ''; }
+iniciar().catch(erroTela);
 </script>
 </body>
 </html>
