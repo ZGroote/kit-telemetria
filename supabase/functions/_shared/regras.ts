@@ -16,10 +16,14 @@ export const TIPOS: Record<string, Record<string, Campo>> = {
 // Só chaves próprias: "constructor" ou "__proto__" não podem virar tipo, fonte ou meio.
 export const de = <T>(mapa: Record<string, T>, k: string): T | undefined => (Object.hasOwn(mapa, k) ? mapa[k] : undefined);
 
-// Todo texto gravado passa por aqui: corta o tamanho e mascara e-mail e números longos
-// (CPF, telefone, cartão) que escapem numa mensagem de erro, endereço ou propriedade.
+// Todo texto gravado passa por aqui: corta o tamanho e mascara o que pode identificar alguém e
+// escapa numa mensagem de erro, endereço ou propriedade: e-mail, UUID (/pedido/<id>), código longo
+// (/redefinir-senha/<token>, JWT) e número longo (CPF, telefone, cartão).
 export const texto = (v: unknown, max = 200) => String(v)
   .replace(/[^\s@/?#&=]+@[^\s@/?#&=]+\.[a-z]{2,}/gi, '[email]')
+  .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[id]')
+  .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[token]')   // JWT
+  .replace(/[A-Za-z0-9_-]{24,}/g, (m) => (/\d/.test(m) && /[a-z]/i.test(m) ? '[token]' : m))
   .replace(/\d[\d .()-]{7,}\d/g, '[numero]')
   .slice(0, max);
 const numero = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(v, 1e7)) : undefined);

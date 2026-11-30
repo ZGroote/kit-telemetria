@@ -1,0 +1,126 @@
+// Teste do script (sdk/telemetria.js) num navegador de verdade, sem servidor: o site e a função
+// "coletar" são simulados dentro do próprio navegador (Playwright).
+// Uso: npm i -D playwright && npx playwright install chromium && node teste-sdk.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { chromium } from 'playwright';
+
+const SDK = readFileSync(new URL('./sdk/telemetria.js', import.meta.url), 'utf8');
+const COLETA = SDK.match(/var COLETA = '([^']+)'/)[1];
+const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+const TUDO = { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off' };
+const pagina = (corpo = '') => `<!doctype html><html><head><title>Teste</title>
+<script src="/telemetria.js" data-projeto="teste"></script></head><body>${corpo}</body></html>`;
+
+const navegador = await chromium.launch({ args: ['--disable-blink-features=AutomationControlled'] });
+// Abre um "site" em https://site.teste com o script e devolve os lotes que ele enviou.
+async function abrir({ html = pagina(), url = 'https://site.teste/', config = TUDO, ua = CHROME, ctx } = {}) {
+  const c = ctx ?? await navegador.newContext({ userAgent: ua, viewport: { width: 1000, height: 700 } });
+  const lotes = [];
+  await c.route('https://site.teste/**', (r) => r.request().url().endsWith('/telemetria.js')
+    ? r.fulfill({ contentType: 'text/javascript; charset=utf-8', body: SDK })
+    : r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }));
+  await c.route(COLETA + '**', (r) => {
+    if (r.request().method() === 'GET') return r.fulfill({ contentType: 'application/json', body: JSON.stringify(config), headers: { 'access-control-allow-origin': '*' } });
+    if (r.request().method() === 'POST') lotes.push(JSON.parse(r.request().postDataBuffer().toString('utf8')));
+    return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
+  });
+  const pg = await c.newPage();
+  await pg.goto(url);
+  await pg.waitForTimeout(400);
+  const eventos = () => lotes.flatMap((l) => l.eventos.map((e) => ({ ...e, pessoa: l.pessoa })));
+  const fechar = async () => { await pg.evaluate(() => dispatchEvent(new Event('pagehide'))); await pg.waitForTimeout(200); };
+  return { c, pg, lotes, eventos, fechar };
+}
+
+// 1) origem: utm e o NOME do identificador de clique; o valor do fbclid nunca sai do navegador
+{
+  const t = await abrir({ url: 'https://site.teste/?utm_source=ig&utm_campaign=x&fbclid=SEGREDO123' });
+  await t.fechar();
+  const v = t.eventos().find((e) => e.tipo === 'view');
+  assert.deepEqual(v.dados.utm, { source: 'ig', campaign: 'x' });
+  assert.equal(v.dados.clid, 'fbclid');
+  assert.ok(!JSON.stringify(t.lotes).includes('SEGREDO123'), 'valor do fbclid vazou');
+  await t.c.close();
+}
+// 2) troca de rota (React/Next): "tempo" da página anterior com o caminho dela; view nova sem origem
+{
+  const t = await abrir();
+  await t.pg.evaluate(() => history.pushState({}, '', '/outra'));
+  await t.fechar();
+  const ev = t.eventos(), views = ev.filter((e) => e.tipo === 'view');
+  assert.deepEqual(views.map((v) => v.caminho), ['/', '/outra']);
+  assert.notEqual(views[0].pv, views[1].pv);
+  assert.ok(ev.some((e) => e.tipo === 'tempo' && e.caminho === '/' && e.pv === views[0].pv));
+  assert.equal(views[1].dados.utm, undefined);
+  await t.c.close();
+}
+// 3) meta sai na hora (sem esperar os 5 s)
+{
+  const t = await abrir();
+  await t.pg.evaluate(() => Telemetria.goal('compra', { valor: 10 }));
+  await t.pg.waitForTimeout(200);
+  assert.deepEqual(t.eventos().find((e) => e.tipo === 'goal').dados, { nome: 'compra', props: { valor: 10 } });
+  await t.c.close();
+}
+// 4) cliques e "ninguém clicou": área mascarada fora; só entra no inventário botão que apareceu na tela
+{
+  const t = await abrir({ html: pagina(`<button>Topo</button><div data-telemetry-mask><button>Secreto</button></div>
+    <button style="margin-top:3000px">Rodapé</button>`) });
+  await t.pg.click('text=Topo'); await t.pg.click('text=Secreto');
+  await t.fechar();
+  const cliques = t.eventos().filter((e) => e.tipo === 'clique').map((e) => e.dados.alvo);
+  const inv = () => t.eventos().filter((e) => e.tipo === 'inventario').flatMap((e) => e.dados.alvos);
+  assert.deepEqual(cliques, ['Topo']);
+  assert.ok(inv().includes('Topo') && !inv().includes('Rodapé') && !inv().includes('Secreto'), 'rodapé não visto não entra');
+  await t.pg.evaluate(() => scrollTo(0, 3000)); await t.pg.waitForTimeout(300);
+  await t.fechar();
+  assert.ok(inv().includes('Rodapé'), 'depois de rolar até ele, entra');
+  assert.equal(inv().filter((x) => x === 'Topo').length, 1, 'sem repetir');
+  await t.c.close();
+}
+// 5) configurações: o que está desligado nem sai do navegador
+{
+  const t = await abrir({ config: { ...TUDO, cliques: false, metas: false, velocidade: false }, html: pagina('<button>B</button>') });
+  await t.pg.click('text=B'); await t.pg.evaluate(() => Telemetria.goal('x'));
+  await t.fechar();
+  const tipos = new Set(t.eventos().map((e) => e.tipo));
+  assert.ok(!tipos.has('clique') && !tipos.has('goal') && !tipos.has('inventario'));
+  const tempo = t.eventos().find((e) => e.tipo === 'tempo').dados;
+  assert.ok('ativo_s' in tempo && !('lcp' in tempo) && !('cls' in tempo));
+  await t.c.close();
+}
+// 6) reconhecer quem volta: só depois de consentir; revogar para; sem identificação ligada, nada
+{
+  const t = await abrir({ config: { ...TUDO, identificar: 'id' } });
+  await t.pg.evaluate(() => Telemetria.goal('antes'));
+  await t.pg.evaluate(() => { Telemetria.consentir(); Telemetria.goal('depois'); });
+  await t.pg.evaluate(() => { Telemetria.revogar(); Telemetria.goal('revogou'); });
+  await t.pg.waitForTimeout(200);
+  const p = Object.fromEntries(t.eventos().filter((e) => e.tipo === 'goal').map((e) => [e.dados.nome, e.pessoa]));
+  assert.equal(p.antes, undefined); assert.match(p.depois, /^p[a-z0-9]{8,40}$/); assert.equal(p.revogou, undefined);
+  await t.c.close();
+  const s = await abrir();   // identificação desligada (padrão)
+  await s.pg.evaluate(() => { Telemetria.consentir(); Telemetria.goal('g'); });
+  await s.pg.waitForTimeout(200);
+  assert.equal(s.lotes.some((l) => l.pessoa), false);
+  await s.c.close();
+}
+// 7) desligado (?telemetria=off) e robô: nada é enviado, e a API continua existindo sem erro
+for (const caso of [{ url: 'https://site.teste/?telemetria=off' }, { ua: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' }]) {
+  const t = await abrir(caso);
+  await t.pg.evaluate(() => { Telemetria.goal('x'); Telemetria.consentir(); Telemetria.revogar(); });
+  await t.fechar();
+  assert.equal(t.lotes.length, 0);
+  await t.c.close();
+}
+// 8) celular Cubot não é confundido com robô
+{
+  const t = await abrir({ ua: 'Mozilla/5.0 (Linux; Android 10; Cubot X19) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36' });
+  await t.fechar();
+  assert.ok(t.eventos().some((e) => e.tipo === 'view'));
+  await t.c.close();
+}
+
+await navegador.close();
+console.log('ok — script confere no navegador');

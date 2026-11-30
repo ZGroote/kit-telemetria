@@ -23,6 +23,7 @@ main>*,.duas>*{min-width:0}
 .card b{display:block;font-size:clamp(19px,5.5vw,26px);font-variant-numeric:tabular-nums;white-space:nowrap}
 .card span,.dica,small{color:var(--mut);font-size:13px}
 .card small{display:block}
+.card small.antes{color:var(--mut);font-variant-numeric:tabular-nums}
 small.bom{color:var(--bom)}small.ruim{color:var(--ruim)}small.med{color:var(--med)}
 .topo{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 section h2{font-size:15px;margin:0 0 4px}
@@ -96,7 +97,7 @@ let prefs = {}; try { prefs = JSON.parse(ler('tel-prefs')) || {}; } catch (e) {}
 function h(tag, props, ...filhos) {
   const el = document.createElement(tag);
   Object.assign(el, props || {});
-  for (const f of filhos.flat()) if (f != null && f !== false) el.append(f instanceof Node ? f : String(f));
+  for (const f of filhos.flat(Infinity)) if (f != null && f !== false) el.append(f instanceof Node ? f : String(f));
   return el;
 }
 // Número do Postgres pode vir como string; null/lixo vira null.
@@ -143,12 +144,15 @@ function exportar(nome, { linhas, colunas }) {
 }
 
 // Variação vs período anterior. inv = subir é ruim.
-function variacao(atual, antes, inv) {
+// Variação contra o período anterior de mesma duração, com o número de antes ao lado (inv: subir é ruim).
+function variacao(atual, antes, inv, fmt = (x) => num(x, 0)) {
   atual = N(atual); antes = N(antes);
-  if (atual == null || !antes) return h('small', null, 'sem comparação');
+  if (atual == null || antes == null) return h('small', null, 'sem comparação');
+  const anterior = h('small', { className: 'antes' }, 'antes: ' + fmt(antes));
+  if (!antes) return [h('small', null, 'novo no período'), anterior];
   const p = 100 * (atual - antes) / antes;
-  if (Math.abs(p) < 0.05) return h('small', null, '= igual ao anterior');
-  return h('small', { className: (p > 0) !== !!inv ? 'bom' : 'ruim' }, `${p > 0 ? '▲' : '▼'} ${num(Math.abs(p))}% vs anterior`);
+  if (Math.abs(p) < 0.05) return [h('small', null, '= igual ao anterior'), anterior];
+  return [h('small', { className: (p > 0) !== !!inv ? 'bom' : 'ruim' }, `${p > 0 ? '▲' : '▼'} ${num(Math.abs(p))}%`), anterior];
 }
 const card = (titulo, valor, ...extra) => h('div', { className: 'card' }, h('b', null, valor), h('span', null, titulo), extra);
 
@@ -261,8 +265,8 @@ async function carregar() {
       card('Visitas (sessões)', num(s.sessoes, 0), variacao(s.sessoes, a.sessoes)),
       card('Visitantes únicos', num(s.visitantes, 0), variacao(s.visitantes, a.visitantes)),
       card('Páginas abertas', num(s.visualizacoes, 0), variacao(s.visualizacoes, a.visualizacoes)),
-      card('Tempo por visita', seg(s.tempo_medio_sessao_s), variacao(s.tempo_medio_sessao_s, a.tempo_medio_sessao_s)),
-      card('Saíram na 1ª página', pct(s.sairam_na_primeira_pagina, s.sessoes), variacao(sai(s), sai(a), true)),
+      card('Tempo por visita', seg(s.tempo_medio_sessao_s), variacao(s.tempo_medio_sessao_s, a.tempo_medio_sessao_s, false, seg)),
+      card('Saíram na 1ª página', pct(s.sairam_na_primeira_pagina, s.sessoes), variacao(sai(s), sai(a), true, (x) => num(x) + '%')),
       card('Conversões', num(s.conversoes, 0), h('small', null, `taxa ${pct(s.conversoes, s.sessoes)}`), variacao(s.conversoes, a.conversoes))),
     h('p', { className: 'dica' }, 'Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo). Variação: comparada ao período anterior de mesma duração.'),
     // só aparece com "Reconhecer quem volta" ligado nas configurações e gente que consentiu

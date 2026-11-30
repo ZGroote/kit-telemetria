@@ -203,25 +203,24 @@
     return t.length > 60 ? t.slice(0, 60) + '…' : t;
   }
   function abrirPagina(primeira) {
-    pag = { pv: novoId(), caminho: location.pathname, ativo: 0, rolagem: 0, secoes: {}, primeira: primeira };
+    pag = { pv: novoId(), caminho: location.pathname, ativo: 0, rolagem: 0, secoes: {}, primeira: primeira, vistos: {}, enviados: {} };
     var d = { titulo: document.title, disp: aparelho.disp, nav: aparelho.nav, so: aparelho.so, largura: largura };
     if (primeira) { d.ref = ref; d.utm = utm; d.clid = clid; }
     por('view', d);
-    // Uma vez por sessão e página: o que está visível para clicar, para o relatório mostrar o que ninguém clicou.
-    var esta = pag;
-    function inventario() {
-      setTimeout(function () {
-        if (pag !== esta) return;
-        var chave = 'tel-inv:' + esta.caminho;
-        try { if (sessionStorage.getItem(chave)) return; sessionStorage.setItem(chave, '1'); } catch (e) {}
-        var alvos = {};
-        document.querySelectorAll(CLICAVEL).forEach(function (el) {
-          if (el.offsetParent !== null && !el.closest('[data-telemetry-mask]')) alvos[rotulo(el)] = 1;
-        });
-        por('inventario', { alvos: Object.keys(alvos) });
-      }, 2000);
-    }
-    if (document.readyState === 'complete') inventario(); else addEventListener('load', inventario, { once: true });
+    observarClicaveis();
+  }
+  // "Ninguém clicou": só entra botão/link que apareceu DE VERDADE na tela (metade visível), não um
+  // botão de rodapé que ninguém alcançou. Os vistos vão no fechamento da página, sem repetir.
+  // ponytail: elemento criado depois só entra na próxima varredura (a cada 3 s de uso ativo).
+  var vigia = window.IntersectionObserver && new IntersectionObserver(function (es) {
+    es.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      vigia.unobserve(e.target);
+      if (!e.target.closest('[data-telemetry-mask]')) pag.vistos[rotulo(e.target)] = 1;
+    });
+  }, { threshold: 0.5 });
+  function observarClicaveis() {
+    if (vigia) document.querySelectorAll(CLICAVEL).forEach(function (el) { vigia.observe(el); });
   }
   function fecharPagina() {
     medirRolagem();
@@ -232,10 +231,14 @@
       d.ttfb = n ? Math.round(n.responseStart) : undefined;
       d.carga = n && n.loadEventEnd ? Math.round(n.loadEventEnd) : undefined;
     }
+    var novos = Object.keys(pag.vistos).filter(function (k) { return !pag.enviados[k]; });
+    if (novos.length) { novos.forEach(function (k) { pag.enviados[k] = 1; }); por('inventario', { alvos: novos.slice(0, 150) }); }
     por('tempo', d);   // "tempo" é acumulado: mandar de novo não duplica, o relatório usa o maior valor
     enviar();
   }
   abrirPagina(true);
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', observarClicaveis);
+  addEventListener('load', observarClicaveis);
 
   // Sites de uma página só: a rota muda sem recarregar.
   function trocouRota() {
@@ -269,6 +272,7 @@
   setInterval(function () {
     if (document.hidden || Date.now() - ultimaMexida > 30000) return;
     pag.ativo++;
+    if (pag.ativo % 3 === 0) observarClicaveis();   // pega botões que surgiram depois (menus, listas carregadas)
     var meio = innerHeight / 2, els = document.querySelectorAll('[data-secao], section[id]');
     for (var i = els.length - 1; i >= 0; i--) {   // de trás pra frente: a seção mais interna ganha
       var r = els[i].getBoundingClientRect();

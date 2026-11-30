@@ -11,6 +11,16 @@ não precisa de computador ligado nem de servidor próprio.
 
 Quer ver antes de instalar? Baixe a pasta e abra `painel/index.html?demo` no navegador.
 
+**Em resumo, o que vem pronto:**
+- Visitas, visitantes únicos do dia (sem cookie), páginas, tempo ativo, rolagem e alcance de cada parte da página.
+- De onde veio cada visita: `utm`, anúncios (`gclid`, `fbclid`…), buscadores, redes sociais, IAs e o navegador interno do Instagram/Facebook/TikTok.
+- Metas (conversões) com taxa e valor, funil com a etapa de maior queda, cliques e botões que ninguém clicou, erros do site.
+- Velocidade no padrão do Google: **LCP, INP e CLS em p75**, por site e por página.
+- **Comparação com o período anterior** de mesma duração em cada número (▲▼ e o valor de antes), filtros por página, fonte e aparelho, período livre e exportar CSV.
+- **Limite de envios** por visitante e por IP (contra quem tentar encher o banco), filtro de robôs no navegador e no servidor e limpeza automática de dados antigos.
+- **Configurações por site no painel**: ligar e desligar cada coleta, domínios permitidos e retenção, sem código.
+- Opcional e desligado: reconhecer quem volta (código no navegador ou impressão do aparelho), sempre com consentimento.
+
 ---
 
 ## 1. O que tem nesta pasta
@@ -24,6 +34,7 @@ Quer ver antes de instalar? Baixe a pasta e abra `painel/index.html?demo` no nav
 | `supabase/functions/_shared/regras.ts` | Regras usadas pela coleta: campos aceitos, robôs, de onde veio a visita. |
 | `painel/index.html` | Painel visual para ler os números. Abre direto no navegador. |
 | `teste.mjs` | Teste automático que confere tudo de ponta a ponta no seu Supabase. |
+| `teste-sdk.mjs` | Teste do script num navegador de verdade, sem servidor (`npm i -D playwright && npx playwright install chromium && node teste-sdk.mjs`). |
 
 Como os dados andam:
 
@@ -281,7 +292,7 @@ Toda tabela tem **Exportar CSV**, que abre certo no Excel.
 | **p75** | Valor que 75% das visitas alcançam ou superam: a medida usada pelo Google. |
 | **Partes da página: alcance** | Em quantas aberturas a pessoa chegou a ver aquela parte. |
 | **Funil** | Quantas visitas chegaram a cada passo, em % do início e do passo anterior. A maior queda fica em destaque. |
-| **Ninguém clicou** | Botões e links que apareceram na tela e não tiveram nenhum clique. |
+| **Ninguém clicou** | Botões e links que apareceram de fato na tela (pelo menos metade visível) e não tiveram nenhum clique. Botão de rodapé que ninguém alcançou não entra. |
 | **Erros no site** | Erros de JavaScript e imagens/scripts que não carregaram, com quantas vezes aconteceram. |
 
 ### Ler os dados por programa (API)
@@ -306,7 +317,9 @@ O que o script **não** faz:
 - não usa cookies (a "visita" é um número aleatório guardado só enquanto a aba está aberta);
 - não lê nada digitado em formulários;
 - não grava o endereço com parâmetros (só os `utm_*` e o nome de um identificador de clique, sem o valor);
-- ignora robôs e navegadores automatizados.
+- ignora robôs e navegadores automatizados;
+- antes de gravar, o servidor **mascara** em qualquer texto (botão, título, endereço, erro, propriedade)
+  e-mails, UUIDs, códigos longos (como `/redefinir-senha/<token>` e JWT) e números longos (CPF, telefone, cartão).
 
 **Visitante do dia.** Para contar pessoas diferentes sem cookie, o servidor calcula um código a partir de
 IP + navegador + um **sal aleatório sorteado todo dia**. O IP não é gravado em lugar nenhum: entra só nessa conta.
