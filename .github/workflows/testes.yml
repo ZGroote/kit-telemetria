@@ -1,5 +1,7 @@
-# Roda a cada push e pull request. Nada aqui precisa de Supabase nem de segredos:
-# o banco roda dentro do Node (PGlite) e o script roda num navegador de verdade com o servidor simulado.
+# Roda a cada push e pull request, sem segredos e sem projeto no Supabase:
+# - "testes": regras, banco (Postgres em memória, PGlite) e o script num navegador de verdade.
+# - "ponta-a-ponta": sobe um Supabase local (Docker) com as migrações e as duas funções e roda o teste.mjs inteiro.
+# Versões fixas: dependências no package-lock.json, Deno e Supabase CLI abaixo.
 name: testes
 on: [push, pull_request]
 permissions:
@@ -14,8 +16,8 @@ jobs:
           node-version: 24
       - uses: denoland/setup-deno@v2
         with:
-          deno-version: v2.x
-      - run: npm i --no-save @electric-sql/pglite playwright && npx playwright install --with-deps chromium
+          deno-version: 2.9.6
+      - run: npm ci && npx playwright install --with-deps chromium
       - name: Sintaxe do script e do painel
         run: |
           node --check sdk/telemetria.js
@@ -28,6 +30,36 @@ jobs:
         run: node teste-sql.mjs
       - name: Script no navegador
         run: node teste-sdk.mjs
-      - name: Nenhum dado pessoal ou chave no repositório
+      - name: Painel monta a tela sem HTML vindo de fora (innerHTML e afins)
+        run: "! grep -nE '\\.(inner|outer)HTML|insertAdjacentHTML|document\\.write' painel/index.html sdk/telemetria.js"
+      - name: Nenhuma chave no repositório
         run: |
           ! grep -rnIE "eyJhbGciOi[A-Za-z0-9_-]{20,}|sb_secret_|service_role\"?\s*[:=]\s*\"?ey" --exclude-dir=.git --exclude-dir=.github --exclude-dir=node_modules --exclude=teste-regras.mjs .
+
+  ponta-a-ponta:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 3.4.0
+      - name: Supabase local com as migrações
+        run: |
+          supabase init
+          supabase start -x studio,imgproxy,realtime,storage-api,logflare,vector,supavisor,postgres-meta
+      - name: Funções coletar e relatorio
+        run: |
+          echo "RELATORIO_CHAVE=ci-$(openssl rand -hex 16)" > /tmp/funcoes.env
+          nohup supabase functions serve --no-verify-jwt --env-file /tmp/funcoes.env > /tmp/funcoes.log 2>&1 &
+          for i in $(seq 60); do
+            curl -sf "http://127.0.0.1:54321/functions/v1/coletar?projeto=teste" > /dev/null && exit 0
+            sleep 2
+          done
+          cat /tmp/funcoes.log; exit 1
+      - name: teste.mjs
+        run: TEL_URL=http://127.0.0.1:54321 TEL_CHAVE=$(cut -d= -f2 /tmp/funcoes.env) node teste.mjs
+      - if: failure()
+        run: cat /tmp/funcoes.log

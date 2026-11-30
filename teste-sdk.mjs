@@ -122,7 +122,18 @@ for (const caso of [{ url: 'https://site.teste/?telemetria=off' }, { ua: 'Mozill
   await t.c.close();
 }
 
-// 9) sem data-endpoint (e sem trocar SEU-PROJETO no arquivo): avisa no console, não envia nada e a API existe
+// 9) o que a pessoa digita nunca sai do navegador (nem por clique, nem por "ninguém clicou")
+{
+  const t = await abrir({ html: pagina(`<form><input name="email"><textarea name="msg"></textarea>
+    <button type="button">Enviar</button></form>`) });
+  await t.pg.fill('input', 'fulano@exemplo.com'); await t.pg.fill('textarea', 'SEGREDO-DIGITADO');
+  await t.pg.click('text=Enviar'); await t.fechar();
+  const tudo = JSON.stringify(t.lotes);
+  assert.ok(t.eventos().some((e) => e.tipo === 'clique'), 'o clique foi registrado');
+  assert.ok(!tudo.includes('fulano@exemplo.com') && !tudo.includes('SEGREDO-DIGITADO'), 'texto digitado vazou');
+  await t.c.close();
+}
+// 10) sem data-endpoint (e sem trocar SEU-PROJETO no arquivo): avisa no console, não envia nada e a API existe
 {
   const t = await abrir({ html: pagina().replace(/ data-endpoint="[^"]+"/, '') });
   const avisos = []; t.pg.on('console', (m) => avisos.push(m.text()));

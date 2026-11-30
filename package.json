@@ -1,0 +1,13 @@
+{
+  "name": "kit-telemetria",
+  "private": true,
+  "description": "Dependências só dos testes. O kit em si não tem dependências.",
+  "engines": { "node": ">=23.6" },
+  "scripts": {
+    "test": "node teste-regras.mjs && node teste-sql.mjs && node teste-sdk.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "playwright": "1.65.1"
+  }
+}

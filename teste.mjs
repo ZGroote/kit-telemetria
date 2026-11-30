@@ -1,5 +1,6 @@
 // Teste de ponta a ponta contra o Supabase de verdade (projeto "teste").
 // Uso: TEL_URL=https://SEU-PROJETO.supabase.co TEL_CHAVE=<chave do relatório> node teste.mjs
+//      (ou contra o Supabase local: TEL_URL=http://127.0.0.1:54321; é o que o CI faz)
 // Usa só o projeto "teste" (criado pela migração). Leva ~1 minuto: espera a coleta reler as configurações.
 import assert from 'node:assert/strict';
 
@@ -88,14 +89,17 @@ const desde = new Date(Date.now() - 3600e3).toISOString(), ate = new Date(Date.n
 assert.equal((await pedir(`desde=${desde}&ate=${ate}&caminho=${encodeURIComponent(c('/v2'))}`)).resumo.sessoes, 3, 'período livre');
 assert.equal((await fetch(`${BASE}/relatorio?projeto=teste&desde=x`, { headers: { 'x-chave': CHAVE } })).status, 400);
 
-// IP inventado nos cabeçalhos não pode criar visitantes novos (nem fugir do limite)
-const uaIp = CHROME + ' ip' + run;
-for (const [i, ipFalso] of ['10.0.0.1', '10.0.0.2'].entries())
-  assert.equal(await coletar(id('sessaoi' + i), [v2(id('pvi' + i), c('/ip'), {})],
-    { ua: uaIp, extra: { 'x-forwarded-for': ipFalso, 'x-real-ip': ipFalso } }), 204);
-// o cf-connecting-ip (o que a coleta usa) a própria Cloudflare recusa quando vem do cliente
-assert.equal(await coletar(id('sessaoj'), [], { extra: { 'cf-connecting-ip': '10.0.0.3' } }), 403, 'Cloudflare barra IP inventado');
-assert.equal((await pedir(`dias=1&caminho=${encodeURIComponent(c('/ip'))}`)).resumo.visitantes, 1, 'IP falso foi ignorado');
+// IP inventado nos cabeçalhos não pode criar visitantes novos (nem fugir do limite).
+// Só no Supabase hospedado: quem garante o cf-connecting-ip é a Cloudflare, que não existe no Supabase local.
+if (!/\/\/(localhost|127\.0\.0\.1)[:/]/.test(BASE)) {
+  const uaIp = CHROME + ' ip' + run;
+  for (const [i, ipFalso] of ['10.0.0.1', '10.0.0.2'].entries())
+    assert.equal(await coletar(id('sessaoi' + i), [v2(id('pvi' + i), c('/ip'), {})],
+      { ua: uaIp, extra: { 'x-forwarded-for': ipFalso, 'x-real-ip': ipFalso } }), 204);
+  // o cf-connecting-ip (o que a coleta usa) a própria Cloudflare recusa quando vem do cliente
+  assert.equal(await coletar(id('sessaoj'), [], { extra: { 'cf-connecting-ip': '10.0.0.3' } }), 403, 'Cloudflare barra IP inventado');
+  assert.equal((await pedir(`dias=1&caminho=${encodeURIComponent(c('/ip'))}`)).resumo.visitantes, 1, 'IP falso foi ignorado');
+}
 
 // identificação desligada (padrão): o servidor ignora "pessoa"
 assert.equal(await coletar(id('sessaom'), [v2(id('pvm1'), c('/pessoa-off'), {})], { pessoa: 'p' + run + 'off' }), 204);
