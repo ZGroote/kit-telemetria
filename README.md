@@ -53,7 +53,7 @@ Nada, no plano gratuito do Supabase. Os limites que importam (confira os valores
 
 | Recurso | Limite grátis | Equivale a |
 |---|---|---|
-| Chamadas de funções | ~500 mil/mês | cada página aberta faz 2 a 4 envios → ~120 a 250 mil páginas vistas/mês |
+| Chamadas de funções | ~500 mil/mês | cada página aberta faz 2 a 4 envios (mais 1 leitura das configurações por aba) → ~120 a 250 mil páginas vistas/mês |
 | Banco de dados | ~500 MB | ~2 KB por página vista → ~200 mil páginas vistas **guardadas ao mesmo tempo**. O kit apaga sozinho o que passou do prazo (seção 9). |
 | Pausa por inatividade | projeto grátis sem uso por 7 dias é pausado | se o site ficar uma semana sem visitas, entre no painel do Supabase e clique em "Restore" |
 
@@ -61,7 +61,7 @@ Nada, no plano gratuito do Supabase. Os limites que importam (confira os valores
 
 ## 3. Montar o servidor (uma vez, ~15 minutos)
 
-Você vai precisar de: uma conta grátis no Supabase e o [Node.js](https://nodejs.org) instalado (para o `npx`).
+Você vai precisar de: uma conta grátis no Supabase e o [Node.js](https://nodejs.org) 18 ou mais novo (para o `npx` e os testes).
 Existe também um caminho só pelo navegador, sem instalar nada: veja **3B**.
 
 ### 3A. Pelo terminal (recomendado)
@@ -73,7 +73,7 @@ Abra o terminal **dentro desta pasta** e siga:
 
 2. **Cadastre seus sites.** No primeiro arquivo de `supabase/migrations/`, troque
    `meu-site`, `Meu site` e `exemplo.com.br` pelo seu projeto e seus domínios.
-   (Dá para mudar depois também, veja a seção 4.)
+   (Domínios se mudam depois pelo painel, em Configurações; sites novos, veja a seção 4.)
 
 3. **Conecte e crie o banco:**
    ```
@@ -105,7 +105,8 @@ Abra o terminal **dentro desta pasta** e siga:
    TEL_URL=https://SEU-ID.supabase.co TEL_CHAVE=SUA-CHAVE node teste.mjs
    ```
    (No PowerShell: `$env:TEL_URL="https://SEU-ID.supabase.co"; $env:TEL_CHAVE="SUA-CHAVE"; node teste.mjs`.)
-   Tem que terminar com `ok — relatório confere`. O teste grava no projeto `teste`, não suja seus dados.
+   Tem que terminar com `ok — relatório confere` (leva cerca de 1 minuto: ele espera a coleta reler as configurações).
+   O teste grava só no projeto `teste` e devolve as configurações dele como estavam; não suja seus dados.
 
 ### 3B. Só pelo navegador (sem terminal)
 
@@ -113,9 +114,8 @@ Abra o terminal **dentro desta pasta** e siga:
 2. **SQL Editor** → cole o conteúdo de cada arquivo de `supabase/migrations/`, **na ordem dos nomes**
    (o primeiro já com seus domínios), e clique em *Run* para cada um.
 3. **Edge Functions** → *Deploy a new function* → *Via editor*:
-   - `relatorio`: cole o `index.ts` dela.
-   - `coletar`: cole o `index.ts` dela, crie no mesmo editor um arquivo `regras.ts` com o conteúdo de
-     `_shared/regras.ts` e troque, no `index.ts`, `'../_shared/regras.ts'` por `'./regras.ts'`.
+   - Crie `coletar` e `relatorio`. Nas **duas**: cole o `index.ts` dela, crie no mesmo editor um arquivo
+     `regras.ts` com o conteúdo de `_shared/regras.ts` e troque, no `index.ts`, `'../_shared/regras.ts'` por `'./regras.ts'`.
    - Em cada uma, nas configurações, **desligue "Verify JWT"**.
 4. **Edge Functions → Secrets**: crie `RELATORIO_CHAVE` com uma senha longa e aleatória (32+ letras e números).
 5. Faça o passo 6 da seção 3A.
@@ -127,25 +127,20 @@ Abra o terminal **dentro desta pasta** e siga:
 Cada site é um **projeto** com uma lista de **origens** (os endereços de onde ele pode enviar dados).
 Envio vindo de um endereço fora da lista é recusado. Isso impede que outra pessoa encha seu banco de lixo.
 
-No **SQL Editor** do Supabase:
+**Criar** um site novo é pelo **SQL Editor** do Supabase:
 
 ```sql
--- novo site
 insert into projetos (id, nome, origens)
 values ('loja', 'Minha loja', array['https://minhaloja.com.br', 'https://www.minhaloja.com.br']);
-
--- mudar os domínios de um site que já existe
-update projetos set origens = array['https://novodominio.com'] where id = 'loja';
-
--- por quantos dias guardar os dados (padrão 400)
-update projetos set guardar_dias = 180 where id = 'loja';
 ```
+
+Depois disso, domínios, dias de retenção e o que coletar se mudam pelo painel, em **Configurações** (seção 6).
 
 - O `id` usa só letras minúsculas, números e hífen (é o que vai no `data-projeto`).
 - Coloque **com e sem `www`** se o site abre dos dois jeitos.
 - `'http://localhost:*'` aceita qualquer porta local, útil enquanto desenvolve.
 - Lista vazia (`'{}'`) aceita qualquer origem. Use só para testes.
-- A função guarda a lista em memória por 1 minuto: mudanças valem em até 60 s.
+- A coleta guarda a lista em memória por 1 minuto: mudanças valem em até 60 s.
 
 ---
 
@@ -266,11 +261,12 @@ Para cada site, sem mexer em código e sem republicar o site:
 | Metas, funil e acontecimentos | `goal`, `etapa` e `evento` são ignorados |
 | Visitante do dia | sem o código diário: o painel não mostra "visitantes únicos" |
 | Reconhecer quem volta | desligado (padrão), código no navegador ou impressão do aparelho, sempre com consentimento |
-| Domínios permitidos | os endereços de onde o site pode enviar dados (substitui o SQL da seção 4) |
+| Domínios permitidos | os endereços de onde o site pode enviar dados (um por linha; lista vazia aceita qualquer origem, só para testes) |
 | Guardar dados por | dias até a limpeza automática |
 
 O que estiver desligado **nem sai do navegador** do visitante (o script lê as configurações uma vez por aba) e,
-se chegar mesmo assim, o servidor descarta. Mudanças valem em até 5 minutos. Salvar exige a chave do painel.
+se chegar mesmo assim, o servidor descarta. O servidor passa a obedecer em até 1 minuto; o navegador do visitante,
+em até 5 minutos (ou na próxima aba, se a atual continuar aberta). Salvar exige a chave do painel.
 
 Cada número vem com a **comparação com o período anterior** de mesma duração (▲ subiu, ▼ caiu).
 Toda tabela tem **Exportar CSV**, que abre certo no Excel.
@@ -302,9 +298,8 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 ```
 - Sem `projeto=`, devolve a lista de projetos.
 - Período: `dias` (1 a 400) **ou** `desde` e `ate` em ISO (`2026-11-01T03:00:00Z`).
-- Filtros: `caminho=/precos`, `fonte=instagram`, `disp=celular`.
-
-- Configurações: `GET ?projeto=loja&config=1` lê; `POST ?projeto=loja` com `{ origens, guardar_dias, config }` salva.
+- Filtros: `caminho=/precos` (visitas que passaram pela página), `fonte=instagram`, `disp=celular`.
+- Configurações: `GET ?projeto=loja&config=1` lê; `POST ?projeto=loja` com `{ origens, guardar_dias, config }` (JSON) salva. Os dois exigem a mesma chave.
 
 O JSON traz `resumo`, `anterior`, `pessoas` (null se a identificação opcional estiver desligada), `por_dia`, `fontes`, `campanhas`, `dispositivos`, `paginas`, `vitals`,
 `secoes`, `cliques`, `nunca_clicados`, `funil`, `entradas_funil`, `goals`, `eventos` e `erros`.
@@ -313,8 +308,9 @@ O JSON traz `resumo`, `anterior`, `pessoas` (null se a identificação opcional 
 
 ## 7. Privacidade (LGPD / GDPR)
 
-O que o script **não** faz:
-- não usa cookies (a "visita" é um número aleatório guardado só enquanto a aba está aberta);
+O que o script **não** faz (com a configuração padrão):
+- não usa cookies nem guarda nada que identifique a pessoa entre visitas (a "visita" é um número aleatório guardado
+  só enquanto a aba está aberta). A exceção é "Reconhecer quem volta", desligado por padrão e só com consentimento;
 - não lê nada digitado em formulários;
 - não grava o endereço com parâmetros (só os `utm_*` e o nome de um identificador de clique, sem o valor);
 - ignora robôs e navegadores automatizados;
@@ -331,7 +327,9 @@ Por isso:
 - não cruze esses dados com outras bases.
 
 O que o kit **grava**: página, título, fonte/meio/campanha, tipo de aparelho, sistema, navegador, largura da tela,
-o código do visitante do dia, tempo, rolagem, texto dos botões clicados, metas, erros e tempos de carregamento.
+o código do visitante do dia, tempo, rolagem, texto dos botões clicados e vistos, metas, etapas e acontecimentos
+(com as propriedades que você mandar), mensagens de erro e tempos de carregamento. Com "Reconhecer quem volta"
+ligado, também o código de quem consentiu.
 O Supabase, como qualquer servidor, registra o IP nos próprios logs técnicos por um tempo; esse dado não vai
 para as suas tabelas.
 
@@ -353,7 +351,7 @@ O texto dos botões clicados é gravado e pode conter informação pessoal.
 ## 9. Manutenção
 
 **Limpeza automática.** Uma vez por dia (na primeira visita do dia), o kit apaga os eventos mais antigos que
-`guardar_dias` de cada projeto (padrão 400 dias). Para mudar, veja a seção 4.
+`guardar_dias` de cada projeto (padrão 400 dias). Para mudar: Configurações → Guardar dados por.
 
 **Limite de envios.** Para ninguém encher o banco de lixo, a coleta aceita por minuto até 200 eventos por visitante
 e 1.000 por IP (várias pessoas de celular podem dividir o mesmo IP). Para mudar:
@@ -371,11 +369,14 @@ delete from projetos where id = 'loja';
 
 **Ver erros do servidor:** Supabase → Edge Functions → escolha a função → *Logs*.
 
-### Atualizar da v1 para a v2
+### Atualizar para uma versão nova do kit
 
-A v2 roda por cima da v1 sem perder dados. Rode `npx supabase db push` (ou cole o arquivo `…_v2.sql` no SQL Editor),
-publique as duas funções de novo (passo 5) e troque o `telemetria.js` e o `index.html` do painel pelos novos.
-Visitas antigas continuam no relatório; elas só não têm visitante do dia nem meio.
+Cada versão roda por cima da anterior sem perder dados:
+1. rode `npx supabase db push` (ou cole no SQL Editor, em ordem, só as migrações que você ainda não rodou);
+2. publique as duas funções de novo (passo 5);
+3. troque o `telemetria.js` dos sites e o `index.html` do painel pelos novos (mantendo o seu `SEU-PROJETO`).
+
+Visitas de antes da v2 continuam no relatório; elas só não têm visitante do dia nem meio.
 
 ---
 
@@ -384,11 +385,11 @@ Visitas antigas continuam no relatório; elas só não têm visitante do dia nem
 | Sintoma | Causa provável |
 |---|---|
 | Nada aparece no painel | Abra o site, aperte F12 → *Network* e procure `coletar`. Veja o código abaixo. Lembre que os dados chegam em até ~5 s ou quando a pessoa troca de aba. |
-| `coletar` responde **403** | O domínio do site não está em `origens` (seção 4). Confira `https` e o `www`. |
+| `coletar` responde **403** | O domínio do site não está em Configurações → Domínios permitidos. Confira `https` e o `www`. |
 | `coletar` responde **404** | O `data-projeto` não existe na tabela `projetos`. |
 | `coletar` responde **429** | Passou do limite de envios por minuto (seção 9). Em uso normal não acontece. |
 | `coletar` responde **401** | A função foi publicada sem `--no-verify-jwt` (ou com "Verify JWT" ligado). |
-| `coletar` responde **500** | Rode a migração v2 (`…_v2.sql`): a coleta nova precisa da função `porteiro` no banco. |
+| `coletar` responde **500** | Faltou rodar alguma migração: a coleta nova precisa de todas (veja "Atualizar para uma versão nova"). Os *Logs* da função dizem qual tabela ou coluna falta. |
 | Nenhum pedido `coletar` aparece | O script não carregou (caminho errado no `src`), falta `data-projeto`, você está com `?telemetria=off` ativo, ou um bloqueador barrou. |
 | Painel diz "chave inválida" | A chave colada é diferente da `RELATORIO_CHAVE` (confira espaços no começo/fim), ou o segredo não foi criado. |
 | Projeto parou de responder | Plano grátis pausado por inatividade: restaure no painel do Supabase. |
@@ -403,7 +404,8 @@ Visitas antigas continuam no relatório; elas só não têm visitante do dia nem
 - `coletar` aceita apenas projetos e origens cadastrados, apenas os campos conhecidos de cada tipo,
   com tamanho limitado (64 KB por envio, 60 eventos, textos cortados) e com limite por minuto.
 - O IP nunca é gravado; o sal do código diário é aleatório e apagado no dia seguinte.
-- `relatorio` exige a chave.
+- `relatorio` (ler relatório e ler/salvar configurações) exige a chave.
+- Textos são mascarados antes de gravar (e-mail, UUID, códigos longos, números longos), veja seção 7.
 - O painel monta a tela sem `innerHTML`: texto vindo do site nunca vira código.
 
 ---

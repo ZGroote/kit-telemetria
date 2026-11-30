@@ -1,6 +1,6 @@
 // Teste de ponta a ponta contra o Supabase de verdade (projeto "teste").
 // Uso: TEL_URL=https://SEU-PROJETO.supabase.co TEL_CHAVE=<chave do relatório> node teste.mjs
-// Precisa dos projetos "teste" (qualquer origem) e "meu-site" (com origens cadastradas), criados pela migração.
+// Usa só o projeto "teste" (criado pela migração). Leva ~1 minuto: espera a coleta reler as configurações.
 import assert from 'node:assert/strict';
 
 const BASE = `${process.env.TEL_URL}/functions/v1`;
@@ -38,7 +38,6 @@ assert.equal(await coletar(C, [view(id('pvc1'), c('/a')), view(id('pvc2'), c('/b
 // barreiras
 assert.equal(await coletar('ruim!', []), 400, 'sessão inválida');
 assert.equal(await coletar(A, [], { projeto: 'nao-existe' }), 404, 'projeto desconhecido');
-assert.equal(await coletar(A, [], { projeto: 'meu-site', origem: 'https://golpe.invalid' }), 403, 'origem não cadastrada');
 assert.equal((await fetch(`${BASE}/relatorio?projeto=teste`, { headers: { 'x-chave': 'errada' } })).status, 401);
 
 const r = await (await fetch(`${BASE}/relatorio?projeto=teste&dias=1`, { headers: { 'x-chave': CHAVE } })).json();
@@ -118,23 +117,27 @@ assert.equal((await cfgReq({ origens: ['site-sem-protocolo.com'] })).status, 400
 assert.equal((await cfgReq({ guardar_dias: 0 })).status, 400, 'dias inválidos');
 assert.equal((await fetch(cfgUrl, { method: 'POST', headers: { 'x-chave': 'errada' }, body: '{}' })).status, 401);
 try {
-  const salvo = await (await cfgReq({ config: { ...original.config, cliques: false, metas: false, identificar: 'id' } })).json();
+  // limita os domínios do "teste" a um só e desliga cliques e metas (tudo é devolvido no finally)
+  const OK = 'https://permitido.teste';
+  const salvo = await (await cfgReq({ origens: [OK], config: { ...original.config, cliques: false, metas: false, identificar: 'id' } })).json();
+  assert.deepEqual(salvo.origens, [OK]);
   assert.equal(salvo.config.cliques, false); assert.equal(salvo.config.identificar, 'id');
   await new Promise((r) => setTimeout(r, 61_000));   // a coleta relê as configurações a cada minuto
   assert.equal((await (await fetch(`${BASE}/coletar?projeto=teste`)).json()).cliques, false, 'script do site recebe a config');
   const S = id('sessaoc'), pv = id('pvcfg1'), cam = c('/config');
+  assert.equal(await coletar(S, [], { origem: 'https://golpe.invalid' }), 403, 'origem não cadastrada');
   assert.equal(await coletar(S, [v2(pv, cam, {}),
     { tipo: 'clique', pv, caminho: cam, dados: { alvo: 'Botão', tag: 'button' } },
-    { tipo: 'goal', pv, caminho: cam, dados: { nome: `metacfg${run}` } }]), 204);
+    { tipo: 'goal', pv, caminho: cam, dados: { nome: `metacfg${run}` } }], { origem: OK }), 204);
   const rc = await pedir(`dias=1&caminho=${encodeURIComponent(cam)}`);
   assert.equal(rc.resumo.sessoes, 1, 'a visita entra');
   assert.equal(rc.cliques.length, 0, 'clique desligado não foi gravado');
   assert.equal(rc.goals.length, 0, 'meta desligada não foi gravada');
   // identificação ligada: lote com "pessoa" (quem consentiu) aparece em "pessoas"; código inválido é ignorado
-  assert.equal(await coletar(id('sessaok'), [v2(id('pvk1'), c('/pessoa'), {})], { pessoa: 'p' + run + 'abc' }), 204);
-  assert.equal(await coletar(id('sessaol'), [v2(id('pvl1'), c('/pessoa'), {})], { pessoa: 'Inválido!' }), 204);
+  assert.equal(await coletar(id('sessaok'), [v2(id('pvk1'), c('/pessoa'), {})], { pessoa: 'p' + run + 'abc', origem: OK }), 204);
+  assert.equal(await coletar(id('sessaol'), [v2(id('pvl1'), c('/pessoa'), {})], { pessoa: 'Inválido!', origem: OK }), 204);
   assert.deepEqual((await pedir(`dias=1&caminho=${encodeURIComponent(c('/pessoa'))}`)).pessoas, { pessoas: 1, voltaram: 0, visitas_reconhecidas: 1 });
 } finally {
-  await cfgReq({ config: original.config });   // devolve como estava
+  await cfgReq({ origens: original.origens, config: original.config });   // devolve como estava
 }
 console.log('ok — relatório confere');
