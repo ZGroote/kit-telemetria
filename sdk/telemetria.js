@@ -11,7 +11,8 @@
    Meta:   Telemetria.goal('compra', { valor: 99.9 })
    Funil:  Telemetria.etapa('pagamento', 2)
    Evento: Telemetria.evento('cupom invalido', { codigo: 'X' })
-   Não contar suas visitas: abra o site uma vez com ?telemetria=off (volta com ?telemetria=on). */
+   Não contar suas visitas: abra o site uma vez com ?telemetria=off (volta com ?telemetria=on).
+   Opcional e desligado: data-identificar="id" ou "impressao" + Telemetria.consentir() para reconhecer quem volta. */
 (function () {
   'use strict';
   var COLETA = 'https://SEU-PROJETO.supabase.co/functions/v1/coletar';   // <- troque SEU-PROJETO pelo ID do seu projeto Supabase
@@ -19,7 +20,7 @@
   var script = document.currentScript;
   var projeto = script && script.getAttribute('data-projeto');
   if (!projeto || window.Telemetria) return;
-  window.Telemetria = { etapa: nada, evento: nada, goal: nada };
+  window.Telemetria = { etapa: nada, evento: nada, goal: nada, consentir: nada, revogar: nada };
 
   // ?telemetria=off vale já nesta página, mesmo se o navegador bloquear o armazenamento
   var q = new URLSearchParams(location.search), modo = q.get('telemetria'), desligado = modo === 'off';
@@ -38,12 +39,64 @@
   try { sessao = sessionStorage.getItem('tel-sessao') || novoId(); sessionStorage.setItem('tel-sessao', sessao); }
   catch (e) { sessao = novoId(); }
 
+  // ---- identificar quem volta (OPCIONAL, desligado por padrão) ----
+  // data-identificar="id"        código aleatório guardado no navegador (localStorage). Preciso e fácil de apagar.
+  // data-identificar="impressao" assinatura do aparelho (tela, fuso, idioma, fontes, placa de vídeo…), sem guardar nada.
+  //                              Menos precisa: aparelhos iguais (ex.: mesmo modelo de iPhone) podem virar uma pessoa só.
+  // Os dois SÓ funcionam depois de Telemetria.consentir() (chame quando a pessoa aceitar o aviso de privacidade).
+  // LGPD/GDPR: identificar alguém entre visitas exige base legal e aviso; sem consentimento, nada é identificado.
+  var modoId = script.getAttribute('data-identificar'), pessoa = '';
+  if (modoId !== 'id' && modoId !== 'impressao') modoId = '';
+  // O consentimento guarda o modo aceito: aceitar numa página sem identificação não liga nada em outra.
+  function lerConsentimento() { try { return !!modoId && localStorage.getItem('tel-consentimento') === modoId; } catch (e) { return false; } }
+  function hash(txt) {   // FNV-1a em duas passadas = 16 caracteres hexadecimais
+    var a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
+    for (var i = 0; i < txt.length; i++) { var c = txt.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822519); }
+    return ('0000000' + (a >>> 0).toString(16)).slice(-8) + ('0000000' + (b >>> 0).toString(16)).slice(-8);
+  }
+  function impressaoDoAparelho() {
+    var s = [screen.width, screen.height, screen.colorDepth, window.devicePixelRatio, navigator.maxTouchPoints,
+      navigator.hardwareConcurrency, navigator.deviceMemory, navigator.platform, navigator.language,
+      (navigator.languages || []).join(','), new Date().getTimezoneOffset()];
+    try { s.push(Intl.DateTimeFormat().resolvedOptions().timeZone); } catch (e) {}
+    try {   // placa de vídeo
+      var gl = document.createElement('canvas').getContext('webgl'), dbg = gl && gl.getExtension('WEBGL_debug_renderer_info');
+      if (dbg) s.push(gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL), gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL));
+    } catch (e) {}
+    try {   // fontes instaladas: largura de um texto em cada fonte comparada à fonte padrão
+      var ctx = document.createElement('canvas').getContext('2d'), t = 'mmmmmmmmmmlli10OQ@#', base = {};
+      ['monospace', 'serif', 'sans-serif'].forEach(function (f) { ctx.font = '72px ' + f; base[f] = ctx.measureText(t).width; });
+      ['Arial', 'Calibri', 'Cambria', 'Consolas', 'Courier New', 'Georgia', 'Helvetica', 'Helvetica Neue', 'Segoe UI', 'Roboto',
+       'San Francisco', 'Ubuntu', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Futura', 'Avenir', 'Menlo', 'Noto Sans', 'Open Sans']
+        .forEach(function (f) {
+          s.push(f + ':' + ['monospace', 'serif', 'sans-serif'].some(function (b) {
+            ctx.font = '72px "' + f + '",' + b; return ctx.measureText(t).width !== base[b];
+          }));
+        });
+    } catch (e) {}
+    return 'f' + hash(s.join('|'));
+  }
+  function ligarIdentificacao() {
+    if (modoId === 'impressao') pessoa = impressaoDoAparelho();
+    else if (modoId === 'id') {
+      try { pessoa = localStorage.getItem('tel-id') || 'p' + novoId(); localStorage.setItem('tel-id', pessoa); } catch (e) {}
+    }
+  }
+  if (lerConsentimento()) ligarIdentificacao();
+  // Outra aba revogou (ou limpou os dados do site): para de identificar aqui também; consentiu: liga.
+  addEventListener('storage', function (e) {
+    if (e.key !== null && e.key !== 'tel-consentimento') return;
+    if (lerConsentimento()) { if (!pessoa) ligarIdentificacao(); } else pessoa = '';
+  });
+
   // ---- envio em lote ----
   var fila = [], timer = 0, pag;
   function enviar() {
     clearTimeout(timer); timer = 0;
     while (fila.length) {
-      var corpo = JSON.stringify({ projeto: projeto, sessao: sessao, eventos: fila.splice(0, 60) });
+      var lote = { projeto: projeto, sessao: sessao, eventos: fila.splice(0, 60) };
+      if (pessoa) lote.pessoa = pessoa;
+      var corpo = JSON.stringify(lote);
       var foi = false;
       try { foi = navigator.sendBeacon && navigator.sendBeacon(COLETA, corpo); } catch (e) {}
       if (!foi && window.fetch) fetch(COLETA, { method: 'POST', body: corpo, keepalive: true }).catch(nada);
@@ -218,6 +271,17 @@
   window.Telemetria = {
     etapa: function (nome, ordem) { por('etapa', { nome: String(nome), ordem: ordem || 0 }); },
     evento: function (nome, props) { por('evento', { nome: String(nome), props: props }); },
-    goal: function (nome, props) { por('goal', { nome: String(nome), props: props }); enviar(); }
+    goal: function (nome, props) { por('goal', { nome: String(nome), props: props }); enviar(); },
+    // Só têm efeito com data-identificar ligado. consentir(): a pessoa aceitou ser reconhecida nas próximas visitas.
+    // revogar(): apaga o código guardado e para de identificar (ofereça isso na política de privacidade).
+    consentir: function () {
+      if (!modoId) return;   // identificação desligada neste script: nada a consentir
+      try { localStorage.setItem('tel-consentimento', modoId); } catch (e) {}
+      ligarIdentificacao();
+    },
+    revogar: function () {
+      try { localStorage.removeItem('tel-consentimento'); localStorage.removeItem('tel-id'); } catch (e) {}
+      pessoa = '';
+    }
   };
 })();

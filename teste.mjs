@@ -11,10 +11,10 @@ const c = (p) => `/t${run}${p}`;
 const id = (s) => (s + run + 'xxxxxxxx').slice(0, 20);
 
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36';
-async function coletar(sessao, eventos, { projeto = 'teste', origem = 'https://qualquer.site', ua = CHROME, extra = {} } = {}) {
+async function coletar(sessao, eventos, { projeto = 'teste', origem = 'https://qualquer.site', ua = CHROME, extra = {}, pessoa } = {}) {
   const r = await fetch(`${BASE}/coletar`, {
     method: 'POST', headers: { 'content-type': 'text/plain', origin: origem, 'user-agent': ua, ...extra },
-    body: JSON.stringify({ projeto, sessao, eventos }),
+    body: JSON.stringify({ projeto, sessao, eventos, ...(pessoa ? { pessoa } : {}) }),
   });
   return r.status;
 }
@@ -97,6 +97,13 @@ for (const [i, ipFalso] of ['10.0.0.1', '10.0.0.2'].entries())
 // o cf-connecting-ip (o que a coleta usa) a própria Cloudflare recusa quando vem do cliente
 assert.equal(await coletar(id('sessaoj'), [], { extra: { 'cf-connecting-ip': '10.0.0.3' } }), 403, 'Cloudflare barra IP inventado');
 assert.equal((await pedir(`dias=1&caminho=${encodeURIComponent(c('/ip'))}`)).resumo.visitantes, 1, 'IP falso foi ignorado');
+
+// identificação opcional: lote com "pessoa" (quem consentiu) aparece em "pessoas"; código inválido é ignorado
+assert.equal(await coletar(id('sessaok'), [v2(id('pvk1'), c('/pessoa'), {})], { pessoa: 'p' + run + 'abc' }), 204);
+assert.equal(await coletar(id('sessaol'), [v2(id('pvl1'), c('/pessoa'), {})], { pessoa: 'Inválido!' }), 204);
+const pe = (await pedir(`dias=1&caminho=${encodeURIComponent(c('/pessoa'))}`)).pessoas;
+assert.deepEqual(pe, { pessoas: 1, voltaram: 0, visitas_reconhecidas: 1 });
+assert.equal((await pedir(`dias=1&caminho=${encodeURIComponent(c('/v2'))}`)).pessoas, null, 'sem identificação: null');
 
 // limite: um visitante mandando 240 eventos no mesmo minuto (limite padrão 200) é barrado
 const lote = [...Array(60)].map(() => ({ tipo: 'evento', pv: id('pvz1'), caminho: c('/limite'), dados: { nome: 'spam' } }));

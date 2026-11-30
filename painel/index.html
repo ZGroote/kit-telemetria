@@ -236,6 +236,12 @@ async function carregar() {
       card('Saíram na 1ª página', pct(s.sairam_na_primeira_pagina, s.sessoes), variacao(sai(s), sai(a), true)),
       card('Conversões', num(s.conversoes, 0), h('small', null, `taxa ${pct(s.conversoes, s.sessoes)}`), variacao(s.conversoes, a.conversoes))),
     h('p', { className: 'dica' }, 'Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo). Variação: comparada ao período anterior de mesma duração.'),
+    // só aparece com data-identificar ligado no script e gente que consentiu
+    r.pessoas && bloco('Quem volta', 'Só visitas de quem aceitou ser reconhecido (data-identificar + Telemetria.consentir()).', null,
+      h('div', { className: 'cards' },
+        card('Pessoas reconhecidas', num(r.pessoas.pessoas, 0)),
+        card('Voltaram', num(r.pessoas.voltaram, 0), h('small', null, `${pct(r.pessoas.voltaram, r.pessoas.pessoas)} das reconhecidas`)),
+        card('Visitas reconhecidas', num(r.pessoas.visitas_reconhecidas, 0), h('small', null, `${pct(r.pessoas.visitas_reconhecidas, s.sessoes)} das visitas`)))),
 
     bloco('Velocidade (Web Vitals)', `Valor de 75% das visitas${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} amostras` : ''}. LCP: bom até 2,5 s. INP: bom até 200 ms. CLS: bom até 0,1.`,
       h('div', { className: 'cards' },
@@ -315,6 +321,7 @@ function gerarDemo() {
     projeto: 'demo', desde: iso(30, 0), ate: iso(0, 0), filtros: { caminho: null, fonte: null, disp: null },
     resumo: { sessoes, visualizacoes: Math.round(sessoes * 2.6), visitantes, paginas_por_sessao: 2.6, tempo_medio_sessao_s: 142, tempo_medio_pagina_s: 55,
       sairam_na_primeira_pagina: Math.round(sessoes * 0.38), conversoes: 196, taxa_conversao: 196 / sessoes * 100 },
+    pessoas: { pessoas: 1210, voltaram: 302, visitas_reconhecidas: 1640 },
     anterior: { sessoes: Math.round(sessoes * 0.88), visualizacoes: Math.round(sessoes * 2.4), visitantes: Math.round(visitantes * 0.9), paginas_por_sessao: 2.4, tempo_medio_sessao_s: 151,
       tempo_medio_pagina_s: 58, sairam_na_primeira_pagina: Math.round(sessoes * 0.88 * 0.42), conversoes: 171, taxa_conversao: 171 / (sessoes * 0.88) * 100 },
     por_dia,

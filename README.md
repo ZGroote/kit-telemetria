@@ -18,7 +18,7 @@ Quer ver antes de instalar? Baixe a pasta e abra `painel/index.html?demo` no nav
 | Arquivo | Para quê |
 |---|---|
 | `sdk/telemetria.js` | O script que vai no site. Coleta e envia os dados. |
-| `supabase/migrations/` | Cria as tabelas e o relatório no banco (rode na ordem dos nomes). |
+| `supabase/migrations/` | Cria as tabelas e o relatório no banco (rode na ordem dos nomes; o último, `…_pessoas.sql`, só é usado se você ligar a identificação opcional). |
 | `supabase/functions/coletar/` | Recebe os dados do site (pública, mas só aceita sites cadastrados). |
 | `supabase/functions/relatorio/` | Entrega o relatório pronto (protegida por uma chave). |
 | `supabase/functions/_shared/regras.ts` | Regras usadas pela coleta: campos aceitos, robôs, de onde veio a visita. |
@@ -202,6 +202,37 @@ https://minhaloja.com.br/?utm_source=whatsapp&utm_campaign=lista-vip
 **Não contar as suas próprias visitas.** Abra o site uma vez com `?telemetria=off` em cada aparelho seu.
 Para voltar a contar: `?telemetria=on`.
 
+### Reconhecer quem volta (opcional, desligado por padrão)
+
+Por padrão o kit não reconhece a mesma pessoa em dias diferentes (veja seção 7). Se você precisa saber
+**quem volta**, há dois modos. Os dois **só funcionam depois que a pessoa consente**:
+
+```html
+<script src="telemetria.js" data-projeto="loja" data-identificar="id"></script>
+```
+```js
+// no botão "Aceitar" do seu aviso de privacidade/cookies:
+window.Telemetria?.consentir();
+// no "Recusar" ou em "Apagar meus dados" da política de privacidade:
+window.Telemetria?.revogar();
+```
+
+| `data-identificar` | Como reconhece | Precisão | O que fica no aparelho |
+|---|---|---|---|
+| (ausente) | Não reconhece entre dias. **Padrão.** | — | nada |
+| `id` | Código aleatório guardado no navegador | Alta. Some se a pessoa limpar os dados do site ou trocar de navegador. | `localStorage` |
+| `impressao` | Assinatura do aparelho: tela, fuso, idioma, fontes instaladas, placa de vídeo, processador | Média. Aparelhos iguais (ex.: mesmo modelo de iPhone) viram uma pessoa só; atualização do navegador pode mudar a assinatura; Safari, Firefox e Brave embaralham de propósito. | nada além do consentimento |
+
+O painel ganha o bloco **Quem volta** (pessoas reconhecidas, quantas voltaram e quantas visitas foram reconhecidas),
+contando só quem consentiu. Rode a migração `…_pessoas.sql` para ativar no banco.
+
+**Responsabilidade de quem liga.** Reconhecer alguém entre visitas é tratamento de dado pessoal: pela LGPD e pela
+GDPR você precisa de base legal (normalmente o consentimento), informar na política de privacidade o que é coletado
+e para quê, e oferecer como revogar. A impressão do aparelho é tratada pelas autoridades europeias exatamente como um
+cookie (EDPB, Diretrizes 2/2023): exige o mesmo consentimento. Por isso o kit não identifica ninguém antes do
+`consentir()`, e não há modo para pular essa etapa. Não existe detecção de extensões do navegador: é pouco confiável
+(o Chrome bloqueia a maioria das sondagens) e é a parte mais invasiva.
+
 ---
 
 ## 6. Usar o painel
@@ -245,7 +276,7 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 - Período: `dias` (1 a 400) **ou** `desde` e `ate` em ISO (`2026-11-01T03:00:00Z`).
 - Filtros: `caminho=/precos`, `fonte=instagram`, `disp=celular`.
 
-O JSON traz `resumo`, `anterior`, `por_dia`, `fontes`, `campanhas`, `dispositivos`, `paginas`, `vitals`,
+O JSON traz `resumo`, `anterior`, `pessoas` (null se a identificação opcional estiver desligada), `por_dia`, `fontes`, `campanhas`, `dispositivos`, `paginas`, `vitals`,
 `secoes`, `cliques`, `nunca_clicados`, `funil`, `entradas_funil`, `goals`, `eventos` e `erros`.
 
 ---
@@ -280,7 +311,7 @@ O texto dos botões clicados é gravado e pode conter informação pessoal.
 ## 8. O que ele não consegue medir
 
 - Visitantes com JavaScript desligado ou bloqueador agressivo (Brave, uBlock com listas de privacidade). Costuma ser uma parcela pequena.
-- **Pessoa que volta outro dia.** O código muda todo dia de propósito, então não existe "visitante recorrente" nem retenção entre dias. É o preço de não usar cookie.
+- **Pessoa que volta outro dia.** O código muda todo dia de propósito, então não existe "visitante recorrente" nem retenção entre dias. É o preço de não usar cookie. Se precisar, ligue a identificação opcional com consentimento (seção 5).
 - **Duas pessoas no mesmo Wi-Fi e com o mesmo celular/navegador** podem virar um visitante só naquele dia.
 - Origem de quem usa app que esconde tudo (alguns leitores de e-mail, WhatsApp): aparece "direto". Etiquete esses links com `utm_source`.
 - As medidas de velocidade seguem o algoritmo oficial do Google, mas não tratam voltar/avançar pelo cache do navegador. INP só existe em navegadores que medem interação (Chrome, Edge, Firefox recente).

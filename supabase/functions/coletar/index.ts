@@ -39,9 +39,11 @@ Deno.serve(async (req) => {
   if (Number(req.headers.get('content-length') ?? 0) > 64_000) return resp(413);   // antes de ler o corpo
   const corpo = await req.text();
   if (new TextEncoder().encode(corpo).length > 64_000) return resp(413);
-  let p: { projeto?: unknown; sessao?: unknown; eventos?: unknown };
+  let p: { projeto?: unknown; sessao?: unknown; eventos?: unknown; pessoa?: unknown };
   try { p = JSON.parse(corpo); } catch { return resp(400); }
   const { projeto, sessao, eventos } = p ?? {};
+  // código de quem consentiu ser reconhecido (opcional; data-identificar no script)
+  const pessoa = typeof p?.pessoa === 'string' && ID.test(p.pessoa) ? p.pessoa : null;
   if (typeof projeto !== 'string' || typeof sessao !== 'string' || !ID.test(sessao) || !Array.isArray(eventos) || eventos.length > 60) {
     return resp(400);
   }
@@ -74,7 +76,7 @@ Deno.serve(async (req) => {
       const dados = limpar(spec, bruto);
       if (ev.tipo === 'view') Object.assign(dados, origemDaVisita(dados, ua));
       return {
-        projeto, sessao, visitante,
+        projeto, sessao, visitante, pessoa,
         pv: typeof ev.pv === 'string' && ID.test(ev.pv) ? ev.pv : null,
         tipo: ev.tipo,
         caminho: texto(ev.caminho),
