@@ -1,10 +1,11 @@
 {
   "name": "kit-telemetria",
   "private": true,
+  "type": "module",
   "description": "Dependências só dos testes. O kit em si não tem dependências.",
   "engines": { "node": ">=23.6" },
   "scripts": {
-    "test": "node teste-regras.mjs && node teste-sql.mjs && node teste-sdk.mjs"
+    "test": "node teste-regras.mjs && node teste-instalar.mjs && node teste-sql.mjs && node teste-sdk.mjs && node teste-painel.mjs"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1",

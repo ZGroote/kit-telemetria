@@ -11,6 +11,10 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 - `README.en.md`: apresentação em inglês.
 - Testes sem servidor no repositório (`teste-regras.mjs`, `teste-sql.mjs`) e validação automática a cada push (`.github/workflows/testes.yml`).
 - O `teste.mjs` (ponta a ponta) roda no CI contra um Supabase local, sem segredos.
+- `instalar.mjs`: instalação automática do servidor, segura para repetir, com modo `--simular`.
+- Testes do painel (`teste-painel.mjs`) e do script em Firefox, WebKit (Safari), Android e iPhone simulados.
+- Teste de carga da coleta (`teste-carga.mjs`) no CI, contra o Supabase local.
+- Orçamento de desempenho do script: até 8 KB compactado, até 50 ms para rodar e nenhuma tarefa longa.
 - Testes das regras de privacidade: IP nunca no banco, texto digitado nunca sai do navegador, painel sem `innerHTML`.
 - Versões fixas: `package-lock.json`, `deno.lock`, Deno e Supabase CLI no workflow.
 

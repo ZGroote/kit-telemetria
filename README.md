@@ -109,7 +109,8 @@ O passo a passo completo, com os comandos e um caminho só pelo navegador (sem t
 | `supabase/functions/_shared/regras.ts` | Regras usadas pela coleta: campos aceitos, robôs, de onde veio a visita. |
 | `painel/index.html` | Painel visual para ler os números. Abre direto no navegador. |
 | `teste.mjs` | Teste automático que confere tudo de ponta a ponta no seu Supabase. |
-| `teste-sdk.mjs`, `teste-sql.mjs`, `teste-regras.mjs` | Testes sem servidor: o script num navegador de verdade, o banco num Postgres em memória e as regras da coleta, incluindo as de privacidade. Como rodar: `AGENTS.md`. |
+| `instalar.mjs` | Instalação automática do servidor (seção 3C). |
+| `teste-*.mjs` | Testes sem servidor: o script em Chrome, Firefox, Safari (WebKit) e celulares simulados, com orçamento de desempenho; o painel; o banco num Postgres em memória; as regras da coleta, incluindo as de privacidade; e o instalador em simulação. Como rodar: `AGENTS.md`. |
 | `package.json`, `package-lock.json`, `deno.lock` | Versões fixas das dependências dos testes e das funções (o script do site não tem dependências). |
 | `.github/workflows/` | Rodam todos os testes a cada mudança, inclusive o `teste.mjs` contra um Supabase local. |
 | `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e um banner de consentimento. |
@@ -192,6 +193,16 @@ Abra o terminal **dentro desta pasta** e siga:
      `regras.ts` com o conteúdo de `_shared/regras.ts` e troque, no `index.ts`, `'../_shared/regras.ts'` por `'./regras.ts'`.
    - Em cada uma, nas configurações, **desligue "Verify JWT"**.
 4. **Edge Functions → Secrets**: crie `RELATORIO_CHAVE` com uma senha longa e aleatória (32+ letras e números).
+
+### 3C. Instalação automática
+
+Crie o projeto no Supabase (passo 1 da seção 3A). Com Node.js 23.6 ou mais novo, rode
+`node instalar.mjs` na pasta do kit e informe o ID do projeto, o site e as origens.
+O instalador cadastra o site, aplica as migrações, cria a chave do relatório se necessário,
+publica as duas funções e mostra a tag do site e o endereço para o painel.
+
+É seguro rodar de novo com os mesmos dados. O cadastro é atualizado e a chave existente é mantida.
+Use `node instalar.mjs --simular` para ver o SQL e os comandos sem gravar arquivos nem chamar o Supabase.
 
 ---
 

@@ -1,9 +1,12 @@
 // Teste do script (sdk/telemetria.js) num navegador de verdade, sem servidor: o site e a função
 // "coletar" são simulados dentro do próprio navegador (Playwright).
-// Uso: npm i -D playwright && npx playwright install chromium && node teste-sdk.mjs
+// Roda em Chromium, Firefox e WebKit (o motor do Safari), e em celular Android e iPhone simulados.
+// Uso: npm ci && npx playwright install chromium firefox webkit && node teste-sdk.mjs
+//      (só alguns: NAVEGADORES=chromium,celular-iphone node teste-sdk.mjs)
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { chromium } from 'playwright';
+import { gzipSync } from 'node:zlib';
+import { chromium, firefox, webkit, devices } from 'playwright';
 
 const SDK = readFileSync(new URL('./sdk/telemetria.js', import.meta.url), 'utf8');
 const COLETA = 'https://coleta.teste/functions/v1/coletar';
@@ -12,10 +15,17 @@ const TUDO = { tempo: true, cliques: true, erros: true, velocidade: true, metas:
 const pagina = (corpo = '') => `<!doctype html><html><head><title>Teste</title>
 <script src="/telemetria.js" data-projeto="teste" data-endpoint="${COLETA}"></script></head><body>${corpo}</body></html>`;
 
-const navegador = await chromium.launch({ args: ['--disable-blink-features=AutomationControlled'] });
+// O script não roda em navegador automatizado (navigator.webdriver); aqui o teste finge ser uma pessoa.
+const PERFIS = {
+  chromium: [chromium, {}], firefox: [firefox, {}], webkit: [webkit, {}],
+  'celular-android': [chromium, devices['Pixel 7']], 'celular-iphone': [webkit, devices['iPhone 15']],
+};
+let navegador, perfil, nomePerfil;
+const tempos = {};
 // Abre um "site" em https://site.teste com o script e devolve os lotes que ele enviou.
-async function abrir({ html = pagina(), url = 'https://site.teste/', config = TUDO, ua = CHROME, ctx } = {}) {
-  const c = ctx ?? await navegador.newContext({ userAgent: ua, viewport: { width: 1000, height: 700 } });
+async function abrir({ html = pagina(), url = 'https://site.teste/', config = TUDO, ua, ctx } = {}) {
+  const c = ctx ?? await navegador.newContext({ viewport: { width: 1000, height: 700 }, ...perfil, userAgent: ua ?? perfil.userAgent ?? CHROME });
+  await c.addInitScript(() => Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }));
   const lotes = [];
   await c.route('https://site.teste/**', (r) => r.request().url().endsWith('/telemetria.js')
     ? r.fulfill({ contentType: 'text/javascript; charset=utf-8', body: SDK })
@@ -33,6 +43,7 @@ async function abrir({ html = pagina(), url = 'https://site.teste/', config = TU
   return { c, pg, lotes, eventos, fechar };
 }
 
+async function cenarios() {
 // 1) origem: utm e o NOME do identificador de clique; o valor do fbclid nunca sai do navegador
 {
   const t = await abrir({ url: 'https://site.teste/?utm_source=ig&utm_campaign=x&fbclid=SEGREDO123' });
@@ -145,5 +156,33 @@ for (const caso of [{ url: 'https://site.teste/?telemetria=off' }, { ua: 'Mozill
   await t.c.close();
 }
 
-await navegador.close();
-console.log('ok — script confere no navegador');
+// 11) desempenho (só a execução, com o script embutido; o download depende do site): rodar o script custa pouco e ele não trava a página enquanto a pessoa usa
+{
+  const t = await abrir({ html: `<!doctype html><html><head><script>t0 = performance.now()</script>
+    <script data-projeto="teste" data-endpoint="${COLETA}">${SDK}</script>
+    <script>t1 = performance.now()</script></head><body>${'<section id="s"><button>b</button></section>'.repeat(200)}</body></html>` });
+  const ms = await t.pg.evaluate(() => t1 - t0);
+  assert.ok(ms < 50, `script levou ${ms.toFixed(1)} ms para rodar`);
+  tempos[nomePerfil] = ms.toFixed(1) + ' ms';
+  if (nomePerfil === 'chromium') {   // só o Chromium tem a API de tarefas longas
+    const longas = await t.pg.evaluate(() => new Promise((ok) => {
+      const n = []; new PerformanceObserver((l) => n.push(...l.getEntries())).observe({ type: 'longtask' });
+      for (let i = 0; i < 30; i++) setTimeout(() => dispatchEvent(new Event('scroll')), i * 100);   // "rolando" por 3 s
+      setTimeout(() => ok(n.length), 3200);
+    }));
+    assert.equal(longas, 0, 'tarefa longa (>50 ms) durante o uso');
+  }
+  await t.c.close();
+}
+}
+
+const kb = gzipSync(SDK).length / 1024;
+assert.ok(kb < 8, `telemetria.js tem ${kb.toFixed(1)} KB compactado (limite 8 KB)`);
+for (const nome of (process.env.NAVEGADORES || Object.keys(PERFIS).join(',')).split(',')) {
+  const [tipo, p] = PERFIS[nome];
+  [navegador, perfil, nomePerfil] = [await tipo.launch(), p, nome];
+  await cenarios();
+  await navegador.close();
+  console.log(`  ${nome}: ok (script roda em ${tempos[nome]})`);
+}
+console.log(`ok — script confere nos navegadores (${kb.toFixed(1)} KB compactado)`);

@@ -1,6 +1,7 @@
 # Roda a cada push e pull request, sem segredos e sem projeto no Supabase:
 # - "testes": regras, banco (Postgres em memória, PGlite) e o script num navegador de verdade.
-# - "ponta-a-ponta": sobe um Supabase local (Docker) com as migrações e as duas funções e roda o teste.mjs inteiro.
+# - "ponta-a-ponta": sobe um Supabase local (Docker) com as migrações e as duas funções, roda o teste.mjs inteiro
+#   e um teste de carga.
 # Versões fixas: dependências no package-lock.json, Deno e Supabase CLI abaixo.
 name: testes
 on: [push, pull_request]
@@ -17,7 +18,7 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: 2.9.6
-      - run: npm ci && npx playwright install --with-deps chromium
+      - run: npm ci && npx playwright install --with-deps chromium firefox webkit
       - name: Sintaxe do script e do painel
         run: |
           node --check sdk/telemetria.js
@@ -26,10 +27,14 @@ jobs:
         run: deno check --node-modules-dir=none supabase/functions/coletar/index.ts supabase/functions/relatorio/index.ts
       - name: Regras da coleta
         run: node teste-regras.mjs
+      - name: Instalador (simulação)
+        run: node teste-instalar.mjs
       - name: Banco e relatório
         run: node teste-sql.mjs
-      - name: Script no navegador
+      - name: Script nos navegadores (Chromium, Firefox, WebKit, Android, iPhone) e desempenho
         run: node teste-sdk.mjs
+      - name: Painel
+        run: node teste-painel.mjs
       - name: Painel monta a tela sem HTML vindo de fora (innerHTML e afins)
         run: "! grep -nE '\\.(inner|outer)HTML|insertAdjacentHTML|document\\.write' painel/index.html sdk/telemetria.js"
       - name: Nenhuma chave no repositório
@@ -61,5 +66,7 @@ jobs:
           cat /tmp/funcoes.log; exit 1
       - name: teste.mjs
         run: TEL_URL=http://127.0.0.1:54321 TEL_CHAVE=$(cut -d= -f2 /tmp/funcoes.env) node teste.mjs
+      - name: Carga (300 envios, 30 ao mesmo tempo)
+        run: TEL_URL=http://127.0.0.1:54321 node teste-carga.mjs
       - if: failure()
         run: cat /tmp/funcoes.log

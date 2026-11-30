@@ -27,8 +27,9 @@ painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio �
 | `supabase/migrations/*.sql` | Esquema e relatório em SQL. Rodam em ordem de nome. | `porteiro()`, `eventos_filtrados()`, `relatorio_periodo()`, `relatorio()`, `pessoas_periodo()`, `projetos_resumo()` |
 | `painel/index.html` | Painel em um arquivo (HTML + CSS + JS). Modo demonstração com `?demo`. | `h()`, `bloco()`, `tabela()`, `carregar()`, `gerarDemo()`, listas `coleta` e `modos` |
 | `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e banner de consentimento. | |
-| `teste-regras.mjs`, `teste-sql.mjs`, `teste-sdk.mjs` | Testes sem servidor (rodam no CI). | |
+| `teste-regras.mjs`, `teste-instalar.mjs`, `teste-sql.mjs`, `teste-sdk.mjs`, `teste-painel.mjs` | Testes sem servidor (rodam no CI). | |
 | `teste.mjs` | Teste de ponta a ponta contra um Supabase de verdade (precisa de `TEL_URL` e `TEL_CHAVE`). | |
+| `instalar.mjs` | Instalação automática do servidor (cadastra o site, migrações, chave e funções). `--simular` só mostra. | |
 
 ### Tabelas
 
@@ -77,7 +78,7 @@ A documentação não garante nada sozinha: as regras acima são conferidas a ca
 | 4. Só campos conhecidos | `teste-regras.mjs` (`limpar`) e `teste.mjs` |
 | 5. Sem URL com parâmetros | `teste-sdk.mjs` (cenário 1: o valor do `fbclid` não sai do navegador) |
 | 6. Nada digitado sai do navegador | `teste-sdk.mjs` (cenário 9) |
-| 7. Painel sem `innerHTML` | CI: `grep` em `painel/index.html` e `sdk/telemetria.js` |
+| 7. Painel sem `innerHTML` | CI: `grep` em `painel/index.html` e `sdk/telemetria.js`; `teste-painel.mjs` abre o painel com um caminho malicioso e confere que não executa |
 | 8. Desligado = não coletado | `teste-sdk.mjs` (cenário 5), `teste-regras.mjs` e `teste.mjs` |
 | Funções SQL fechadas para a chave pública | `teste-sql.mjs` |
 
@@ -86,14 +87,20 @@ A documentação não garante nada sozinha: as regras acima são conferidas a ca
 Versões fixas: dependências dos testes no `package-lock.json`, das funções no `deno.lock`, Deno e Supabase CLI no workflow.
 
 ```
-npm ci && npx playwright install chromium
-npm test                  # teste-regras.mjs + teste-sql.mjs + teste-sdk.mjs
+npm ci && npx playwright install chromium firefox webkit
+npm test                  # todos os testes sem servidor
 deno check --node-modules-dir=none supabase/functions/coletar/index.ts supabase/functions/relatorio/index.ts
 ```
 
 - `teste-regras.mjs`: `regras.ts` (Node 23.6+, lê TypeScript direto).
 - `teste-sql.mjs`: migrações e relatório num Postgres em memória (PGlite).
-- `teste-sdk.mjs`: o script num Chromium de verdade, com site e coleta simulados.
+- `teste-instalar.mjs`: o `instalar.mjs` em modo simulação (SQL, comandos, validações), sem rede.
+- `teste-sdk.mjs`: o script em Chromium, Firefox, WebKit (Safari), Android e iPhone simulados, com site e coleta simulados;
+  inclui o orçamento de desempenho (até 8 KB compactado, até 50 ms para rodar, nenhuma tarefa longa durante o uso).
+- `teste-painel.mjs`: o painel com a função `relatorio` simulada: entrada, números, filtros, período, CSV
+  (BOM, `;` e fórmulas neutralizadas), texto malicioso e Configurações.
+- `teste-carga.mjs`: 300 envios, 30 ao mesmo tempo, contra o Supabase local no CI (mede p50/p95 e exige zero erros).
+  Não rode contra produção.
 - `teste.mjs`: ponta a ponta, com as funções e o banco de verdade. O CI roda contra um Supabase local (Docker);
   à mão, rode contra o seu projeto (`TEL_URL` e `TEL_CHAVE`, README seção 3A). Duas checagens de IP falsificado
   só valem no Supabase hospedado, porque dependem da Cloudflare, e são puladas no local.
