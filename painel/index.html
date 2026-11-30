@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel de telemetria</title>
+<style>
+:root{--bg:#f6f6f4;--card:#fff;--tx:#1c1c1a;--mut:#6b6b66;--linha:#e4e4df;--cor:#3d6ee8;--ruim:#c8452c;--bom:#2f8a57}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--tx:#ecece8;--mut:#9a9a94;--linha:#2e2e2b;--cor:#7da0ff;--ruim:#ff7b61;--bom:#5fc48a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:16px;border-bottom:1px solid var(--linha);position:sticky;top:0;background:var(--bg);z-index:1}
+header h1{font-size:17px;margin:0 auto 0 0}
+select,button,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--linha);border-radius:8px;padding:6px 10px}
+button{cursor:pointer}
+main{max-width:1100px;margin:0 auto;padding:16px;display:grid;gap:16px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.card,section{background:var(--card);border:1px solid var(--linha);border-radius:12px;padding:14px 16px}
+.card b{display:block;font-size:26px;font-variant-numeric:tabular-nums}
+.card span,.dica{color:var(--mut);font-size:13px}
+section h2{font-size:15px;margin:0 0 4px}
+.dica{margin:0 0 10px}
+.tabela{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--linha);white-space:nowrap}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+th{color:var(--mut);font-weight:500;font-size:12px}
+td:has(>.barra){width:40%;min-width:80px}
+.barra{height:8px;border-radius:4px;background:var(--cor);min-width:2px}
+.ruim{color:var(--ruim)}.bom{color:var(--bom)}
+.duas{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px}
+.vazio{color:var(--mut);font-size:14px}
+#entrar{max-width:420px;margin:60px auto;display:grid;gap:10px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Telemetria</h1>
+  <select id="projeto" aria-label="Projeto"></select>
+  <select id="dias" aria-label="Período">
+    <option value="1">Últimas 24 h</option><option value="7">7 dias</option>
+    <option value="30" selected>30 dias</option><option value="90">90 dias</option><option value="365">1 ano</option>
+  </select>
+  <button id="atualizar">Atualizar</button>
+</header>
+<form id="entrar" hidden>
+  <p>Cole a chave do relatório (fica salva só neste navegador).</p>
+  <input id="chave" type="password" autocomplete="off" required>
+  <button>Entrar</button>
+</form>
+<main id="main"></main>
+<script>
+const API = 'https://SEU-PROJETO.supabase.co/functions/v1/relatorio';
+const $ = (id) => document.getElementById(id);
+let chave = ''; try { chave = localStorage.getItem('tel-chave') || ''; } catch (e) {}
+
+// Monta elementos sem innerHTML: dado vindo do site nunca vira HTML.
+function h(tag, props, ...filhos) {
+  const el = document.createElement(tag);
+  Object.assign(el, props || {});
+  for (const f of filhos.flat()) if (f != null) el.append(f instanceof Node ? f : String(f));
+  return el;
+}
+const num = (v) => v == null ? '—' : Number(v).toLocaleString('pt-BR');
+const seg = (v) => v == null ? '—' : v < 60 ? `${Math.round(v)} s` : `${Math.floor(v / 60)} min ${Math.round(v % 60)} s`;
+
+function tabela(linhas, colunas) {
+  if (!linhas.length) return h('p', { className: 'vazio' }, 'Nada ainda.');
+  return h('div', { className: 'tabela' }, h('table', null,
+    h('thead', null, h('tr', null, colunas.map(([t, , n]) => h('th', { className: n ? 'n' : '' }, t)))),
+    h('tbody', null, linhas.map((l) => h('tr', null, colunas.map(([, f, n]) => {
+      const v = f(l); return h('td', { className: n ? 'n' : '' }, v);
+    }))))));
+}
+const barra = (v, max) => h('div', { className: 'barra', style: `width:${max ? Math.round(100 * v / max) : 0}%` });
+const bloco = (titulo, dica, ...conteudo) => h('section', null, h('h2', null, titulo), dica && h('p', { className: 'dica' }, dica), conteudo);
+
+async function pedir(qs) {
+  const r = await fetch(`${API}${qs}`, { headers: { 'x-chave': chave } });
+  if (r.status === 401) { try { localStorage.removeItem('tel-chave'); } catch (e) {} chave = ''; mostrarEntrar(); throw new Error('chave'); }
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+function mostrarEntrar() { $('entrar').hidden = false; $('main').replaceChildren(); }
+$('entrar').onsubmit = (e) => {
+  e.preventDefault(); chave = $('chave').value.trim();
+  try { localStorage.setItem('tel-chave', chave); } catch (er) {}
+  $('entrar').hidden = true; iniciar();
+};
+
+async function iniciar() {
+  if (!chave) return mostrarEntrar();
+  const projetos = await pedir(`?dias=${$('dias').value}`);
+  const atual = $('projeto').value || (() => { try { return localStorage.getItem('tel-projeto'); } catch (e) { return ''; } })();
+  $('projeto').replaceChildren(...projetos.map((p) => h('option', { value: p.id, textContent: `${p.nome} (${p.sessoes})` })));
+  if (projetos.some((p) => p.id === atual)) $('projeto').value = atual;
+  carregar();
+}
+
+async function carregar() {
+  const projeto = $('projeto').value;
+  try { localStorage.setItem('tel-projeto', projeto); } catch (e) {}
+  $('main').replaceChildren(h('p', { className: 'vazio' }, 'Carregando…'));
+  let r;
+  try { r = await pedir(`?projeto=${encodeURIComponent(projeto)}&dias=${$('dias').value}`); }
+  catch (e) { if (e.message !== 'chave') $('main').replaceChildren(h('p', { className: 'ruim' }, 'Não consegui buscar: ' + e.message)); return; }
+  const s = r.resumo;
+  const maxDia = Math.max(0, ...r.por_dia.map((d) => d.sessoes));
+  const maxOrig = Math.max(0, ...r.origens.map((d) => d.sessoes));
+  const topoFunil = r.funil[0]?.sessoes || 0;
+
+  $('main').replaceChildren(
+    h('div', { className: 'cards' },
+      [['Visitas (sessões)', num(s.sessoes)], ['Páginas abertas', num(s.visualizacoes)],
+       ['Páginas por visita', num(s.paginas_por_sessao)], ['Tempo por visita', seg(s.tempo_medio_sessao_s)],
+       ['Tempo por página', seg(s.tempo_medio_pagina_s)],
+       ['Saíram na 1ª página', s.sessoes ? Math.round(100 * s.sairam_na_primeira_pagina / s.sessoes) + '%' : '—']]
+        .map(([t, v]) => h('div', { className: 'card' }, h('b', null, v), h('span', null, t)))),
+
+    bloco('Visitas por dia', null, tabela(r.por_dia, [['Dia', (d) => d.dia], ['', (d) => barra(d.sessoes, maxDia)], ['Visitas', (d) => num(d.sessoes), 1]])),
+
+    h('div', { className: 'duas' },
+      bloco('De onde vêm', 'Site que trouxe a visita, ou o utm_source do link.',
+        tabela(r.origens, [['Origem', (o) => o.origem], ['', (o) => barra(o.sessoes, maxOrig)], ['Visitas', (o) => num(o.sessoes), 1]])),
+      bloco('Aparelhos', null,
+        tabela(r.dispositivos, [['Tipo', (d) => d.dispositivo], ['Sistema', (d) => d.sistema], ['Navegador', (d) => d.navegador], ['Visitas', (d) => num(d.sessoes), 1]]))),
+
+    bloco('Páginas', 'Saída = foi a última página da visita. LCP = quanto demora para aparecer o conteúdo principal (bom até 2,5 s). CLS = quanto a página "pula" ao carregar (bom até 0,1). Valores de 75% das visitas.',
+      tabela(r.paginas, [
+        ['Página', (p) => p.caminho], ['Aberturas', (p) => num(p.visualizacoes), 1], ['Tempo médio', (p) => seg(p.tempo_medio_s), 1],
+        ['Rolou até', (p) => p.rolagem_media == null ? '—' : p.rolagem_media + '%', 1], ['Saídas', (p) => `${num(p.saidas)} (${p.taxa_saida}%)`, 1],
+        ['LCP', (p) => p.lcp_p75_ms == null ? '—' : h('span', { className: p.lcp_p75_ms > 2500 ? 'ruim' : 'bom' }, (p.lcp_p75_ms / 1000).toFixed(1) + ' s'), 1],
+        ['CLS', (p) => p.cls_p75 == null ? '—' : h('span', { className: p.cls_p75 > 0.1 ? 'ruim' : 'bom' }, p.cls_p75), 1],
+        ['Carregou em', (p) => p.carga_p75_ms == null ? '—' : (p.carga_p75_ms / 1000).toFixed(1) + ' s', 1]])),
+
+    bloco('Partes da página', 'Alcance = em quantas aberturas a pessoa chegou a ver essa parte. Tempo = quanto ficou nela, entre quem chegou.',
+      tabela(r.secoes, [['Página', (x) => x.caminho], ['Parte', (x) => x.secao], ['', (x) => barra(x.alcance, 100)],
+        ['Alcance', (x) => x.alcance + '%', 1], ['Tempo', (x) => seg(x.tempo_medio_s), 1]])),
+
+    bloco('Funil', 'Das visitas ao site, quantas chegaram em cada passo. A maior queda é onde as pessoas desistem.',
+      tabela(r.funil, [['Passo', (f) => f.etapa], ['', (f) => barra(f.sessoes, topoFunil)], ['Visitas', (f) => num(f.sessoes), 1],
+        ['Do início', (f) => topoFunil ? Math.round(100 * f.sessoes / topoFunil) + '%' : '—', 1]])),
+
+    bloco('Como chegaram ao funil', 'Visitas que entraram no funil: por qual página entraram no site, de onde vieram e quantas foram até o último passo.',
+      tabela(r.entradas_funil || [], [['Entrou por', (x) => x.entrada], ['Veio de', (x) => x.origem], ['Visitas', (x) => num(x.sessoes), 1],
+        ['Chegaram ao fim', (x) => `${num(x.chegaram_ao_fim)} (${x.sessoes ? Math.round(100 * x.chegaram_ao_fim / x.sessoes) : 0}%)`, 1]])),
+
+    h('div', { className: 'duas' },
+      bloco('Mais clicados', null, tabela(r.cliques, [['Página', (c) => c.caminho], ['Botão/link', (c) => c.alvo], ['Cliques', (c) => num(c.cliques), 1], ['Visitas', (c) => num(c.sessoes), 1]])),
+      bloco('Ninguém clicou', 'Botões e links que apareceram na tela e não tiveram nenhum clique no período.',
+        tabela(r.nunca_clicados, [['Página', (c) => c.caminho], ['Botão/link', (c) => c.alvo]]))),
+
+    h('div', { className: 'duas' },
+      bloco('Acontecimentos', 'O que o site registrou com Telemetria.evento(nome).', tabela(r.eventos, [['O quê', (e) => e.nome], ['Vezes', (e) => num(e.vezes), 1], ['Visitas', (e) => num(e.sessoes), 1]])),
+      bloco('Erros no site', 'Erros de JavaScript e arquivos que não carregaram.',
+        tabela(r.erros, [['Página', (e) => e.caminho], ['Erro', (e) => e.mensagem], ['Onde', (e) => e.fonte], ['Vezes', (e) => num(e.vezes), 1],
+          ['Último', (e) => new Date(e.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })]])))
+  );
+}
+
+$('projeto').onchange = carregar;
+$('dias').onchange = iniciar;
+$('atualizar').onclick = iniciar;
+iniciar().catch((e) => e.message !== 'chave' && $('main').replaceChildren(h('p', { className: 'ruim' }, 'Erro: ' + e.message)));
+</script>
+</body>
+</html>
