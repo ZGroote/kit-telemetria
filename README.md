@@ -26,7 +26,7 @@ Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratu
 - **Respostas, não só números.** Metas e taxa de conversão por fonte, funil com a etapa onde mais gente desiste,
   botões que apareceram na tela e ninguém clicou, partes da página que ninguém alcança.
 - **Sabe de onde a visita veio, mesmo quando o app esconde.** Quem toca no link da bio do Instagram abre o site no
-  navegador do próprio app, que normalmente chega como "direto". O kit reconhece esse caso, além de `utm`, anúncios
+  navegador do próprio app, que muitas vezes chega como "direto". O kit reconhece esse caso, além de `utm`, anúncios
   (`gclid`, `fbclid`…), buscadores, redes sociais e IAs como o ChatGPT.
 - **Velocidade como o Google mede.** LCP, INP e CLS em p75, por site e por página, sem configurar nada.
 - **Leve e sem dependências.** Um único arquivo de script, compatível com HTML puro, WordPress, React, Next e Vue
@@ -54,7 +54,7 @@ Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratu
 | **Conteúdo** | Páginas com tempo, rolagem e saídas; alcance de cada parte da página; mais clicados e "ninguém clicou" |
 | **Conversão** | Metas com taxa e valor somado, funil com a maior queda em destaque, de onde vieram os que chegaram ao fim |
 | **Qualidade** | LCP, INP e CLS em p75 por página, tempo de carga, erros de JavaScript e arquivos que não carregaram |
-| **Painel** | Comparação com o período anterior em cada número, filtros por página, fonte e aparelho, período livre, CSV, tema claro e escuro, celular |
+| **Painel** | Comparação com o período anterior nos números principais, filtros por página, fonte e aparelho, período livre, CSV, tema claro e escuro, celular |
 | **Configurações** | Por site, sem código: ligar e desligar cada coleta, domínios permitidos e por quantos dias guardar |
 | **Opcional** | Reconhecer quem volta (código no navegador ou impressão do aparelho), desligado por padrão e só com consentimento |
 
@@ -118,9 +118,9 @@ Nada, no plano gratuito do Supabase. Os limites que importam (confira os valores
 
 | Recurso | Limite grátis | Equivale a |
 |---|---|---|
-| Chamadas de funções | ~500 mil/mês | cada página aberta faz 2 a 4 envios (mais 1 leitura das configurações por aba) → ~120 a 250 mil páginas vistas/mês |
-| Banco de dados | ~500 MB | ~2 KB por página vista → ~200 mil páginas vistas **guardadas ao mesmo tempo**. O kit apaga sozinho o que passou do prazo (seção 9). |
-| Pausa por inatividade | projeto grátis sem uso por 7 dias é pausado | se o site ficar uma semana sem visitas, entre no painel do Supabase e clique em "Restore" |
+| Chamadas de funções | 500 mil/mês | cada página aberta faz de 1 a 4 envios, mais um a cada troca de aba e 1 leitura das configurações por aba → na faixa de 120 a 250 mil páginas vistas/mês (estimativa) |
+| Banco de dados | 500 MB | ~2 KB por página vista (estimativa; cresce com cliques e metas) → ~200 mil páginas vistas **guardadas ao mesmo tempo**. O kit apaga sozinho o que passou do prazo (seção 9). |
+| Pausa por inatividade | projeto grátis com pouca atividade no banco por 7 dias é pausado | cada visita gravada conta como atividade; se o site ficar uma semana sem visitas, abra o projeto no painel do Supabase e clique em *Resume project* (nada é perdido) |
 
 ---
 
@@ -204,7 +204,8 @@ Depois disso, domínios, dias de retenção e o que coletar se mudam pelo painel
 - O `id` usa só letras minúsculas, números e hífen (é o que vai no `data-projeto`).
 - Coloque **com e sem `www`** se o site abre dos dois jeitos.
 - `'http://localhost:*'` aceita qualquer porta local, útil enquanto desenvolve.
-- Lista vazia (`'{}'`) aceita qualquer origem. Use só para testes.
+- Lista vazia (`'{}'`) aceita qualquer origem. Use só para testes. O projeto `teste`, criado pela primeira migração, vem assim:
+  depois de rodar o `teste.mjs`, apague-o (`delete from projetos where id = 'teste';`) ou dê a ele uma lista de domínios.
 - A coleta guarda a lista em memória por 1 minuto: mudanças valem em até 60 s.
 
 ---
@@ -293,7 +294,7 @@ window.Telemetria?.revogar();
 |---|---|---|---|
 | Desligado | Não reconhece entre dias. **Padrão.** | — | nada |
 | Código no navegador | Código aleatório guardado no navegador | Alta. Some se a pessoa limpar os dados do site ou trocar de navegador. | `localStorage` |
-| Impressão do aparelho | Assinatura do aparelho: tela, fuso, idioma, fontes instaladas, placa de vídeo, processador | Média. Aparelhos iguais (ex.: mesmo modelo de iPhone) viram uma pessoa só; atualização do navegador pode mudar a assinatura; Safari, Firefox e Brave embaralham de propósito. | nada além do consentimento |
+| Impressão do aparelho | Assinatura do aparelho: tela, fuso, idioma, fontes instaladas, placa de vídeo, processador | Média. Aparelhos iguais (ex.: mesmo modelo de iPhone) viram uma pessoa só; atualização do navegador pode mudar a assinatura; Safari e Firefox escondem ou padronizam parte dessas informações e o Brave as embaralha de propósito. | nada além do consentimento |
 
 O painel ganha o bloco **Quem volta** (pessoas reconhecidas, quantas voltaram e quantas visitas foram reconhecidas),
 contando só quem consentiu. Trocar de modo invalida os consentimentos anteriores (é outro tipo de coleta).
@@ -334,10 +335,11 @@ Para cada site, sem mexer em código e sem republicar o site:
 | Guardar dados por | dias até a limpeza automática |
 
 O que estiver desligado **nem sai do navegador** do visitante (o script lê as configurações uma vez por aba) e,
-se chegar mesmo assim, o servidor descarta. O servidor passa a obedecer em até 1 minuto; o navegador do visitante,
-em até 5 minutos (ou na próxima aba, se a atual continuar aberta). Salvar exige a chave do painel.
+se chegar mesmo assim, o servidor descarta. O servidor passa a obedecer em até 1 minuto. No navegador, uma aba
+já aberta segue com as configurações que leu ao abrir; abas novas recebem as novas em até 5 minutos. Como o servidor
+descarta o que estiver desligado, nada desligado é gravado depois desse 1 minuto. Salvar exige a chave do painel.
 
-Cada número vem com a **comparação com o período anterior** de mesma duração (▲ subiu, ▼ caiu).
+Os números principais (visitas, visitantes, páginas, tempo, saídas e conversões) vêm com a **comparação com o período anterior** de mesma duração (▲ subiu, ▼ caiu).
 Toda tabela tem **Exportar CSV**, que abre certo no Excel.
 
 ### O que cada número quer dizer
@@ -354,7 +356,7 @@ Toda tabela tem **Exportar CSV**, que abre certo no Excel.
 | **LCP** | Tempo até o conteúdo principal aparecer. Bom: até 2,5 s. Ruim: acima de 4 s. |
 | **INP** | Quanto a página demora para reagir a um toque ou clique. Bom: até 200 ms. Ruim: acima de 500 ms. |
 | **CLS** | Quanto a página "pula" enquanto carrega. Bom: até 0,1. Ruim: acima de 0,25. |
-| **p75** | Valor que 75% das visitas alcançam ou superam: a medida usada pelo Google. |
+| **p75** | 75% das visitas ficam nesse valor ou melhor (mais rápido); só 25% ficam piores. É a medida usada pelo Google. |
 | **Partes da página: alcance** | Em quantas aberturas a pessoa chegou a ver aquela parte. |
 | **Funil** | Quantas visitas chegaram a cada passo, em % do início e do passo anterior. A maior queda fica em destaque. |
 | **Ninguém clicou** | Botões e links que apareceram de fato na tela (pelo menos metade visível) e não tiveram nenhum clique. Botão de rodapé que ninguém alcançou não entra. |
@@ -388,12 +390,16 @@ O que o script **não** faz (com a configuração padrão):
 
 **Visitante do dia.** Para contar pessoas diferentes sem cookie, o servidor calcula um código a partir de
 IP + navegador + um **sal aleatório sorteado todo dia**. O IP não é gravado em lugar nenhum: entra só nessa conta.
-O sal do dia anterior é apagado na virada do dia (meia-noite de Brasília, configurável), e sem ele ninguém, nem quem
+O sal do dia anterior é apagado na primeira visita depois da meia-noite (de Brasília, configurável), e sem ele ninguém, nem quem
 administra o banco, consegue recalcular o código de um dia passado ou ligar a mesma pessoa em dias diferentes.
+(A exceção seria uma cópia de segurança do banco feita no meio do dia, se você tiver backups ligados.)
 Enquanto o dia não acaba, porém, esse código é um **dado pseudonimizado** e a LGPD ainda o trata como dado pessoal.
 Por isso:
-- cite na política de privacidade do site que você mede o uso de forma anônima, sem cookies, com um código diário;
+- cite na política de privacidade do site que você mede o uso sem cookies e sem identificar quem visita, com um código que muda todo dia;
 - não cruze esses dados com outras bases.
+- na União Europeia, guardar o número da visita na aba (`sessionStorage`) também entra na regra de cookies (ePrivacy).
+  Medição de audiência costuma ser dispensada de consentimento quando cumpre certas condições (a CNIL, da França,
+  publica essas condições), mas confirme com quem cuida do jurídico do site.
 
 O que o kit **grava**: página, título, fonte/meio/campanha, tipo de aparelho, sistema, navegador, largura da tela,
 o código do visitante do dia, tempo, rolagem, texto dos botões clicados e vistos, metas, etapas e acontecimentos
@@ -413,7 +419,7 @@ O texto dos botões clicados é gravado e pode conter informação pessoal.
 - **Pessoa que volta outro dia.** O código muda todo dia de propósito, então não existe "visitante recorrente" nem retenção entre dias. É o preço de não usar cookie. Se precisar, ligue "Reconhecer quem volta" nas Configurações, com consentimento (seção 5).
 - **Duas pessoas no mesmo Wi-Fi e com o mesmo celular/navegador** podem virar um visitante só naquele dia.
 - Origem de quem usa app que esconde tudo (alguns leitores de e-mail, WhatsApp): aparece "direto". Etiquete esses links com `utm_source`.
-- As medidas de velocidade seguem o algoritmo oficial do Google, mas não tratam voltar/avançar pelo cache do navegador. INP só existe em navegadores que medem interação (Chrome, Edge, Firefox recente).
+- As medidas de velocidade seguem o algoritmo oficial do Google, mas não tratam voltar/avançar pelo cache do navegador. Nem todo navegador mede tudo: LCP e INP vêm de Chrome, Edge, Firefox (144 ou mais novo) e Safari (26.2 ou mais novo); CLS, só de Chrome e Edge. O p75 reflete quem usa esses navegadores.
 
 ---
 
@@ -470,11 +476,11 @@ Visitas de antes da v2 continuam no relatório; elas só não têm visitante do 
 ## 11. Segurança, em resumo
 
 - As tabelas têm RLS ligado **sem nenhuma política**: ninguém lê nem escreve direto no banco.
-  Só as duas funções, com a chave de serviço do próprio Supabase, acessam. As funções do banco também
-  não podem ser chamadas pela chave pública.
-- `coletar` aceita apenas projetos e origens cadastrados, apenas os campos conhecidos de cada tipo,
+  Só as duas funções, com a chave de serviço do próprio Supabase, acessam. As funções do banco que leem ou gravam
+  dados também não podem ser chamadas pela chave pública.
+- `coletar` aceita apenas projetos e origens cadastrados (lembre de fechar o projeto `teste`, seção 4), apenas os campos conhecidos de cada tipo,
   com tamanho limitado (64 KB por envio, 60 eventos, textos cortados) e com limite por minuto.
-- O IP nunca é gravado; o sal do código diário é aleatório e apagado no dia seguinte.
+- O IP nunca é gravado (nem no limite por minuto, que usa o mesmo código com sal); o sal do código diário é aleatório e apagado no dia seguinte.
 - `relatorio` (ler relatório e ler/salvar configurações) exige a chave.
 - Textos são mascarados antes de gravar (e-mail, UUID, códigos longos, números longos), veja seção 7.
 - O painel monta a tela sem `innerHTML`: texto vindo do site nunca vira código.

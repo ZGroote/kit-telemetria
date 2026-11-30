@@ -293,7 +293,7 @@ async function carregar() {
         card('Voltaram', num(r.pessoas.voltaram, 0), h('small', null, `${pct(r.pessoas.voltaram, r.pessoas.pessoas)} das reconhecidas`)),
         card('Visitas reconhecidas', num(r.pessoas.visitas_reconhecidas, 0), h('small', null, `${pct(r.pessoas.visitas_reconhecidas, s.sessoes)} das visitas`)))),
 
-    bloco('Velocidade (Web Vitals)', `Valor de 75% das visitas${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} amostras` : ''}. LCP: bom até 2,5 s. INP: bom até 200 ms. CLS: bom até 0,1.`,
+    bloco('Velocidade (Web Vitals)', `p75: 75% das visitas ficam neste valor ou melhor${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} amostras` : ''}. LCP: bom até 2,5 s. INP: bom até 200 ms. CLS: bom até 0,1.`,
       h('div', { className: 'cards' },
         vit('LCP (conteúdo principal aparece)', v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000),
         vit('INP (resposta ao toque/clique)', v.inp_p75_ms, ms(v.inp_p75_ms), 200, 500),
@@ -317,7 +317,7 @@ async function carregar() {
         tabela(L('campanhas'), [['Campanha', (c) => c.campanha], ['Fonte', (c) => c.fonte], ['Visitas', (c) => num(c.sessoes, 0), 1],
           ['Conversões', (c) => num(c.conversoes, 0), 1], ['Taxa', (c) => pct(c.conversoes, c.sessoes), 1]]))),
 
-    bloco('Páginas', 'Saída = foi a última página da visita. Velocidade de 75% das visitas: LCP bom até 2,5 s, INP bom até 200 ms, CLS bom até 0,1.',
+    bloco('Páginas', 'Saída = foi a última página da visita. Velocidade em p75 (75% das visitas ficam no valor ou melhor): LCP bom até 2,5 s, INP bom até 200 ms, CLS bom até 0,1.',
       tabela(L('paginas'), [
         ['Página', (p) => linkFiltro('caminho', p.caminho)], ['Aberturas', (p) => num(p.visualizacoes, 0), 1], ['Tempo médio', (p) => seg(p.tempo_medio_s), 1],
         ['Rolou até', (p) => N(p.rolagem_media) == null ? '—' : num(p.rolagem_media, 0) + '%', 1], ['Saídas', (p) => `${num(p.saidas, 0)} (${num(p.taxa_saida)}%)`, 1],
@@ -377,9 +377,9 @@ function gerarDemo() {
       tempo_medio_pagina_s: 58, sairam_na_primeira_pagina: Math.round(sessoes * 0.88 * 0.42), conversoes: 171, taxa_conversao: 171 / (sessoes * 0.88) * 100 },
     por_dia,
     fontes: [
-      { fonte: 'google', meio: 'busca', sessoes: 3100, visitantes: 2650, conversoes: 74 }, { fonte: '(direto)', meio: 'direto', sessoes: 2200, visitantes: 1700, conversoes: 52 },
+      { fonte: 'google', meio: 'busca', sessoes: 3100, visitantes: 2650, conversoes: 74 }, { fonte: 'direto', meio: 'direto', sessoes: 2200, visitantes: 1700, conversoes: 52 },
       { fonte: 'instagram', meio: 'social', sessoes: 1250, visitantes: 1120, conversoes: 31 }, { fonte: 'newsletter', meio: 'email', sessoes: 420, visitantes: 330, conversoes: 24 },
-      { fonte: 'facebook', meio: 'social', sessoes: 480, visitantes: 430, conversoes: 6 }, { fonte: 'chatgpt.com', meio: 'ia', sessoes: 310, visitantes: 290, conversoes: 7 },
+      { fonte: 'facebook', meio: 'social', sessoes: 480, visitantes: 430, conversoes: 6 }, { fonte: 'chatgpt', meio: 'ia', sessoes: 310, visitantes: 290, conversoes: 7 },
       { fonte: 'g1.globo.com', meio: 'indicacao', sessoes: 240, visitantes: 225, conversoes: 2 }],
     campanhas: [{ campanha: 'black-friday', fonte: 'instagram', sessoes: 640, conversoes: 21 }, { campanha: 'black-friday', fonte: 'newsletter', sessoes: 380, conversoes: 22 },
       { campanha: 'frete-gratis', fonte: 'facebook', sessoes: 210, conversoes: 3 }],
@@ -402,7 +402,7 @@ function gerarDemo() {
     funil: [{ etapa: 'visitou o site', ordem: 0, sessoes }, { etapa: 'viu um produto', ordem: 1, sessoes: 3900 }, { etapa: 'adicionou ao carrinho', ordem: 2, sessoes: 1300 },
       { etapa: 'iniciou o pagamento', ordem: 3, sessoes: 620 }, { etapa: 'comprou', ordem: 4, sessoes: 118 }],
     entradas_funil: [{ entrada: '/', origem: 'google', sessoes: 760, chegaram_ao_fim: 41 }, { entrada: '/produtos/camiseta-basica', origem: 'instagram', sessoes: 520, chegaram_ao_fim: 38 },
-      { entrada: '/produtos', origem: '(direto)', sessoes: 340, chegaram_ao_fim: 39 }],
+      { entrada: '/produtos', origem: 'direto', sessoes: 340, chegaram_ao_fim: 39 }],
     goals: [{ nome: 'Compra concluída', vezes: 118, sessoes: 112, taxa: 112 / sessoes * 100, valor: 18432.9 }, { nome: 'Pediu orçamento', vezes: 54, sessoes: 49, taxa: 49 / sessoes * 100, valor: null },
       { nome: 'Clicou no WhatsApp', vezes: 310, sessoes: 280, taxa: 280 / sessoes * 100, valor: null }],
     eventos: [{ nome: 'adicionou_ao_carrinho', vezes: 1480, sessoes: 1300 }, { nome: 'cupom_aplicado', vezes: 210, sessoes: 205 }, { nome: 'newsletter_inscricao', vezes: 96, sessoes: 96 }],
