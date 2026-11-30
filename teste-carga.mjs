@@ -26,8 +26,9 @@ async function envio(i) {
   return { status: r.status, ms: performance.now() - t0 };
 }
 
-// O limite por IP conta por minuto do relógio: começa num minuto novo, sem sobras de testes anteriores.
-await new Promise((ok) => setTimeout(ok, 60_000 - (Date.now() % 60_000) + 500));
+// Espera 61 s: a coleta relê os domínios do projeto a cada minuto (o teste.mjs mexe neles e devolve) e o limite
+// por IP conta por minuto, então começa sem sobras de testes anteriores.
+if (!process.env.SEM_ESPERA) await new Promise((ok) => setTimeout(ok, 61_000));
 const fila = [...Array(TOTAL).keys()], resultados = [];
 const inicio = performance.now();
 await Promise.all([...Array(PARALELO)].map(async () => { while (fila.length) resultados.push(await envio(fila.shift())); }));
