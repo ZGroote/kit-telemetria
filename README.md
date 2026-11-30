@@ -1,25 +1,96 @@
 # Kit de telemetria para sites
 
-Um medidor de uso para sites, feito por você e sob seu controle. Mostra quantas visitas e pessoas chegam,
-de onde vêm (inclusive de dentro do Instagram, Facebook e TikTok), que páginas e partes da página são vistas,
-onde clicam, onde desistem, quantas viram cliente (metas), que erros acontecem e se o site está rápido.
-É uma alternativa simples ao Google Analytics: **sem cookies, sem guardar IP e sem custo** para sites pequenos e médios.
+**Analytics próprio, sem cookies e de graça, que você monta em 15 minutos e é seu de verdade.**
 
-Funciona com qualquer site (HTML puro, WordPress, React, Next, Vue…): basta colocar uma linha `<script>`.
-O servidor roda no [Supabase](https://supabase.com) (banco Postgres + funções), então
-não precisa de computador ligado nem de servidor próprio.
+Uma linha `<script>` no site e um painel que responde o que importa: quantas pessoas chegaram, de onde vieram
+(inclusive de dentro do Instagram, Facebook e TikTok), o que viram, onde clicaram, onde desistiram,
+quantas viraram cliente, que erros aconteceram e se o site está rápido.
+Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratuito, sem servidor para manter.
 
-Quer ver antes de instalar? Baixe a pasta e abra `painel/index.html?demo` no navegador.
+[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)](LICENSE)
+![Sem cookies](https://img.shields.io/badge/cookies-nenhum-brightgreen)
+![Sem guardar IP](https://img.shields.io/badge/IP-n%C3%A3o%20%C3%A9%20gravado-brightgreen)
+![Supabase grátis](https://img.shields.io/badge/custo-plano%20gr%C3%A1tis%20do%20Supabase-3ecf8e)
+![Script de 1 linha](https://img.shields.io/badge/site-1%20linha%20de%20script-orange)
 
-**Em resumo, o que vem pronto:**
-- Visitas, visitantes únicos do dia (sem cookie), páginas, tempo ativo, rolagem e alcance de cada parte da página.
-- De onde veio cada visita: `utm`, anúncios (`gclid`, `fbclid`…), buscadores, redes sociais, IAs e o navegador interno do Instagram/Facebook/TikTok.
-- Metas (conversões) com taxa e valor, funil com a etapa de maior queda, cliques e botões que ninguém clicou, erros do site.
-- Velocidade no padrão do Google: **LCP, INP e CLS em p75**, por site e por página.
-- **Comparação com o período anterior** de mesma duração em cada número (▲▼ e o valor de antes), filtros por página, fonte e aparelho, período livre e exportar CSV.
-- **Limite de envios** por visitante e por IP (contra quem tentar encher o banco), filtro de robôs no navegador e no servidor e limpeza automática de dados antigos.
-- **Configurações por site no painel**: ligar e desligar cada coleta, domínios permitidos e retenção, sem código.
-- Opcional e desligado: reconhecer quem volta (código no navegador ou impressão do aparelho), sempre com consentimento.
+![Painel com visitas, visitantes, tempo, conversões, quem volta e velocidade](docs/painel.png)
+
+> **Quer ver antes de instalar?** Baixe o repositório e abra `painel/index.html?demo` no navegador:
+> o painel inteiro funciona com dados fictícios, sem servidor nenhum.
+
+## Por que usar
+
+- **Privacidade por padrão.** Sem cookies e sem guardar IP: para contar pessoas, o servidor usa um código diário
+  calculado com um sal aleatório que é apagado no dia seguinte. Na configuração padrão, ninguém é seguido entre dias.
+- **Seus dados, seu banco.** Tudo fica num Postgres que é seu. Dá para consultar em SQL, exportar CSV ou ler pela API.
+- **Respostas, não só números.** Metas e taxa de conversão por fonte, funil com a etapa onde mais gente desiste,
+  botões que apareceram na tela e ninguém clicou, partes da página que ninguém alcança.
+- **Sabe de onde a visita veio, mesmo quando o app esconde.** Quem toca no link da bio do Instagram abre o site no
+  navegador do próprio app, que normalmente chega como "direto". O kit reconhece esse caso, além de `utm`, anúncios
+  (`gclid`, `fbclid`…), buscadores, redes sociais e IAs como o ChatGPT.
+- **Velocidade como o Google mede.** LCP, INP e CLS em p75, por site e por página, sem configurar nada.
+- **Leve e sem dependências.** Um único arquivo de script, compatível com HTML puro, WordPress, React, Next e Vue
+  (a troca de rota já conta como página nova).
+- **Pronto para produção.** Filtro de robôs, limite de envios por visitante e por IP, cadastro de domínios permitidos,
+  textos mascarados antes de gravar (e-mails, CPFs, tokens) e limpeza automática de dados antigos. Tem teste de
+  ponta a ponta e teste do script num navegador de verdade.
+
+<table>
+  <tr>
+    <td width="68%"><img src="docs/painel-origem.png" alt="Fontes, campanhas e páginas com velocidade por página"></td>
+    <td rowspan="2"><img src="docs/painel-celular.png" alt="Painel no celular"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/painel-funil.png" alt="Funil mostrando a etapa de maior queda"></td>
+  </tr>
+</table>
+
+## O que vem pronto
+
+| Área | O que mostra |
+|---|---|
+| **Audiência** | Visitas, visitantes únicos do dia, páginas abertas, tempo ativo, saída na 1ª página, aparelhos e navegadores |
+| **Origem** | Fonte e meio (busca, social, pago, e-mail, IA, indicação, direto), campanhas `utm`, conversão por fonte |
+| **Conteúdo** | Páginas com tempo, rolagem e saídas; alcance de cada parte da página; mais clicados e "ninguém clicou" |
+| **Conversão** | Metas com taxa e valor somado, funil com a maior queda em destaque, de onde vieram os que chegaram ao fim |
+| **Qualidade** | LCP, INP e CLS em p75 por página, tempo de carga, erros de JavaScript e arquivos que não carregaram |
+| **Painel** | Comparação com o período anterior em cada número, filtros por página, fonte e aparelho, período livre, CSV, tema claro e escuro, celular |
+| **Configurações** | Por site, sem código: ligar e desligar cada coleta, domínios permitidos e por quantos dias guardar |
+| **Opcional** | Reconhecer quem volta (código no navegador ou impressão do aparelho), desligado por padrão e só com consentimento |
+
+## Como funciona
+
+```
+seu site ── telemetria.js ──POST──> função "coletar" ──> tabela "eventos" (Postgres)
+                                      │ robô? site cadastrado? passou do limite?
+                                      │ de onde veio? código do visitante do dia
+painel (1 arquivo HTML) ──GET + chave──> função "relatorio" ──> resumo calculado em SQL
+```
+
+## Começo rápido
+
+1. Crie um projeto grátis no Supabase e rode as migrações de `supabase/migrations/`.
+2. Publique as funções `coletar` e `relatorio` e crie a chave do painel.
+3. Ponha `<script src="telemetria.js" data-projeto="meu-site"></script>` no `<head>` do site.
+4. Abra `painel/index.html`, cole a chave e acompanhe.
+
+O passo a passo completo, com os comandos e um caminho só pelo navegador (sem terminal), está no manual abaixo.
+
+---
+
+# Manual
+
+1. [O que tem nesta pasta](#1-o-que-tem-nesta-pasta)
+2. [Quanto custa](#2-quanto-custa)
+3. [Montar o servidor](#3-montar-o-servidor-uma-vez-15-minutos)
+4. [Cadastrar um site](#4-cadastrar-um-site)
+5. [Instalar no site](#5-instalar-no-site)
+6. [Usar o painel](#6-usar-o-painel)
+7. [Privacidade (LGPD / GDPR)](#7-privacidade-lgpd--gdpr)
+8. [O que ele não consegue medir](#8-o-que-ele-não-consegue-medir)
+9. [Manutenção](#9-manutenção)
+10. [Problemas comuns](#10-problemas-comuns)
+11. [Segurança, em resumo](#11-segurança-em-resumo)
 
 ---
 
@@ -35,15 +106,7 @@ Quer ver antes de instalar? Baixe a pasta e abra `painel/index.html?demo` no nav
 | `painel/index.html` | Painel visual para ler os números. Abre direto no navegador. |
 | `teste.mjs` | Teste automático que confere tudo de ponta a ponta no seu Supabase. |
 | `teste-sdk.mjs` | Teste do script num navegador de verdade, sem servidor (`npm i -D playwright && npx playwright install chromium && node teste-sdk.mjs`). |
-
-Como os dados andam:
-
-```
-site (telemetria.js) ──POST──> função "coletar" ──> tabela "eventos"
-                                  │  robô? site cadastrado? passou do limite?
-                                  │  de onde veio? código do visitante do dia
-painel (index.html) ──GET + chave──> função "relatorio" ──> resumo calculado em SQL
-```
+| `docs/` | Imagens deste README (painel em modo demonstração). |
 
 ---
 
@@ -409,6 +472,11 @@ Visitas de antes da v2 continuam no relatório; elas só não têm visitante do 
 - O painel monta a tela sem `innerHTML`: texto vindo do site nunca vira código.
 
 ---
+
+## Contribuir
+
+Encontrou um problema ou tem uma ideia? Abra uma *issue* ou mande um *pull request*.
+Antes de enviar mudanças no script, rode `node teste-sdk.mjs`; no servidor, `node teste.mjs`.
 
 ## Licença
 
