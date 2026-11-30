@@ -1,0 +1,28 @@
+<!-- Coloque na pasta pública ao lado de telemetria.js ou adapte o banner ao aviso do site. -->
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Preferências de privacidade</title>
+  <script src="telemetria.js" data-projeto="meu-site"
+          data-endpoint="https://SEU-ID.supabase.co/functions/v1/coletar"></script>
+</head>
+<body>
+  <aside aria-label="Preferências de privacidade" data-telemetry-mask>
+    <p>Você permite que a telemetria reconheça seu navegador ou aparelho em visitas futuras?</p>
+    <button type="button" id="aceitar">Aceitar</button>
+    <button type="button" id="recusar">Recusar</button>
+  </aside>
+  <script>
+    document.getElementById('aceitar').addEventListener('click', () => {
+      window.Telemetria?.consentir();
+      document.querySelector('aside').hidden = true;
+    });
+    document.getElementById('recusar').addEventListener('click', () => {
+      window.Telemetria?.revogar();
+      document.querySelector('aside').hidden = true;
+    });
+  </script>
+</body>
+</html>

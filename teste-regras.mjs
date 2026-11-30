@@ -1,0 +1,69 @@
+// Testa as regras da coleta (origem, robôs, limpeza, máscara, configurações) sem servidor.
+// Uso: node teste-regras.mjs   (Node 23.6 ou mais novo, que lê TypeScript direto)
+import assert from 'node:assert/strict';
+const R = await import(new URL('./supabase/functions/_shared/regras.ts', import.meta.url));
+const o = (d, ua = 'Mozilla/5.0 Chrome/131') => { const x = R.origemDaVisita(d, ua); return `${x.fonte}/${x.meio}/${x.campanha}`; };
+const IG = 'Mozilla/5.0 (iPhone) Mobile/15E148 Instagram 350.0.0.0';
+const FB = 'Mozilla/5.0 (Linux; Android 14) [FBAN/EMA;FBLC/pt_BR;FBAV/400.0]';
+assert.equal(o({}, IG), 'instagram/social/', 'navegador do Instagram sem site anterior');
+assert.equal(o({}, FB), 'facebook/social/');
+assert.equal(o({ ref: '' }), 'direto/direto/');
+assert.equal(o({ ref: 'direto' }), 'direto/direto/', 'valor antigo da v1');
+assert.equal(o({ ref: 'l.instagram.com' }), 'instagram/social/');
+assert.equal(o({ ref: 'www.google.com.br' }), 'google/busca/');
+assert.equal(o({ ref: 'mail.google.com' }), 'gmail/email/');
+assert.equal(o({ ref: 'gemini.google.com' }), 'gemini/ia/');
+assert.equal(o({ ref: 'com.google.android.gm' }), 'gmail/email/');
+assert.equal(o({ ref: 'chatgpt.com' }), 'chatgpt/ia/');
+assert.equal(o({ ref: 'lm.facebook.com' }), 'facebook/social/');
+assert.equal(o({ ref: 't.co' }), 'twitter/social/');
+assert.equal(o({ ref: 'blog.exemplo.com.br' }), 'blog.exemplo.com.br/indicacao/');
+assert.equal(o({ clid: 'gclid', ref: 'www.google.com' }), 'google/pago/', 'clique pago vence o site anterior');
+assert.equal(o({ clid: 'fbclid' }, IG), 'instagram/social/', 'fbclid dentro do Instagram');
+assert.equal(o({ clid: 'fbclid' }), 'facebook/social/');
+assert.equal(o({ utm: { source: 'IG', campaign: 'Black Friday' } }), 'instagram/social/black friday', 'apelido + campanha');
+assert.equal(o({ utm: { source: 'newsletter', medium: 'email' } }), 'newsletter/email/');
+assert.equal(o({ utm: { source: 'google', medium: 'cpc' } }, IG), 'google/pago/', 'utm vence tudo');
+assert.equal(o({ utm: { source: 'parceiro-x' } }), 'parceiro-x/outro/');
+// robôs
+for (const ua of ['', 'Googlebot/2.1', 'facebookexternalhit/1.1', 'WhatsApp/2.23.20.0', 'curl/8.4', 'Mozilla/5.0 HeadlessChrome/120', 'python-requests/2.31', 'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)', 'Mozilla/5.0 (compatible; AhrefsBot/7.0)', 'TelegramBot (like TwitterBot)', 'Slackbot-LinkExpanding 1.0', 'Mozilla/5.0 Chrome-Lighthouse'])
+  assert.equal(R.eRobo(ua), true, ua);
+for (const ua of [IG, FB, 'Mozilla/5.0 (Windows NT 10.0) Chrome/131 Safari/537.36', 'Mozilla/5.0 (iPhone) CriOS/131 Mobile Safari', 'Mozilla/5.0 (Linux; Android 10; Cubot) Chrome/120'])
+  assert.equal(R.eRobo(ua), false, ua);
+// limpeza
+const d = R.limpar(R.TIPOS.goal, { nome: 'compra', props: { valor: 10, ok: true, obj: { a: 1 }, longo: 'x'.repeat(300) }, extra: 1 });
+assert.deepEqual(Object.keys(d.props), ['valor', 'ok', 'longo']); assert.equal(d.props.longo.length, 100); assert.equal(d.extra, undefined);
+assert.equal(Object.keys(R.limpar(R.TIPOS.evento, { nome: 'x', props: Object.fromEntries([...Array(30)].map((_, i) => ['k' + i, i])) }).props).length, 10);
+assert.equal(o({ utm: { source: '__proto__' } }), '__proto__/outro/', 'nada de protótipo');
+assert.equal(o({ utm: { source: 'constructor', medium: 'constructor' } }), 'constructor/constructor/');
+assert.equal(o({ clid: 'constructor' }), 'direto/direto/');
+assert.equal(R.de(R.TIPOS, 'constructor'), undefined); assert.equal(R.de(R.TIPOS, 'goal') !== undefined, true);
+assert.equal(o({ ref: 'google.exemplo.com' }), 'google.exemplo.com/indicacao/', 'subdomínio alheio');
+assert.equal(o({ ref: 'www.google.de' }), 'google/busca/');
+assert.equal(R.texto('falhou para fulano@exemplo.com ao salvar'), 'falhou para [email] ao salvar');
+assert.equal(R.texto('/cliente/123.456.789-00/pedido'), '/cliente/[numero]/pedido');
+assert.equal(R.texto('ligue (11) 98765-4321'), 'ligue ([numero]');
+assert.equal(R.texto('app.js:1234'), 'app.js:1234', 'número curto continua');
+assert.equal(R.texto('Comprar agora'), 'Comprar agora');
+assert.equal(R.texto('/pedido/3f2b8c1e-9a7d-4e21-b0c4-5d6e7f8a9b0c/ver'), '/pedido/[id]/ver');
+assert.equal(R.texto('/redefinir-senha/8f3a9c2b7e1d4f6a0b5c9d8e7f6a5b4c'), '/redefinir-senha/[token]');
+assert.equal(R.texto('/x/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U'), '/x/[token]');
+assert.equal(R.texto('/blog/como-escolher-um-sistema-para-pequenas-empresas'), '/blog/como-escolher-um-sistema-para-pequenas-empresas', 'texto longo sem dígito continua');
+assert.equal(R.texto('Cannot read properties of undefined'), 'Cannot read properties of undefined');
+
+// configurações
+assert.deepEqual(R.lerConfig(null), R.CONFIG_PADRAO);
+assert.deepEqual(R.lerConfig({ cliques: false, identificar: 'id', extra: 1, tempo: 'nao' }), { ...R.CONFIG_PADRAO, cliques: false, identificar: 'id' });
+assert.equal(R.lerConfig({ identificar: 'espiao' }).identificar, 'off');
+const C = (o) => R.lerConfig(o);
+assert.equal(R.permitidoPelaConfig(C({ cliques: false }), 'clique', {}), null);
+assert.equal(R.permitidoPelaConfig(C({ cliques: false }), 'inventario', {}), null);
+assert.equal(R.permitidoPelaConfig(C({ erros: false }), 'erro', {}), null);
+for (const t of ['goal', 'etapa', 'evento']) assert.equal(R.permitidoPelaConfig(C({ metas: false }), t, {}), null);
+assert.deepEqual(R.permitidoPelaConfig(C({ velocidade: false }), 'tempo', { ativo_s: 5, lcp: 1, inp: 2 }), { ativo_s: 5 });
+assert.deepEqual(R.permitidoPelaConfig(C({ tempo: false }), 'tempo', { ativo_s: 5, secoes: {}, lcp: 1 }), { lcp: 1 });
+assert.equal(R.permitidoPelaConfig(C({ tempo: false, velocidade: false }), 'tempo', { ativo_s: 5 }), null);
+assert.deepEqual(R.permitidoPelaConfig(C({}), 'view', { a: 1 }), { a: 1 });
+for (const o of ['https://site.com.br', 'http://localhost:*', 'http://127.0.0.1:5500', 'https://www.a-b.com']) assert.ok(R.ORIGEM_VALIDA.test(o), o);
+for (const o of ['site.com', 'https://site.com/pagina', 'javascript:alert(1)', 'https://site.com:99999x', 'https://*.site.com']) assert.ok(!R.ORIGEM_VALIDA.test(o), o);
+console.log('ok — regras conferem');

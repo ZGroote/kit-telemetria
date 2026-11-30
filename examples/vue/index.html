@@ -1,0 +1,16 @@
+<!-- Coloque na raiz do projeto Vue com Vite e copie telemetria.js para public/. -->
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aplicação Vue</title>
+  <script src="/telemetria.js" data-projeto="meu-site"
+          data-endpoint="https://SEU-ID.supabase.co/functions/v1/coletar"></script>
+</head>
+<body>
+  <div id="app"></div>
+  <!-- Use createWebHistory() no Vue Router: as mudanças de caminho já são contadas. -->
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -30,7 +30,7 @@ const numero = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Ma
 
 // props: até 10 campos curtos (texto, número ou sim/não). Nada aninhado.
 function props(v: object) {
-  return Object.fromEntries(Object.entries(v).slice(0, 10).flatMap(([c, x]) => {
+  return Object.fromEntries(Object.entries(v).slice(0, 10).flatMap(([c, x]): [string, string | number | boolean][] => {
     if (typeof x === 'string') return [[texto(c, 40), texto(x, 100)]];
     if (typeof x === 'boolean') return [[texto(c, 40), x]];
     if (typeof x === 'number' && Number.isFinite(x)) return [[texto(c, 40), Math.max(-1e9, Math.min(x, 1e9))]];

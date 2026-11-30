@@ -1,5 +1,7 @@
 # Kit de telemetria para sites
 
+**English:** [README.en.md](README.en.md)
+
 **Analytics próprio, sem cookies e de graça, que você monta em 15 minutos e é seu de verdade.**
 
 Uma linha `<script>` no site e um painel que responde o que importa: quantas pessoas chegaram, de onde vieram
@@ -107,7 +109,10 @@ O passo a passo completo, com os comandos e um caminho só pelo navegador (sem t
 | `supabase/functions/_shared/regras.ts` | Regras usadas pela coleta: campos aceitos, robôs, de onde veio a visita. |
 | `painel/index.html` | Painel visual para ler os números. Abre direto no navegador. |
 | `teste.mjs` | Teste automático que confere tudo de ponta a ponta no seu Supabase. |
-| `teste-sdk.mjs` | Teste do script num navegador de verdade, sem servidor (`npm i -D playwright && npx playwright install chromium && node teste-sdk.mjs`). |
+| `teste-sdk.mjs`, `teste-sql.mjs`, `teste-regras.mjs` | Testes sem servidor: o script num navegador de verdade, o banco num Postgres em memória e as regras da coleta. Como rodar: `AGENTS.md`. Rodam sozinhos a cada push no GitHub. |
+| `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e um banner de consentimento. |
+| `AGENTS.md` | Mapa do código, regras de privacidade e como estender (para agentes de IA e para quem for contribuir). |
+| `CHANGELOG.md` | O que mudou em cada versão. |
 | `docs/` | Imagens deste README (painel em modo demonstração). |
 
 ---
@@ -493,7 +498,7 @@ Visitas de antes da v2 continuam no relatório; elas só não têm visitante do 
 ## Contribuir
 
 Encontrou um problema ou tem uma ideia? Abra uma *issue* ou mande um *pull request*.
-Antes de enviar mudanças no script, rode `node teste-sdk.mjs`; no servidor, `node teste.mjs`.
+Antes, leia o [AGENTS.md](AGENTS.md): ele traz o mapa do código, as regras que não podem quebrar e os testes.
 
 ## Licença
 

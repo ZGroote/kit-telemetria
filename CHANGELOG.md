@@ -1,0 +1,48 @@
+# Histórico de mudanças
+
+Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Ao atualizar, rode as migrações novas
+(em ordem), publique as duas funções de novo e troque `telemetria.js` e `painel/index.html` (README, seção 9).
+
+## Não lançado
+
+### Adicionado
+- `AGENTS.md`: mapa do código, regras de privacidade que não podem quebrar e como estender.
+- `examples/`: instalação em HTML, WordPress, Next.js, React (Vite), Vue e banner de consentimento.
+- `README.en.md`: apresentação em inglês.
+- Testes sem servidor no repositório (`teste-regras.mjs`, `teste-sql.mjs`) e validação automática a cada push (`.github/workflows/testes.yml`).
+
+### Corrigido
+- Tipos em `regras.ts` que o `deno check` recusava (não afetava o funcionamento).
+
+## 2.1 — 2026-11-30
+
+### Adicionado
+- `data-endpoint` no `<script>`: o endereço do servidor não precisa mais ser editado no arquivo.
+  Sem ele (e sem trocar `SEU-PROJETO`), o script avisa no console e não envia nada.
+- O painel pergunta o endereço do projeto na entrada, junto com a chave (a menos que esteja fixo no arquivo).
+
+### Mudado
+- O projeto `teste` criado pela migração só aceita `https://teste.invalid`, em vez de qualquer origem.
+- README conferido: p75, suporte dos navegadores a LCP/INP/CLS, pausa do Supabase, momento em que o sal é apagado, limite da lista de domínios e nota sobre ePrivacy.
+
+## 2.0 — 2026-11-30
+
+### Adicionado
+- Visitante do dia sem cookie: código calculado com IP + navegador + sal aleatório diário; o IP não é gravado.
+- Origem normalizada (fonte, meio, campanha): `utm` com apelidos, identificadores de clique, buscadores, redes sociais, IAs e navegador interno do Instagram, Facebook e TikTok.
+- Metas (`Telemetria.goal`) com taxa de conversão e valor somado.
+- INP, além de LCP e CLS, no algoritmo do web-vitals, em p75 por site e por página.
+- Limite de envios por minuto (200 por visitante, 1.000 por IP) e limpeza automática de dados antigos (`guardar_dias`, padrão 400).
+- Painel novo: comparação com o período anterior, filtros por página, fonte e aparelho, período livre, exportar CSV, tema escuro, modo demonstração (`?demo`).
+- Suporte a sites de uma página só (React, Next, Vue): troca de rota conta como página nova.
+- Configurações por site no painel: ligar e desligar cada coleta, domínios permitidos e retenção.
+- Opcional e desligado: reconhecer quem volta (código no navegador ou impressão do aparelho), só depois de `Telemetria.consentir()`.
+- "Ninguém clicou" só com botões que apareceram de fato na tela.
+- Máscara de e-mails, UUIDs, tokens e números longos em todo texto gravado.
+
+### Corrigido
+- Celulares Cubot eram tratados como robô.
+
+## 1.0 — 2026-11-30
+
+- Primeira versão: visitas, páginas, tempo ativo, rolagem, seções, cliques, erros, LCP e CLS, funil e painel.

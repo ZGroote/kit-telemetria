@@ -1,0 +1,84 @@
+# Website telemetry kit
+
+**Português:** [README.md](README.md)
+
+**Self-hosted, cookie-free, and free analytics that you can set up in 15 minutes and truly own.**
+
+A single `<script>` line on your website and a dashboard that answers what matters: how many people arrived, where they came from (including inside Instagram, Facebook, and TikTok), what they saw, where they clicked, where they dropped off, how many became customers, what errors occurred, and whether the site is fast.
+Data stays in **your** [Supabase](https://supabase.com) database on the free plan, with no server to maintain.
+
+[![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![No cookies](https://img.shields.io/badge/cookies-none-brightgreen)
+![No IP stored](https://img.shields.io/badge/IP-not%20stored-brightgreen)
+![Free Supabase](https://img.shields.io/badge/cost-free%20Supabase%20tier-3ecf8e)
+![1-line script](https://img.shields.io/badge/site-1%20script%20line-orange)
+
+![Dashboard with visits, visitors, duration, conversions, returning users, and speed](docs/painel.png)
+
+> **Want to preview before installing?** Download the repository and open `painel/index.html?demo` in your browser:
+> the entire dashboard runs with mock data, without any server.
+
+## Why use it
+
+- **Privacy by default.** No cookies and no IP stored: to count visitors, the server uses a daily hash calculated with a random salt that is wiped the next day. In the default configuration, no one is tracked across days.
+- **Your data, your database.** Everything lives in a Postgres database that belongs to you. You can query via SQL, export to CSV, or read via the API.
+- **Answers, not just numbers.** Goals and conversion rates by source, a funnel highlighting the step where most people drop off, buttons that appeared on screen that nobody clicked ("Ninguém clicou" / nobody clicked), and page sections that nobody reaches.
+- **Knows where visitors came from, even when apps hide it.** Clicking a bio link on Instagram opens the website inside the app's in-app browser, which often arrives as "direct". The kit recognizes this case, as well as `utm` parameters, ads (`gclid`, `fbclid`…), search engines, social networks, and AI tools like ChatGPT.
+- **Speed measured the way Google measures it.** LCP, INP, and CLS at p75, per site and per page, with zero configuration.
+- **Lightweight and dependency-free.** A single script file, compatible with plain HTML, WordPress, React, Next.js, and Vue (route changes count as new pages automatically).
+- **Production-ready.** Bot filter, rate limiting per visitor and per IP, allowed domains whitelist, text masking before storage (emails, Brazilian CPFs, tokens), and automatic cleanup of old data. Includes end-to-end tests and script tests in a real browser.
+
+<table>
+  <tr>
+    <td width="68%"><img src="docs/painel-origem.png" alt="Sources, campaigns, and pages with speed per page"></td>
+    <td rowspan="2"><img src="docs/painel-celular.png" alt="Mobile dashboard"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/painel-funil.png" alt="Funnel showing the step with the biggest drop-off"></td>
+  </tr>
+</table>
+
+## What you get
+
+| Area | What it shows |
+|---|---|
+| **Audience** | Visits, unique daily visitors, pages viewed, active time, visits that left after the first page, devices, and browsers |
+| **Acquisition** | Source and medium (search, social, paid, email, AI, referral, direct), `utm` campaigns, conversion by source |
+| **Content** | Pages with time, scroll depth, and exits; reach of each page section; most clicked and "Ninguém clicou" (nobody clicked) |
+| **Conversion** | Goals with conversion rate and total value, funnel with the biggest drop-off highlighted, where those who completed the funnel came from |
+| **Quality** | LCP, INP, and CLS at p75 per page, load time, JavaScript errors, and failed assets |
+| **Dashboard** | Comparison with previous period for key metrics, filters by page, source, and device, custom date range, CSV export, light and dark themes, mobile-friendly |
+| **Settings** | Per site, without code: toggle each collector on/off, allowed domains, and retention period in days |
+| **Optional** | Returning visitor recognition (browser token or device fingerprinting), disabled by default and only with explicit consent |
+
+## How it works
+
+```
+your website ── telemetria.js ──POST──> "coletar" function ──> "eventos" table (Postgres)
+                                          │ bot? registered site? rate limit exceeded?
+                                          │ where did it come from? daily visitor hash
+dashboard (1 HTML file) ──GET + key───> "relatorio" function ──> summary computed in SQL
+```
+
+## Quick start
+
+1. Create a free project on Supabase and run the migrations from `supabase/migrations/`.
+2. Deploy the `coletar` and `relatorio` functions and create a dashboard key.
+3. Add `<script src="telemetria.js" data-projeto="meu-site" data-endpoint="https://YOUR-ID.supabase.co/functions/v1/coletar"></script>` into the `<head>` of your website.
+4. Open `painel/index.html`, enter your project URL and key, and monitor your metrics.
+
+No kit files need to be edited: the server endpoint is provided in the `<script>` tag and upon dashboard login.
+
+## Documentation
+
+The full documentation and operational manual (step-by-step setup, privacy, maintenance, troubleshooting, and configuration details) is available in Portuguese in [README.md](README.md).
+
+All commands, file paths, SQL scripts, and API payloads are identical across languages.
+
+- [examples/](examples/): installation on plain HTML, WordPress, Next.js, React, Vue, and a consent banner.
+- [AGENTS.md](AGENTS.md): code map, privacy rules, and how to extend the kit (for coding agents and contributors).
+- [CHANGELOG.md](CHANGELOG.md): version history.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

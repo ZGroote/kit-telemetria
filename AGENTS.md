@@ -1,0 +1,113 @@
+# AGENTS.md
+
+Guia para agentes de programação (e pessoas) que vão mexer neste repositório.
+O manual de uso está no [README.md](README.md); aqui ficam o mapa do código, as regras que não podem quebrar
+e o passo a passo para estender. Nomes de variáveis, comentários e textos estão em português do Brasil: mantenha assim.
+
+## O que é
+
+Analytics para sites, sem cookies e sem guardar IP. Três peças, sem build e sem dependências no navegador:
+
+```
+sdk/telemetria.js ──POST lotes──> supabase/functions/coletar ──insert──> tabela eventos (Postgres)
+   (no site)        <──GET config──      (Deno, pública)                      │
+                                                                               │ SQL: relatorio()
+painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio ───────┘
+   (1 arquivo)                               (Deno, exige a chave)
+```
+
+## Mapa dos arquivos
+
+| Arquivo | Papel | Pontos de entrada |
+|---|---|---|
+| `sdk/telemetria.js` | Script do site, JS ES5 sem dependências. Coleta, junta em lotes de até 60 eventos e envia com `sendBeacon`. | `abrirPagina`, `fecharPagina`, `por(tipo, dados)`, `enviar`, `permitido`, `window.Telemetria` |
+| `supabase/functions/_shared/regras.ts` | Regras puras, sem I/O: campos aceitos por tipo, máscara de textos, robôs, origem da visita, configurações. | `TIPOS`, `limpar`, `texto`, `eRobo`, `origemDaVisita`, `lerConfig`, `permitidoPelaConfig` |
+| `supabase/functions/coletar/index.ts` | Recebe os lotes. Ordem das barreiras: tamanho → formato → robô → projeto/origem → limite (`porteiro`) → campos → configuração → insert. `GET ?projeto=` devolve a configuração. | `Deno.serve` |
+| `supabase/functions/relatorio/index.ts` | Relatório e configurações, protegido por `x-chave` (segredo `RELATORIO_CHAVE`). | `Deno.serve` |
+| `supabase/migrations/*.sql` | Esquema e relatório em SQL. Rodam em ordem de nome. | `porteiro()`, `eventos_filtrados()`, `relatorio_periodo()`, `relatorio()`, `pessoas_periodo()`, `projetos_resumo()` |
+| `painel/index.html` | Painel em um arquivo (HTML + CSS + JS). Modo demonstração com `?demo`. | `h()`, `bloco()`, `tabela()`, `carregar()`, `gerarDemo()`, listas `coleta` e `modos` |
+| `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e banner de consentimento. | |
+| `teste-regras.mjs`, `teste-sql.mjs`, `teste-sdk.mjs` | Testes sem servidor (rodam no CI). | |
+| `teste.mjs` | Teste de ponta a ponta contra um Supabase de verdade (precisa de `TEL_URL` e `TEL_CHAVE`). | |
+
+### Tabelas
+
+- `projetos (id, nome, origens text[], guardar_dias, config jsonb)`: um por site. `config` vazio = padrão (`CONFIG_PADRAO` em `regras.ts`).
+- `eventos (id, criado, projeto, sessao, pv, tipo, caminho, dados jsonb, visitante, pessoa)`: tudo que o site manda.
+  `sessao` = aba (sessionStorage); `pv` = uma abertura de página; `visitante` = código do dia; `pessoa` = só com consentimento.
+- `sais (dia, sal)`: sal aleatório do dia; o de ontem é apagado na primeira coleta do dia.
+- `limites (chave, minuto, n)`: contador por minuto, `unlogged`. Chaves são hashes com sal, nunca IP.
+
+Todas com RLS ligado e **sem políticas**; as funções SQL que leem ou gravam dados têm `revoke execute` de `anon`/`authenticated`.
+Só as Edge Functions, com a service role, acessam.
+
+### Tipos de evento
+
+| Tipo | Quando | `dados` |
+|---|---|---|
+| `view` | abriu página (inclusive troca de rota em SPA) | `titulo, ref, utm, clid, disp, nav, so, largura`; o servidor acrescenta `fonte, meio, campanha` |
+| `tempo` | ao esconder/fechar a página; reenviado acumulado (o SQL usa o maior valor por `pv`) | `ativo_s, rolagem, secoes`, e só na 1ª página da aba `lcp, cls, inp, ttfb, carga` |
+| `clique` | clique em `a, button, [role=button], [data-tel], summary` | `alvo, tag` |
+| `inventario` | ao fechar: clicáveis que apareceram ≥50% na tela | `alvos[]` |
+| `erro` | erro de JS, promise rejeitada ou arquivo que não carregou (máx. 10 por aba) | `msg, fonte` |
+| `goal`, `evento`, `etapa` | chamados pelo site via `Telemetria.goal/evento/etapa` | `nome, props` / `nome, ordem` |
+
+## Regras que não podem quebrar
+
+1. **IP nunca é gravado.** Ele só entra no `sha256(sal || projeto|ip|ua)` dentro de `porteiro()`. Não logue, não grave, não devolva.
+2. **Nada identifica alguém entre dias sem consentimento.** `pessoa` só é enviada depois de `Telemetria.consentir()` e só é gravada com `config.identificar` ≠ `off`.
+3. **Todo texto gravado passa por `texto()`** (máscara de e-mail, UUID, JWT, códigos e números longos, mais o corte de tamanho). Campo novo do tipo texto: use `'s'` no `TIPOS`, que já faz isso.
+4. **Só campos conhecidos.** O servidor descarta o que não está em `TIPOS`. Não aceite objetos aninhados livres.
+5. **Sem URL com parâmetros.** `caminho` é só `location.pathname`; da query, só `utm_*` e o *nome* do identificador de clique.
+6. **Não leia campos de formulário** nem o texto digitado.
+7. **Painel sem `innerHTML`.** Monte tudo com `h()`: texto vindo do site nunca vira HTML.
+8. **O que estiver desligado na configuração** é filtrado no navegador (`permitido`) **e** no servidor (`permitidoPelaConfig`). Mexeu num, mexa no outro.
+9. **Migração aplicada não se edita.** Mudança no banco = arquivo novo em `supabase/migrations/` com nome maior, que roda por cima sem perder dados.
+10. **Nenhum dado pessoal no repositório**: use `meu-site`, `exemplo.com.br`, `SEU-ID`, `SEU-PROJETO`.
+
+## Rodar os testes
+
+```
+npm i --no-save @electric-sql/pglite playwright && npx playwright install chromium
+node teste-regras.mjs     # regras.ts (Node 23.6+, lê TypeScript direto)
+node teste-sql.mjs        # migrações e relatório num Postgres em memória (PGlite)
+node teste-sdk.mjs        # script num Chromium de verdade, site e coleta simulados
+deno check supabase/functions/coletar/index.ts supabase/functions/relatorio/index.ts
+```
+
+O CI (`.github/workflows/testes.yml`) roda tudo isso a cada push. `teste.mjs` só roda à mão, contra um projeto real.
+
+## Como estender
+
+### Novo tipo de evento
+
+1. `regras.ts`: adicione o tipo e os campos em `TIPOS` (`'s'` texto, `'n'` número, `'props'`, `'mapa'`, `'lista'`).
+2. Migração nova: troque o `check` de `eventos.tipo` (veja como `20261201000000_v2.sql` faz com `eventos_tipo_check`).
+3. `telemetria.js`: emita com `por('tipo', { ... })`. Se for exposto ao site, acrescente em `window.Telemetria` **e** no objeto vazio do começo do arquivo (que existe quando o script é desligado).
+4. Se puder ser desligado: `permitido()` no script e `permitidoPelaConfig()` no `regras.ts`.
+5. Relatório: migração nova com `create or replace function relatorio_periodo(...)` copiando a atual e acrescentando a chave no `jsonb_build_object`.
+6. Painel: um `bloco(titulo, dica, tabela(linhas, colunas))` em `carregar()`, e dados equivalentes em `gerarDemo()`.
+7. Testes: casos em `teste-regras.mjs`, `teste-sql.mjs` e, se o script mudou, `teste-sdk.mjs`.
+
+### Novo campo num evento existente
+
+Só os passos 1, 3, 5 e 6 acima. Campo de velocidade ou de tempo também entra em `CAMPOS_VELOCIDADE`/`CAMPOS_TEMPO` (`regras.ts`) e no `permitido()` do script.
+
+### Nova fonte de tráfego
+
+`regras.ts`: site anterior em `SITES` (regex do domínio sem `www.`, fonte, meio), identificador de clique em `CLIQUES`
+(e no array `clid` do script), navegador de app em `APPS`, apelido de `utm_source` em `APELIDOS`. Teste em `teste-regras.mjs`.
+
+### Nova opção nas Configurações
+
+1. `regras.ts`: campo em `Config`, `CONFIG_PADRAO` e na lista de chaves de `lerConfig`; regra em `permitidoPelaConfig`.
+2. `telemetria.js`: chave no objeto `cfg` e regra em `permitido()`.
+3. `coletar/index.ts`, se a opção mudar o que é gravado fora de `dados` (como `visitante_dia`).
+4. `painel/index.html`: linha na lista `coleta` (ou `modos`).
+
+## Ao terminar uma mudança
+
+- Rode os testes acima.
+- Anote em `CHANGELOG.md` (seção "Não lançado").
+- Mudou instalação, privacidade ou o que é coletado? Atualize o `README.md` (e o `README.en.md`, se for da parte de apresentação).
+- Mudou o visual do painel? Refaça os prints de `docs/` a partir de `painel/index.html?demo`.

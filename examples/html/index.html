@@ -1,0 +1,34 @@
+<!-- Coloque na raiz do site estático, ao lado de telemetria.js. -->
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Contato</title>
+  <script src="telemetria.js" data-projeto="meu-site"
+          data-endpoint="https://SEU-ID.supabase.co/functions/v1/coletar"></script>
+</head>
+<body>
+  <section data-secao="contato">
+    <h1>Contato</h1>
+    <form id="contato">
+      <label for="assunto">Assunto</label>
+      <select id="assunto" required>
+        <option value="">Selecione</option>
+        <option value="duvida">Dúvida</option>
+        <option value="sugestao">Sugestão</option>
+      </select>
+      <button type="submit">Enviar</button>
+    </form>
+    <p id="resultado" role="status"></p>
+  </section>
+  <script>
+    document.getElementById('contato').addEventListener('submit', (evento) => {
+      evento.preventDefault();
+      // Demonstração: no site real, registre após confirmar o envio.
+      window.Telemetria?.goal('contato_enviado');
+      document.getElementById('resultado').textContent = 'Envio simulado.';
+    });
+  </script>
+</body>
+</html>

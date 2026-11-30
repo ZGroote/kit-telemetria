@@ -1,0 +1,33 @@
+# Roda a cada push e pull request. Nada aqui precisa de Supabase nem de segredos:
+# o banco roda dentro do Node (PGlite) e o script roda num navegador de verdade com o servidor simulado.
+name: testes
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - run: npm i --no-save @electric-sql/pglite playwright && npx playwright install --with-deps chromium
+      - name: Sintaxe do script e do painel
+        run: |
+          node --check sdk/telemetria.js
+          node -e "const h=require('fs').readFileSync('painel/index.html','utf8');new Function(h.split('<script>')[1].split('</script>')[0])"
+      - name: Tipos das funções do Supabase
+        run: deno check supabase/functions/coletar/index.ts supabase/functions/relatorio/index.ts
+      - name: Regras da coleta
+        run: node teste-regras.mjs
+      - name: Banco e relatório
+        run: node teste-sql.mjs
+      - name: Script no navegador
+        run: node teste-sdk.mjs
+      - name: Nenhum dado pessoal ou chave no repositório
+        run: |
+          ! grep -rnIE "eyJhbGciOi[A-Za-z0-9_-]{20,}|sb_secret_|service_role\"?\s*[:=]\s*\"?ey" --exclude-dir=.git --exclude-dir=.github --exclude-dir=node_modules --exclude=teste-regras.mjs .

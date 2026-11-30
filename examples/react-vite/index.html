@@ -1,0 +1,16 @@
+<!-- Coloque na raiz do projeto React com Vite e copie telemetria.js para public/. -->
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aplicação React</title>
+  <script src="/telemetria.js" data-projeto="meu-site"
+          data-endpoint="https://SEU-ID.supabase.co/functions/v1/coletar"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <!-- Rotas que mudam o caminho via History API já são contadas pelo SDK. -->
+  <script type="module" src="/src/main.tsx"></script>
+</body>
+</html>
