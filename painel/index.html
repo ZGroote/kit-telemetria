@@ -12,7 +12,7 @@ body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-app
 header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:16px;border-bottom:1px solid var(--linha);position:sticky;top:0;background:var(--bg);z-index:2}
 header h1{font-size:17px;margin:0 auto 0 0}
 #custom{display:flex;flex-wrap:wrap;gap:6px}
-select,button,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--linha);border-radius:8px;padding:6px 10px;max-width:100%}
+select,button,input,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--linha);border-radius:8px;padding:6px 10px;max-width:100%}
 button{cursor:pointer}
 button.mini{font-size:12px;padding:2px 8px;flex:none}
 button.link{border:0;padding:0;background:none;color:var(--cor);text-align:left;text-decoration:underline dotted}
@@ -40,6 +40,21 @@ tr.queda td{color:var(--ruim);font-weight:600}
 .vazio{color:var(--mut);font-size:14px}
 #demo{background:var(--cor);color:var(--bg);padding:6px 16px;font-size:13px;text-align:center}
 #entrar{max-width:420px;margin:60px auto;padding:0 16px;display:grid;gap:10px}
+#relatorio{display:contents}
+#configuracoes form{display:grid;gap:14px;margin-top:12px}
+#configuracoes fieldset{min-width:0;margin:0;border:1px solid var(--linha);border-radius:8px}
+#configuracoes legend{font-weight:600}
+.config-opcoes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:10px}
+.config-opcoes label{display:flex;align-items:flex-start;gap:8px}
+.config-opcoes input{flex:none;margin:4px 0 0;accent-color:var(--cor)}
+#configuracoes small{display:block}
+.config-campo{display:grid;gap:4px}
+.config-campo textarea{width:100%;resize:vertical}
+.config-campo input{width:110px}
+.config-aviso{padding:8px 12px;margin:10px 0 0;border-inline-start:3px solid var(--med);background:var(--bg)}
+.config-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.config-acoes button[type=submit]{background:var(--cor);color:var(--bg);font-weight:600}
+button:disabled{opacity:.65;cursor:default}
 [hidden]{display:none!important}
 @media (max-width:700px){header{position:static}}
 </style>
@@ -137,19 +152,28 @@ function variacao(atual, antes, inv) {
 }
 const card = (titulo, valor, ...extra) => h('div', { className: 'card' }, h('b', null, valor), h('span', null, titulo), extra);
 
-async function pedir(qs) {
+async function pedir(qs, opcoes = {}) {
   if (DEMO) return qs.includes('projeto=') ? REL : [{ id: 'demo', nome: 'exemplo.com.br', sessoes: REL.resumo.sessoes }];
-  const r = await fetch(`${API}${qs}`, { headers: { 'x-chave': chave } });
+  const r = await fetch(`${API}${qs}`, { ...opcoes, headers: { 'x-chave': chave, ...opcoes.headers } });
   if (r.status === 401) { try { localStorage.removeItem('tel-chave'); } catch (e) {} chave = ''; mostrarEntrar(); throw new Error('chave'); }
-  if (!r.ok) throw new Error('HTTP ' + r.status);
+  if (!r.ok) {
+    const erro = await r.json().catch(() => null);
+    throw new Error(erro?.erro || 'HTTP ' + r.status);
+  }
   return r.json();
 }
-function mostrarEntrar() { $('entrar').hidden = false; $('main').replaceChildren(); }
+function mostrarEntrar() {
+  $('entrar').hidden = false;
+  fecharConfig();
+  botaoConfig.disabled = true;
+  seq++;
+  relatorio.replaceChildren();
+}
 $('entrar').onsubmit = (e) => {
   e.preventDefault(); chave = $('chave').value.trim(); gravar('tel-chave', chave);
   $('entrar').hidden = true; iniciar().catch(erroTela);
 };
-const erroTela = (e) => e.message !== 'chave' && $('main').replaceChildren(h('p', { className: 'ruim' }, 'Erro: ' + e.message));
+const erroTela = (e) => e.message !== 'chave' && relatorio.replaceChildren(h('p', { className: 'ruim' }, 'Erro: ' + e.message));
 
 // Opções dos filtros só crescem (a selecionada nunca some); zeram ao trocar de projeto.
 const FILTROS = ['caminho', 'fonte', 'disp'];
@@ -184,10 +208,15 @@ async function iniciar() {
   if (!chave && !DEMO) return mostrarEntrar();
   const d = $('dias').value;
   const projetos = await pedir(`?dias=${d === 'p' ? 365 : d}`);
-  if (!projetos.length) return $('main').replaceChildren(h('p', { className: 'vazio' }, 'Nenhum projeto ainda.'));
+  botaoConfig.disabled = !projetos.length;
+  if (!projetos.length) {
+    fecharConfig();
+    return relatorio.replaceChildren(h('p', { className: 'vazio' }, 'Nenhum projeto ainda.'));
+  }
   const atual = $('projeto').value || prefs.projeto;
   $('projeto').replaceChildren(...projetos.map((p) => h('option', { value: p.id, textContent: `${p.nome} (${num(p.sessoes, 0)})` })));
   if (projetos.some((p) => p.id === atual)) $('projeto').value = atual;
+  if (!painelConfig.hidden && painelConfig.dataset.projeto !== $('projeto').value) abrirConfig();
   carregar();
 }
 
@@ -198,13 +227,13 @@ async function carregar() {
     projeto, dias: $('dias').value, desde: $('desde').value, ate: $('ate').value,
     caminho: $('f-caminho').value, fonte: $('f-fonte').value, disp: $('f-disp').value
   }));
-  if (!per) return $('main').replaceChildren(h('p', { className: 'vazio' }, 'Escolha as duas datas (o início não pode ser depois do fim).'));
+  if (!per) return relatorio.replaceChildren(h('p', { className: 'vazio' }, 'Escolha as duas datas (o início não pode ser depois do fim).'));
   let qs = `?projeto=${encodeURIComponent(projeto)}&${per}`;
   for (const f of FILTROS) if ($('f-' + f).value) qs += `&${f}=${encodeURIComponent($('f-' + f).value)}`;
-  $('main').replaceChildren(h('p', { className: 'vazio' }, 'Carregando…'));
+  relatorio.replaceChildren(h('p', { className: 'vazio' }, 'Carregando…'));
   let r;
   try { r = await pedir(qs); }
-  catch (e) { if (e.message !== 'chave' && n === seq) $('main').replaceChildren(h('p', { className: 'ruim' }, 'Não consegui buscar: ' + e.message)); return; }
+  catch (e) { if (e.message !== 'chave' && n === seq) relatorio.replaceChildren(h('p', { className: 'ruim' }, 'Não consegui buscar: ' + e.message)); return; }
   if (n !== seq) return;
   const L = (k) => r[k] || [];
   for (const p of L('paginas')) addOpcao('f-caminho', p.caminho);
@@ -227,7 +256,7 @@ async function carregar() {
   };
   const taxaConv = (x) => N(x.sessoes) ? 100 * N(x.conversoes) / N(x.sessoes) : null;
 
-  $('main').replaceChildren(
+  relatorio.replaceChildren(
     h('div', { className: 'cards' },
       card('Visitas (sessões)', num(s.sessoes, 0), variacao(s.sessoes, a.sessoes)),
       card('Visitantes únicos', num(s.visitantes, 0), variacao(s.visitantes, a.visitantes)),
@@ -236,8 +265,8 @@ async function carregar() {
       card('Saíram na 1ª página', pct(s.sairam_na_primeira_pagina, s.sessoes), variacao(sai(s), sai(a), true)),
       card('Conversões', num(s.conversoes, 0), h('small', null, `taxa ${pct(s.conversoes, s.sessoes)}`), variacao(s.conversoes, a.conversoes))),
     h('p', { className: 'dica' }, 'Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo). Variação: comparada ao período anterior de mesma duração.'),
-    // só aparece com data-identificar ligado no script e gente que consentiu
-    r.pessoas && bloco('Quem volta', 'Só visitas de quem aceitou ser reconhecido (data-identificar + Telemetria.consentir()).', null,
+    // só aparece com "Reconhecer quem volta" ligado nas configurações e gente que consentiu
+    !r.pessoas ? '' : bloco('Quem volta', 'Só visitas de quem aceitou ser reconhecido (Configurações → Reconhecer quem volta + Telemetria.consentir()).', null,
       h('div', { className: 'cards' },
         card('Pessoas reconhecidas', num(r.pessoas.pessoas, 0)),
         card('Voltaram', num(r.pessoas.voltaram, 0), h('small', null, `${pct(r.pessoas.voltaram, r.pessoas.pessoas)} das reconhecidas`)),
@@ -297,12 +326,13 @@ async function carregar() {
 
     h('div', { className: 'duas' },
       bloco('Acontecimentos', 'O que o site registrou com Telemetria.evento(nome).', tabela(L('eventos'), [['O quê', (e) => e.nome], ['Vezes', (e) => num(e.vezes, 0), 1], ['Visitas', (e) => num(e.sessoes, 0), 1]])),
-      bloco('Erros no site', 'Erros de JavaScript e arquivos que não carregaram.',
-        tabela(L('erros'), [['Página', (e) => e.caminho], ['Erro', (e) => e.mensagem], ['Onde', (e) => e.fonte], ['Vezes', (e) => num(e.vezes, 0), 1],
-          ['Último', (e) => e.ultimo && !isNaN(new Date(e.ultimo)) ? new Date(e.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—']]))),
+      bloco('Aparelhos', null,
+        tabela(L('dispositivos'), [['Tipo', (d) => d.dispositivo], ['Sistema', (d) => d.sistema], ['Navegador', (d) => d.navegador], ['Visitas', (d) => num(d.sessoes, 0), 1]]))),
 
-    bloco('Aparelhos', null,
-      tabela(L('dispositivos'), [['Tipo', (d) => d.dispositivo], ['Sistema', (d) => d.sistema], ['Navegador', (d) => d.navegador], ['Visitas', (d) => num(d.sessoes, 0), 1]]))
+    // largura total: 5 colunas e mensagens longas não cabem em meia tela
+    bloco('Erros no site', 'Erros de JavaScript e arquivos que não carregaram.',
+      tabela(L('erros'), [['Página', (e) => e.caminho], ['Erro', (e) => e.mensagem], ['Onde', (e) => e.fonte], ['Vezes', (e) => num(e.vezes, 0), 1],
+        ['Último', (e) => e.ultimo && !isNaN(new Date(e.ultimo)) ? new Date(e.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—']]))
   );
 }
 
@@ -361,11 +391,122 @@ function gerarDemo() {
 }
 const REL = DEMO ? gerarDemo() : null;
 
+const coleta = [
+  ['tempo', 'Tempo e partes da página', 'Mede o tempo na página e em cada seção.'],
+  ['cliques', 'Cliques e “ninguém clicou”', 'Mostra quais botões e links receberam cliques.'],
+  ['erros', 'Erros do site', 'Registra falhas de JavaScript e arquivos que não carregaram.'],
+  ['velocidade', 'Velocidade (LCP, INP, CLS)', 'Mede carregamento, resposta e estabilidade visual.'],
+  ['metas', 'Metas, funil e acontecimentos', 'Registra as ações e etapas definidas no site.'],
+  ['visitante_dia', 'Visitante do dia', 'Usa um código diário sem cookie. Desligado, não mostra visitantes únicos.']
+];
+const modos = [
+  ['off', 'Desligado', 'Cada visita fica sem um código de retorno.'],
+  ['id', 'Código no navegador', 'Guarda um código no navegador para reconhecer retornos.'],
+  ['impressao', 'Impressão do aparelho', 'Usa características do aparelho para reconhecer retornos.']
+];
+const botaoConfig = h('button', { type: 'button', disabled: true }, 'Configurações');
+botaoConfig.setAttribute('aria-controls', 'configuracoes');
+botaoConfig.setAttribute('aria-expanded', 'false');
+$('atualizar').after(botaoConfig);
+const conteudoConfig = h('div');
+const painelConfig = h('section', { id: 'configuracoes', hidden: true },
+  h('h2', { id: 'titulo-config' }, 'Configurações do projeto'), conteudoConfig);
+painelConfig.setAttribute('aria-labelledby', 'titulo-config');
+const relatorio = h('div', { id: 'relatorio' });
+$('main').append(painelConfig, relatorio);
+let seqConfig = 0;
+function fecharConfig() {
+  seqConfig++;
+  painelConfig.hidden = true;
+  botaoConfig.setAttribute('aria-expanded', 'false');
+}
+botaoConfig.onclick = () => painelConfig.hidden ? abrirConfig() : fecharConfig();
+
+async function abrirConfig() {
+  const projeto = $('projeto').value, n = ++seqConfig;
+  const qs = '?projeto=' + encodeURIComponent(projeto);
+  painelConfig.dataset.projeto = projeto;
+  painelConfig.hidden = false;
+  botaoConfig.setAttribute('aria-expanded', 'true');
+  const estado = h('p', { className: 'dica', role: 'status' }, 'Carregando configurações…');
+  conteudoConfig.replaceChildren(estado);
+  try {
+    const dados = DEMO ? {
+      origens: ['https://exemplo.com.br', 'https://www.exemplo.com.br'], guardar_dias: 400,
+      config: { ...Object.fromEntries(coleta.map(([id]) => [id, true])), identificar: 'off' }
+    } : await pedir(qs + '&config=1');
+    if (n === seqConfig) montarConfig(dados, qs, n);
+  } catch (e) {
+    if (n !== seqConfig || e.message === 'chave') return;
+    estado.className = 'ruim';
+    estado.textContent = e.message;
+    conteudoConfig.append(h('button', { type: 'button', onclick: abrirConfig }, 'Tentar novamente'));
+  }
+}
+
+function montarConfig(dados, qs, n, mensagem = '') {
+  const aviso = h('p', { className: 'config-aviso' });
+  const estado = h('span', { className: 'dica', role: 'status' }, mensagem);
+  const explicar = (modo) => {
+    aviso.hidden = modo === 'off';
+    aviso.replaceChildren(h('strong', null, 'Só funciona depois que a pessoa aceitar: '),
+      'chame Telemetria.consentir() no botão Aceitar do seu aviso de privacidade. Pela LGPD/GDPR você precisa informar isso na política de privacidade.',
+      modo === 'impressao' ? h('small', null, 'Impressão menos precisa: aparelhos iguais viram uma pessoa só.') : '');
+  };
+  const modo = dados.config.identificar || 'off';
+  explicar(modo);
+  const opcao = (campo, titulo, dica) => h('label', null, campo, h('span', null, titulo, h('small', null, dica)));
+  const grupo = (titulo, controles, extra) => h('fieldset', null, h('legend', null, titulo),
+    h('div', { className: 'config-opcoes' }, controles), extra);
+  const origens = h('textarea', { name: 'origens', rows: 3, value: dados.origens.join('\n') });
+  const dias = h('input', { name: 'guardar_dias', type: 'number', min: 1, max: 3650, step: 1, required: true, value: dados.guardar_dias });
+  const salvar = h('button', { type: 'submit' }, 'Salvar');
+  const cancelar = h('button', { type: 'button', onclick: () => { fecharConfig(); botaoConfig.focus(); } }, 'Cancelar');
+  const form = h('form', null,
+    grupo('Coletar', coleta.map(([id, titulo, dica]) =>
+      opcao(h('input', { type: 'checkbox', name: id, checked: dados.config[id] }), titulo, dica))),
+    grupo('Reconhecer quem volta', modos.map(([id, titulo, dica]) =>
+      opcao(h('input', { type: 'radio', name: 'identificar', value: id, checked: modo === id, onchange: () => explicar(id) }), titulo, dica)), aviso),
+    h('label', { className: 'config-campo' }, 'Domínios permitidos', origens,
+      h('small', null, 'Um por linha. Ex.: https://meusite.com.br, https://www.meusite.com.br ou http://localhost:* para testes. Lista vazia aceita qualquer origem.')),
+    h('label', { className: 'config-campo' }, 'Guardar dados por', dias,
+      h('small', null, 'De 1 a 3650 dias. Dados mais antigos são removidos.')),
+    h('div', { className: 'config-acoes' }, salvar, cancelar, estado));
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (salvar.disabled) return;
+    if (DEMO) {
+      estado.textContent = 'Modo demonstração: nada é salvo.';
+      return;
+    }
+    const valores = new FormData(form);
+    const corpo = {
+      origens: origens.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
+      guardar_dias: dias.valueAsNumber,
+      config: { ...Object.fromEntries(coleta.map(([id]) => [id, valores.has(id)])), identificar: valores.get('identificar') }
+    };
+    for (const campo of form.elements) campo.disabled = campo !== cancelar;
+    estado.className = 'dica';
+    estado.textContent = 'Salvando…';
+    try {
+      const salvo = await pedir(qs, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
+      if (n === seqConfig) montarConfig(salvo, qs, n, 'Salvo. Pode levar até 5 minutos para valer nos sites.');
+    } catch (e) {
+      if (n !== seqConfig || e.message === 'chave') return;
+      estado.className = 'ruim';
+      estado.textContent = e.message;
+    } finally {
+      for (const campo of form.elements) campo.disabled = false;
+    }
+  };
+  conteudoConfig.replaceChildren(form);
+}
+
 // ---- Início ----
 $('dias').onchange = () => { ajustarPeriodo(); carregar(); };
 $('desde').onchange = $('ate').onchange = carregar;
 for (const f of FILTROS) $('f-' + f).onchange = carregar;
-$('projeto').onchange = () => { zerarFiltros(); carregar(); };
+$('projeto').onchange = () => { zerarFiltros(); if (!painelConfig.hidden) abrirConfig(); carregar(); };
 $('atualizar').onclick = () => iniciar().catch(erroTela);
 
 if (DEMO) $('demo').hidden = false;

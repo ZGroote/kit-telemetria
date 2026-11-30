@@ -98,16 +98,43 @@ for (const [i, ipFalso] of ['10.0.0.1', '10.0.0.2'].entries())
 assert.equal(await coletar(id('sessaoj'), [], { extra: { 'cf-connecting-ip': '10.0.0.3' } }), 403, 'Cloudflare barra IP inventado');
 assert.equal((await pedir(`dias=1&caminho=${encodeURIComponent(c('/ip'))}`)).resumo.visitantes, 1, 'IP falso foi ignorado');
 
-// identificação opcional: lote com "pessoa" (quem consentiu) aparece em "pessoas"; código inválido é ignorado
-assert.equal(await coletar(id('sessaok'), [v2(id('pvk1'), c('/pessoa'), {})], { pessoa: 'p' + run + 'abc' }), 204);
-assert.equal(await coletar(id('sessaol'), [v2(id('pvl1'), c('/pessoa'), {})], { pessoa: 'Inválido!' }), 204);
-const pe = (await pedir(`dias=1&caminho=${encodeURIComponent(c('/pessoa'))}`)).pessoas;
-assert.deepEqual(pe, { pessoas: 1, voltaram: 0, visitas_reconhecidas: 1 });
-assert.equal((await pedir(`dias=1&caminho=${encodeURIComponent(c('/v2'))}`)).pessoas, null, 'sem identificação: null');
+// identificação desligada (padrão): o servidor ignora "pessoa"
+assert.equal(await coletar(id('sessaom'), [v2(id('pvm1'), c('/pessoa-off'), {})], { pessoa: 'p' + run + 'off' }), 204);
+assert.equal((await pedir(`dias=1&caminho=${encodeURIComponent(c('/pessoa-off'))}`)).pessoas, null, 'desligada: ninguém identificado');
 
 // limite: um visitante mandando 240 eventos no mesmo minuto (limite padrão 200) é barrado
 const lote = [...Array(60)].map(() => ({ tipo: 'evento', pv: id('pvz1'), caminho: c('/limite'), dados: { nome: 'spam' } }));
 const ua = CHROME + ' limite' + run, status = [];
 for (let i = 0; i < 4; i++) status.push(await coletar(id('sessaoz'), lote, { ua }));
 assert.deepEqual(status, [204, 204, 204, 429], 'quarto lote passa do limite');
+
+// ---- configurações (aba do painel): salvar, validar e o servidor obedecer ----
+const cfgUrl = `${BASE}/relatorio?projeto=teste`;
+const cfgReq = (corpo) => fetch(corpo ? cfgUrl : cfgUrl + '&config=1', {
+  method: corpo ? 'POST' : 'GET', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' }, body: corpo && JSON.stringify(corpo) });
+const original = await (await cfgReq()).json();
+assert.equal(typeof original.config.cliques, 'boolean');
+assert.equal((await cfgReq({ origens: ['site-sem-protocolo.com'] })).status, 400, 'domínio inválido');
+assert.equal((await cfgReq({ guardar_dias: 0 })).status, 400, 'dias inválidos');
+assert.equal((await fetch(cfgUrl, { method: 'POST', headers: { 'x-chave': 'errada' }, body: '{}' })).status, 401);
+try {
+  const salvo = await (await cfgReq({ config: { ...original.config, cliques: false, metas: false, identificar: 'id' } })).json();
+  assert.equal(salvo.config.cliques, false); assert.equal(salvo.config.identificar, 'id');
+  await new Promise((r) => setTimeout(r, 61_000));   // a coleta relê as configurações a cada minuto
+  assert.equal((await (await fetch(`${BASE}/coletar?projeto=teste`)).json()).cliques, false, 'script do site recebe a config');
+  const S = id('sessaoc'), pv = id('pvcfg1'), cam = c('/config');
+  assert.equal(await coletar(S, [v2(pv, cam, {}),
+    { tipo: 'clique', pv, caminho: cam, dados: { alvo: 'Botão', tag: 'button' } },
+    { tipo: 'goal', pv, caminho: cam, dados: { nome: `metacfg${run}` } }]), 204);
+  const rc = await pedir(`dias=1&caminho=${encodeURIComponent(cam)}`);
+  assert.equal(rc.resumo.sessoes, 1, 'a visita entra');
+  assert.equal(rc.cliques.length, 0, 'clique desligado não foi gravado');
+  assert.equal(rc.goals.length, 0, 'meta desligada não foi gravada');
+  // identificação ligada: lote com "pessoa" (quem consentiu) aparece em "pessoas"; código inválido é ignorado
+  assert.equal(await coletar(id('sessaok'), [v2(id('pvk1'), c('/pessoa'), {})], { pessoa: 'p' + run + 'abc' }), 204);
+  assert.equal(await coletar(id('sessaol'), [v2(id('pvl1'), c('/pessoa'), {})], { pessoa: 'Inválido!' }), 204);
+  assert.deepEqual((await pedir(`dias=1&caminho=${encodeURIComponent(c('/pessoa'))}`)).pessoas, { pessoas: 1, voltaram: 0, visitas_reconhecidas: 1 });
+} finally {
+  await cfgReq({ config: original.config });   // devolve como estava
+}
 console.log('ok — relatório confere');

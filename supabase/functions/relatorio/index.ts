@@ -3,7 +3,10 @@
 //   GET /relatorio?projeto=meu-site&dias=30
 //   GET /relatorio?projeto=meu-site&desde=<ISO>&ate=<ISO>        (período livre, até 400 dias)
 //   filtros opcionais: &caminho=/precos  &fonte=instagram  &disp=celular
+//   GET  /relatorio?projeto=meu-site&config=1        -> { origens, guardar_dias, config }
+//   POST /relatorio?projeto=meu-site  { origens?, guardar_dias?, config? }  -> salva (aba Configurações)
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
+import { ORIGEM_VALIDA, lerConfig } from '../_shared/regras.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -21,7 +24,8 @@ function iguais(a: string, b: string) {
 Deno.serve(async (req) => {
   const headers = {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'x-chave',
+    'Access-Control-Allow-Headers': 'x-chave, content-type',
+    'Access-Control-Allow-Methods': 'GET, POST',
     'Content-Type': 'application/json; charset=utf-8',
   };
   const json = (corpo: unknown, status = 200) => new Response(JSON.stringify(corpo), { status, headers });
@@ -30,6 +34,37 @@ Deno.serve(async (req) => {
 
   const u = new URL(req.url);
   const q = (k: string) => u.searchParams.get(k) || null;
+
+  // ---- configurações de um projeto ----
+  if (q('config') || req.method === 'POST') {
+    const id = q('projeto');
+    if (!id) return json({ erro: 'falta projeto' }, 400);
+    if (req.method === 'POST') {
+      let b: Record<string, unknown>;
+      try { b = await req.json(); } catch { return json({ erro: 'JSON inválido' }, 400); }
+      const mudar: Record<string, unknown> = {};
+      if (b.origens !== undefined) {
+        const o = Array.isArray(b.origens) ? b.origens.map((x) => String(x).trim().toLowerCase().replace(/\/$/, '')).filter(Boolean) : null;
+        if (!o || o.length > 20 || !o.every((x) => ORIGEM_VALIDA.test(x))) {
+          return json({ erro: 'domínios inválidos: use https://site.com.br (sem caminho), até 20' }, 400);
+        }
+        mudar.origens = [...new Set(o)];
+      }
+      if (b.guardar_dias !== undefined) {
+        const d = Number(b.guardar_dias);
+        if (!Number.isInteger(d) || d < 1 || d > 3650) return json({ erro: 'guardar_dias deve ser de 1 a 3650' }, 400);
+        mudar.guardar_dias = d;
+      }
+      if (b.config !== undefined) mudar.config = lerConfig(b.config);
+      if (!Object.keys(mudar).length) return json({ erro: 'nada para salvar' }, 400);
+      const { error } = await db.from('projetos').update(mudar).eq('id', id);
+      if (error) { console.error('config:', error.message); return json({ erro: 'falha ao salvar' }, 500); }
+    }
+    const { data, error } = await db.from('projetos').select('origens, guardar_dias, config').eq('id', id).maybeSingle();
+    if (error) { console.error('config:', error.message); return json({ erro: 'falha ao consultar' }, 500); }
+    if (!data) return json({ erro: 'projeto não existe' }, 404);
+    return json({ origens: data.origens, guardar_dias: data.guardar_dias, config: lerConfig(data.config) });
+  }
   const dias = Math.min(Math.max(parseInt(q('dias') ?? '30', 10) || 30, 1), 400);
   const ate = q('ate') ? new Date(q('ate')!) : new Date();
   const desde = q('desde') ? new Date(q('desde')!) : new Date(ate.getTime() - dias * DIA);

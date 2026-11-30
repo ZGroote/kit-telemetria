@@ -1,4 +1,4 @@
--- Opcional: reconhecer quem volta, para quem ligar data-identificar no script E tiver
+-- Opcional: reconhecer quem volta, para quem ligar "Reconhecer quem volta" nas configurações E tiver
 -- o consentimento da pessoa (Telemetria.consentir()). Sem isso a coluna fica vazia e o
 -- relatório devolve "pessoas": null.
 

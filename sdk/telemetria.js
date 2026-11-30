@@ -12,7 +12,7 @@
    Funil:  Telemetria.etapa('pagamento', 2)
    Evento: Telemetria.evento('cupom invalido', { codigo: 'X' })
    Não contar suas visitas: abra o site uma vez com ?telemetria=off (volta com ?telemetria=on).
-   Opcional e desligado: data-identificar="id" ou "impressao" + Telemetria.consentir() para reconhecer quem volta. */
+   O que coletar (e reconhecer quem volta, com Telemetria.consentir()) se escolhe na aba Configurações do painel. */
 (function () {
   'use strict';
   var COLETA = 'https://SEU-PROJETO.supabase.co/functions/v1/coletar';   // <- troque SEU-PROJETO pelo ID do seu projeto Supabase
@@ -39,14 +39,13 @@
   try { sessao = sessionStorage.getItem('tel-sessao') || novoId(); sessionStorage.setItem('tel-sessao', sessao); }
   catch (e) { sessao = novoId(); }
 
-  // ---- identificar quem volta (OPCIONAL, desligado por padrão) ----
-  // data-identificar="id"        código aleatório guardado no navegador (localStorage). Preciso e fácil de apagar.
-  // data-identificar="impressao" assinatura do aparelho (tela, fuso, idioma, fontes, placa de vídeo…), sem guardar nada.
-  //                              Menos precisa: aparelhos iguais (ex.: mesmo modelo de iPhone) podem virar uma pessoa só.
+  // ---- identificar quem volta (OPCIONAL, desligado por padrão; liga na aba Configurações do painel) ----
+  // "id"        código aleatório guardado no navegador (localStorage). Preciso e fácil de apagar.
+  // "impressao" assinatura do aparelho (tela, fuso, idioma, fontes, placa de vídeo…), sem guardar nada.
+  //             Menos precisa: aparelhos iguais (ex.: mesmo modelo de iPhone) podem virar uma pessoa só.
   // Os dois SÓ funcionam depois de Telemetria.consentir() (chame quando a pessoa aceitar o aviso de privacidade).
   // LGPD/GDPR: identificar alguém entre visitas exige base legal e aviso; sem consentimento, nada é identificado.
-  var modoId = script.getAttribute('data-identificar'), pessoa = '';
-  if (modoId !== 'id' && modoId !== 'impressao') modoId = '';
+  var modoId = '', pessoa = '';
   // O consentimento guarda o modo aceito: aceitar numa página sem identificação não liga nada em outra.
   function lerConsentimento() { try { return !!modoId && localStorage.getItem('tel-consentimento') === modoId; } catch (e) { return false; } }
   function hash(txt) {   // FNV-1a em duas passadas = 16 caracteres hexadecimais
@@ -82,7 +81,43 @@
       try { pessoa = localStorage.getItem('tel-id') || 'p' + novoId(); localStorage.setItem('tel-id', pessoa); } catch (e) {}
     }
   }
-  if (lerConsentimento()) ligarIdentificacao();
+  function gravarConsentimento() {
+    try { localStorage.setItem('tel-consentimento', modoId); } catch (e) {}
+    ligarIdentificacao();
+  }
+
+  // ---- configurações do projeto (aba Configurações do painel) ----
+  // Começa com tudo ligado e sem identificação; a resposta do servidor ajusta. O servidor também descarta
+  // o que estiver desligado, então um envio feito antes da resposta chegar não fura a configuração.
+  var cfg = { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, identificar: 'off' };
+  var cfgChegou = false, consentiuAntes = false;
+  function aplicarConfig(c) {
+    for (var k in cfg) if (c && typeof c[k] === typeof cfg[k]) cfg[k] = c[k];
+    modoId = cfg.identificar === 'id' || cfg.identificar === 'impressao' ? cfg.identificar : '';
+    cfgChegou = true;
+    if (consentiuAntes && modoId) { consentiuAntes = false; gravarConsentimento(); }
+    if (lerConsentimento()) { if (!pessoa) ligarIdentificacao(); } else pessoa = '';
+  }
+  var cfgGuardada = null;
+  try { cfgGuardada = JSON.parse(sessionStorage.getItem('tel-config') || 'null'); } catch (e) {}
+  if (cfgGuardada) aplicarConfig(cfgGuardada);
+  else if (window.fetch) {   // uma vez por aba
+    fetch(COLETA + '?projeto=' + encodeURIComponent(projeto)).then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (c) { if (!c) return; aplicarConfig(c); try { sessionStorage.setItem('tel-config', JSON.stringify(c)); } catch (e) {} })
+      .catch(nada);
+  }
+  function permitido(ev) {
+    var t = ev.tipo, d = ev.dados;
+    if ((t === 'clique' || t === 'inventario') && !cfg.cliques) return false;
+    if (t === 'erro' && !cfg.erros) return false;
+    if ((t === 'goal' || t === 'etapa' || t === 'evento') && !cfg.metas) return false;
+    if (t === 'tempo') {
+      if (!cfg.tempo && !cfg.velocidade) return false;
+      if (!cfg.tempo) { delete d.ativo_s; delete d.rolagem; delete d.secoes; }
+      if (!cfg.velocidade) { delete d.lcp; delete d.cls; delete d.inp; delete d.ttfb; delete d.carga; }
+    }
+    return true;
+  }
   // Outra aba revogou (ou limpou os dados do site): para de identificar aqui também; consentiu: liga.
   addEventListener('storage', function (e) {
     if (e.key !== null && e.key !== 'tel-consentimento') return;
@@ -93,6 +128,7 @@
   var fila = [], timer = 0, pag;
   function enviar() {
     clearTimeout(timer); timer = 0;
+    fila = fila.filter(permitido);   // o que estiver desligado nem sai do navegador
     while (fila.length) {
       var lote = { projeto: projeto, sessao: sessao, eventos: fila.splice(0, 60) };
       if (pessoa) lote.pessoa = pessoa;
@@ -272,16 +308,15 @@
     etapa: function (nome, ordem) { por('etapa', { nome: String(nome), ordem: ordem || 0 }); },
     evento: function (nome, props) { por('evento', { nome: String(nome), props: props }); },
     goal: function (nome, props) { por('goal', { nome: String(nome), props: props }); enviar(); },
-    // Só têm efeito com data-identificar ligado. consentir(): a pessoa aceitou ser reconhecida nas próximas visitas.
+    // Só têm efeito com a identificação ligada nas Configurações. consentir(): a pessoa aceitou ser reconhecida.
     // revogar(): apaga o código guardado e para de identificar (ofereça isso na política de privacidade).
     consentir: function () {
-      if (!modoId) return;   // identificação desligada neste script: nada a consentir
-      try { localStorage.setItem('tel-consentimento', modoId); } catch (e) {}
-      ligarIdentificacao();
+      if (!cfgChegou) { consentiuAntes = true; return; }   // aplica quando a configuração chegar
+      if (modoId) gravarConsentimento();   // identificação desligada: nada a consentir
     },
     revogar: function () {
       try { localStorage.removeItem('tel-consentimento'); localStorage.removeItem('tel-id'); } catch (e) {}
-      pessoa = '';
+      pessoa = ''; consentiuAntes = false;
     }
   };
 })();

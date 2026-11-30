@@ -142,3 +142,39 @@ export function origemDaVisita(d: Record<string, unknown>, ua: string): Origem {
   if (app) return { fonte: app, meio: 'social', campanha };
   return { fonte: 'direto', meio: 'direto', campanha };
 }
+
+// ---- configurações de cada projeto (aba Configurações do painel; coluna projetos.config) ----
+// O servidor obedece sempre; o script do site também lê e nem coleta o que estiver desligado.
+export type Config = {
+  tempo: boolean; cliques: boolean; erros: boolean; velocidade: boolean; metas: boolean;
+  visitante_dia: boolean; identificar: 'off' | 'id' | 'impressao';
+};
+export const CONFIG_PADRAO: Config = {
+  tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off',
+};
+// Junta o que veio (banco ou painel) com o padrão, aceitando só chaves e valores conhecidos.
+export function lerConfig(bruto: unknown): Config {
+  const c = { ...CONFIG_PADRAO };
+  const b = (bruto && typeof bruto === 'object' && !Array.isArray(bruto) ? bruto : {}) as Record<string, unknown>;
+  for (const k of ['tempo', 'cliques', 'erros', 'velocidade', 'metas', 'visitante_dia'] as const) {
+    if (typeof b[k] === 'boolean') c[k] = b[k] as boolean;
+  }
+  if (b.identificar === 'off' || b.identificar === 'id' || b.identificar === 'impressao') c.identificar = b.identificar;
+  return c;
+}
+const CAMPOS_TEMPO = ['ativo_s', 'rolagem', 'secoes'], CAMPOS_VELOCIDADE = ['lcp', 'cls', 'inp', 'ttfb', 'carga'];
+// Devolve os dados que podem ser gravados, ou null se o evento inteiro está desligado.
+export function permitidoPelaConfig(c: Config, tipo: string, dados: Record<string, unknown>) {
+  if ((tipo === 'clique' || tipo === 'inventario') && !c.cliques) return null;
+  if (tipo === 'erro' && !c.erros) return null;
+  if ((tipo === 'goal' || tipo === 'etapa' || tipo === 'evento') && !c.metas) return null;
+  if (tipo === 'tempo') {
+    if (!c.tempo && !c.velocidade) return null;
+    const fora = [...(c.tempo ? [] : CAMPOS_TEMPO), ...(c.velocidade ? [] : CAMPOS_VELOCIDADE)];
+    return Object.fromEntries(Object.entries(dados).filter(([k]) => !fora.includes(k)));
+  }
+  return dados;
+}
+
+// Domínios permitidos editados no painel: https://site.com, http://localhost:* (qualquer porta)…
+export const ORIGEM_VALIDA = /^https?:\/\/[a-z0-9.-]+(:(\d{1,5}|\*))?$/;

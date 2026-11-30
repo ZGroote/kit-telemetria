@@ -3,7 +3,7 @@
 // -> limite de envios por minuto -> só os campos conhecidos de cada tipo.
 // O IP nunca é gravado: entra só no código do visitante do dia, calculado no banco (função porteiro).
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
-import { TIPOS, de, eRobo, limpar, origemDaVisita, texto } from '../_shared/regras.ts';
+import { TIPOS, de, eRobo, lerConfig, limpar, origemDaVisita, permitidoPelaConfig, texto, type Config } from '../_shared/regras.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -15,14 +15,15 @@ const LIMITE_IP = Number(Deno.env.get('LIMITE_IP') ?? 1000);
 
 const ID = /^[a-z0-9]{8,40}$/;
 
-let cache = { t: 0, origens: new Map<string, string[]>() };
-async function origensDo(projeto: string) {
+// origens e configurações de cada projeto, relidas do banco no máximo 1x por minuto
+let cache = { t: 0, projetos: new Map<string, { origens: string[]; config: Config }>() };
+async function projetoDe(projeto: string) {
   if (Date.now() - cache.t > 60_000) {
-    const { data, error } = await db.from('projetos').select('id, origens');
+    const { data, error } = await db.from('projetos').select('id, origens, config');
     if (error) throw error;
-    cache = { t: Date.now(), origens: new Map(data.map((p) => [p.id, p.origens])) };
+    cache = { t: Date.now(), projetos: new Map(data.map((p) => [p.id, { origens: p.origens, config: lerConfig(p.config) }])) };
   }
-  return cache.origens.get(projeto);
+  return cache.projetos.get(projeto);
 }
 const aceita = (lista: string[], origem: string) =>
   !lista.length || lista.some((p) => (p.endsWith('*') ? origem.startsWith(p.slice(0, -1)) : origem === p));
@@ -32,7 +33,20 @@ Deno.serve(async (req) => {
   const cors = { 'Access-Control-Allow-Origin': origem || '*', 'Vary': 'Origin' };
   const resp = (status: number) => new Response(null, { status, headers: cors });
   if (req.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: { ...cors, 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'content-type' } });
+    return new Response(null, { status: 204, headers: { ...cors, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'content-type' } });
+  }
+  // GET ?projeto=ID: o script do site pergunta o que está ligado (não é segredo; cache de 5 min)
+  if (req.method === 'GET') {
+    try {
+      const proj = await projetoDe(new URL(req.url).searchParams.get('projeto') ?? '');
+      if (!proj) return resp(404);
+      return new Response(JSON.stringify(proj.config), {
+        headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' },
+      });
+    } catch (err) {
+      console.error('coletar GET:', (err as Error).message);
+      return resp(500);
+    }
   }
   if (req.method !== 'POST') return resp(405);
 
@@ -42,7 +56,7 @@ Deno.serve(async (req) => {
   let p: { projeto?: unknown; sessao?: unknown; eventos?: unknown; pessoa?: unknown };
   try { p = JSON.parse(corpo); } catch { return resp(400); }
   const { projeto, sessao, eventos } = p ?? {};
-  // código de quem consentiu ser reconhecido (opcional; data-identificar no script)
+  // código de quem consentiu ser reconhecido (opcional; só é gravado se "identificar" estiver ligado nas configurações)
   const pessoa = typeof p?.pessoa === 'string' && ID.test(p.pessoa) ? p.pessoa : null;
   if (typeof projeto !== 'string' || typeof sessao !== 'string' || !ID.test(sessao) || !Array.isArray(eventos) || eventos.length > 60) {
     return resp(400);
@@ -51,9 +65,10 @@ Deno.serve(async (req) => {
   if (eRobo(ua)) return resp(204);   // robô: descarta sem avisar
 
   try {
-    const lista = await origensDo(projeto);
-    if (!lista) return resp(404);
-    if (!aceita(lista, origem)) return resp(403);
+    const proj = await projetoDe(projeto);
+    if (!proj) return resp(404);
+    if (!aceita(proj.origens, origem)) return resp(403);
+    const cfg = proj.config;
     const validos = eventos.filter((ev) => typeof ev?.tipo === 'string' && de(TIPOS, ev.tipo) && typeof ev.caminho === 'string');
     if (!validos.length) return resp(204);
 
@@ -69,22 +84,27 @@ Deno.serve(async (req) => {
     const { visitante, liberado } = data[0];
     if (!liberado) return resp(429);
 
-    const linhas = validos.map((ev) => {
+    const linhas = validos.flatMap((ev) => {
       const spec = de(TIPOS, ev.tipo)!;
       const bruto = { ...(ev.dados ?? {}) };
       if (typeof bruto.utm === 'string') bruto.utm = { source: bruto.utm };   // script da v1 ainda em cache
-      const dados = limpar(spec, bruto);
+      const dados = permitidoPelaConfig(cfg, ev.tipo, limpar(spec, bruto));
+      if (!dados) return [];   // desligado nas configurações
       if (ev.tipo === 'view') Object.assign(dados, origemDaVisita(dados, ua));
-      return {
-        projeto, sessao, visitante, pessoa,
+      return [{
+        projeto, sessao,
+        visitante: cfg.visitante_dia ? visitante : null,
+        pessoa: cfg.identificar === 'off' ? null : pessoa,
         pv: typeof ev.pv === 'string' && ID.test(ev.pv) ? ev.pv : null,
         tipo: ev.tipo,
         caminho: texto(ev.caminho),
         dados,
-      };
+      }];
     });
-    const { error: erroInsert } = await db.from('eventos').insert(linhas);
-    if (erroInsert) throw erroInsert;
+    if (linhas.length) {
+      const { error: erroInsert } = await db.from('eventos').insert(linhas);
+      if (erroInsert) throw erroInsert;
+    }
     return resp(204);
   } catch (err) {
     console.error('coletar:', (err as Error).message);
