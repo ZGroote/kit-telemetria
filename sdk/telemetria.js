@@ -7,13 +7,8 @@
    Uso (antes dos outros scripts da página):
      <script src="telemetria.js" data-projeto="meu-site"
              data-endpoint="https://SEU-ID.supabase.co/functions/v1/coletar"></script>
-   Seções: <section id="..."> ou qualquer elemento com data-secao="nome".
-   Nome fixo de um botão/link: data-tel="nome".   Área ignorada: data-telemetry-mask.
-   Meta:   Telemetria.goal('compra', { valor: 99.9 })
-   Funil:  Telemetria.etapa('pagamento', 2)
-   Evento: Telemetria.evento('cupom invalido', { codigo: 'X' })
-   Não contar suas visitas: abra o site uma vez com ?telemetria=off (volta com ?telemetria=on).
-   O que coletar (e reconhecer quem volta, com Telemetria.consentir()) se escolhe na aba Configurações do painel. */
+   Seções (data-secao), nomes fixos (data-tel), áreas ignoradas (data-telemetry-mask), metas, funil, eventos,
+   formulários e ?telemetria=off: veja o README. */
 (function () {
   'use strict';
   var nada = function () {};
@@ -22,7 +17,7 @@
   var COLETA = (script && script.getAttribute('data-endpoint')) || 'https://SEU-PROJETO.supabase.co/functions/v1/coletar';
   var projeto = script && script.getAttribute('data-projeto');
   if (!projeto || window.Telemetria) return;
-  window.Telemetria = { etapa: nada, evento: nada, goal: nada, consentir: nada, revogar: nada };
+  window.Telemetria = { etapa: nada, evento: nada, goal: nada, consentir: nada, revogar: nada, visita: function () { return ''; } };
   if (COLETA.indexOf('SEU-PROJETO') >= 0) return console.warn('[telemetria] falta data-endpoint="https://SEU-ID.supabase.co/functions/v1/coletar" no <script>');
 
   // ?telemetria=off vale já nesta página, mesmo se o navegador bloquear o armazenamento
@@ -111,7 +106,7 @@
   }
   function permitido(ev) {
     var t = ev.tipo, d = ev.dados;
-    if ((t === 'clique' || t === 'inventario') && !cfg.cliques) return false;
+    if ((t === 'clique' || t === 'inventario' || t === 'campo') && !cfg.cliques) return false;
     if (t === 'erro' && !cfg.erros) return false;
     if ((t === 'goal' || t === 'etapa' || t === 'evento') && !cfg.metas) return false;
     if (t === 'tempo') {
@@ -163,8 +158,12 @@
     nav: /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /SamsungBrowser/.test(ua) ? 'Samsung'
       : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Outro',
     so: /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) || (/Mac/.test(ua) && toque) ? 'iOS'
-      : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Outro'
+      : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : 'Outro',
+    // qualidade estimada da conexão (4g = boa, mesmo no wi-fi); só Chrome/Edge/Android informam
+    rede: (navigator.connection && navigator.connection.effectiveType) || undefined,
+    idioma: navigator.language
   };
+  try { aparelho.fuso = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) {}
 
   // ---- velocidade, no algoritmo do web-vitals (só para a página carregada de verdade) ----
   // ponytail: sem tratamento de voltar/avançar pelo cache (bfcache) nem pré-renderização; usar a lib web-vitals se precisar.
@@ -206,8 +205,9 @@
     return t.length > 60 ? t.slice(0, 60) + '…' : t;
   }
   function abrirPagina(primeira) {
-    pag = { pv: novoId(), caminho: location.pathname, ativo: 0, rolagem: 0, secoes: {}, primeira: primeira, vistos: {}, enviados: {} };
-    var d = { titulo: document.title, disp: aparelho.disp, nav: aparelho.nav, so: aparelho.so, largura: largura };
+    pag = { pv: novoId(), caminho: location.pathname, ativo: 0, rolagem: 0, secoes: {}, primeira: primeira, vistos: {}, enviados: {}, campos: {} };
+    var d = { titulo: document.title, largura: largura };
+    for (var k in aparelho) d[k] = aparelho[k];
     if (primeira) { d.ref = ref; d.utm = utm; d.clid = clid; }
     por('view', d);
     observarClicaveis();
@@ -288,10 +288,39 @@
   }, 1000);
 
   // ---- cliques ----
+  // Todo clique vai com a posição (mapa de calor); fora de botão/link vira "(fora de botão)".
   document.addEventListener('click', function (e) {
-    var el = e.target && e.target.closest && e.target.closest(CLICAVEL);
-    if (!el || el.closest('[data-telemetry-mask]')) return;
-    por('clique', { alvo: rotulo(el), tag: el.tagName.toLowerCase() });
+    var t = e.target, el = t && t.closest && t.closest(CLICAVEL), r = document.documentElement;
+    if (!t || !t.closest || t.closest('[data-telemetry-mask]')) return;
+    var d = el ? { alvo: rotulo(el), tag: el.tagName.toLowerCase() } : { alvo: '(fora de botão)', tag: '' };
+    // link para fora: só o domínio (wa.me, instagram.com) ou o tipo (tel, mailto), nunca o endereço inteiro
+    if (el && el.tagName === 'A' && el.href) d.destino = /^(tel|mailto|sms):/.test(el.protocol) ? el.protocol.slice(0, -1)
+      : el.hostname && el.hostname !== location.hostname ? el.hostname : undefined;
+    if (e.detail) { d.x = Math.round(e.pageX / r.scrollWidth * 1000) / 10; d.y = Math.round(e.pageY); d.h = r.scrollHeight; }   // teclado: sem posição
+    por('clique', d);
+  }, true);
+
+  // ---- campos de formulário: só o NOME do campo, nunca o que foi digitado ----
+  // "foco" = a pessoa chegou ao campo (1x por página); "erro" = validação do navegador recusou (required, type=email…).
+  function nomeCampo(el) { return el.getAttribute('data-tel') || el.name || el.id || el.type || el.tagName.toLowerCase(); }
+  function campoDe(e) {
+    var el = e.target;
+    if (!el || !el.matches || !el.matches('input,select,textarea') || /^(hidden|submit|button|reset|image)$/.test(el.type) ||
+        el.closest('[data-telemetry-mask]')) return null;
+    var f = el.form;
+    return { campo: nomeCampo(el), form: f ? f.getAttribute('data-tel') || f.getAttribute('name') || f.id || '' : '' };
+  }
+  document.addEventListener('focusin', function (e) {
+    var c = campoDe(e);
+    if (!c || pag.campos[c.campo]) return;
+    pag.campos[c.campo] = 1; c.acao = 'foco'; por('campo', c);
+  }, true);
+  document.addEventListener('invalid', function (e) {   // não sobe na árvore: só a captura pega
+    var c = campoDe(e), v = e.target.validity;
+    if (!c) return;
+    c.acao = 'erro';
+    for (var k in v) if (k !== 'valid' && v[k] === true) { c.erro = k; break; }
+    por('campo', c);
   }, true);
 
   // ---- erros ----
@@ -321,6 +350,9 @@
       if (!cfgChegou) { consentiuAntes = true; return; }   // aplica quando a configuração chegar
       if (modoId) gravarConsentimento();   // identificação desligada: nada a consentir
     },
+    // Código desta visita (aba), para o site mandar junto de um formulário e o CRM avisar depois o que virou (proposta,
+    // contrato). Ligado a nome/e-mail no CRM vira dado pessoal: avise no formulário. Não identifica nada sozinho.
+    visita: function () { return sessao; },
     revogar: function () {
       try { localStorage.removeItem('tel-consentimento'); localStorage.removeItem('tel-id'); } catch (e) {}
       pessoa = ''; consentiuAntes = false;

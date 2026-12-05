@@ -3,9 +3,12 @@
 
 export type Campo = 'n' | 's' | 'mapa' | 'lista' | 'props';
 export const TIPOS: Record<string, Record<string, Campo>> = {
-  view: { titulo: 's', ref: 's', utm: 'props', clid: 's', disp: 's', nav: 's', so: 's', largura: 'n' },
+  view: { titulo: 's', ref: 's', utm: 'props', clid: 's', disp: 's', nav: 's', so: 's', largura: 'n', rede: 's', fuso: 's', idioma: 's' },
   tempo: { ativo_s: 'n', rolagem: 'n', secoes: 'mapa', lcp: 'n', cls: 'n', inp: 'n', ttfb: 'n', carga: 'n' },
-  clique: { alvo: 's', tag: 's' },
+  // x = % da largura da página, y = px do topo, h = altura da página (mapa de calor)
+  clique: { alvo: 's', tag: 's', destino: 's', x: 'n', y: 'n', h: 'n' },
+  // campo de formulário: só o NOME do campo e o tipo do erro de validação, nunca o que foi digitado
+  campo: { campo: 's', form: 's', acao: 's', erro: 's' },
   erro: { msg: 's', fonte: 's' },
   etapa: { nome: 's', ordem: 'n' },
   inventario: { alvos: 'lista' },
@@ -169,7 +172,7 @@ export function lerConfig(bruto: unknown): Config {
 const CAMPOS_TEMPO = ['ativo_s', 'rolagem', 'secoes'], CAMPOS_VELOCIDADE = ['lcp', 'cls', 'inp', 'ttfb', 'carga'];
 // Devolve os dados que podem ser gravados, ou null se o evento inteiro está desligado.
 export function permitidoPelaConfig(c: Config, tipo: string, dados: Record<string, unknown>) {
-  if ((tipo === 'clique' || tipo === 'inventario') && !c.cliques) return null;
+  if ((tipo === 'clique' || tipo === 'inventario' || tipo === 'campo') && !c.cliques) return null;
   if (tipo === 'erro' && !c.erros) return null;
   if ((tipo === 'goal' || tipo === 'etapa' || tipo === 'evento') && !c.metas) return null;
   if (tipo === 'tempo') {

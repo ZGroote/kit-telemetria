@@ -39,6 +39,14 @@ tr.queda td{color:var(--ruim);font-weight:600}
 .ruim{color:var(--ruim)}.bom{color:var(--bom)}.med{color:var(--med)}
 .duas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px}
 .vazio{color:var(--mut);font-size:14px}
+.modo{margin:0 0 12px;padding:8px 12px;border-radius:8px;border-inline-start:3px solid var(--bom);background:var(--card);font-size:14px}
+.modo.pseudo{border-color:var(--med)}
+.risco{display:inline-block;margin-inline-start:6px;padding:0 6px;border-radius:6px;font-size:11px;font-weight:600;border:1px solid currentColor;color:var(--bom)}
+.risco.pseudo{color:var(--med)}
+.mapa-rolagem{max-height:640px;overflow:auto;border:1px solid var(--linha);border-radius:8px;margin-top:10px}
+.mapa{position:relative;overflow:hidden;background:var(--bg)}
+.mapa iframe{position:absolute;top:0;left:0;border:0;transform-origin:0 0;pointer-events:none;opacity:.55}
+.mapa canvas{position:absolute;top:0;left:0}
 #demo{background:var(--cor);color:var(--bg);padding:6px 16px;font-size:13px;text-align:center}
 #entrar{max-width:420px;margin:60px auto;padding:0 16px;display:grid;gap:10px}
 #relatorio{display:contents}
@@ -111,7 +119,9 @@ function h(tag, props, ...filhos) {
 // Número do Postgres pode vir como string; null/lixo vira null.
 const N = (v) => v == null || v === '' || !Number.isFinite(+v) ? null : +v;
 const num = (v, d = 1) => N(v) == null ? '—' : N(v).toLocaleString('pt-BR', { maximumFractionDigits: d });
-const pct = (a, b) => N(b) ? num(100 * N(a) / N(b)) + '%' : '—';
+// Porcentagem sempre com o n ao lado; "~" = menos de 30 na base (amostra pequena: pista, não conclusão).
+const pctCurto = (a, b) => N(b) ? num(100 * N(a) / N(b)) + '%' : '—';
+const pct = (a, b) => N(b) ? `${N(b) < 30 ? '~' : ''}${pctCurto(a, b)} (${num(a, 0)} de ${num(b, 0)})` : '—';
 const seg = (v) => { v = N(v); return v == null ? '—' : v < 60 ? `${Math.round(v)} s` : `${Math.floor(v / 60)} min ${Math.round(v % 60)} s`; };
 const ms = (v) => { v = N(v); return v == null ? '—' : v >= 1000 ? num(v / 1000) + ' s' : Math.round(v) + ' ms'; };
 const diaBR = (d) => String(d).split('-').reverse().join('/');
@@ -275,17 +285,29 @@ async function carregar() {
     const fx = faixa(val, bom, ruim);
     return card(titulo, txt, h('small', { className: fx }, { bom: 'bom', med: 'precisa melhorar', ruim: 'ruim', '': 'sem dados' }[fx]));
   };
+  const fpe = L('funil_por_entrada');
+  const celFunil = (en, et) => N(fpe.find((x) => x.entrada === en && x.etapa === et)?.sessoes) || 0;
+  const entradasFunil = [...new Set(fpe.map((x) => x.entrada))].sort((x, y) => celFunil(y, funil[0]?.etapa) - celFunil(x, funil[0]?.etapa)).slice(0, 15);
   const taxaConv = (x) => N(x.sessoes) ? 100 * N(x.conversoes) / N(x.sessoes) : null;
 
+  const cfg = { ...Object.fromEntries(coleta.map(([id]) => [id, true])), identificar: 'off', ...(r.config || {}) };
+  const desligado = coleta.filter(([id]) => cfg[id] === false).map(([, t]) => t);
+  const pseudo = cfg.identificar !== 'off';
+  const valorFonte = (f) => L('valor_por_fonte').find((x) => x.fonte === f.fonte && x.meio === f.meio)?.valor;
+
   relatorio.replaceChildren(
+    h('p', { className: 'modo' + (pseudo ? ' pseudo' : '') }, h('strong', null, 'Modo: '),
+      pseudo ? `reconhece quem volta (${cfg.identificar === 'id' ? 'código no navegador' : 'impressão do aparelho'}), só de quem consentiu. "Quem volta" é só dessas pessoas, não de todo o público.`
+        : 'anônimo: sem cookie e sem IP; a mesma pessoa em dias diferentes conta de novo.',
+      desligado.length ? ` Desligado: ${desligado.join(', ')}.` : ''),
     h('div', { className: 'cards' },
       card('Visitas (sessões)', num(s.sessoes, 0), variacao(s.sessoes, a.sessoes)),
       card('Visitantes únicos', num(s.visitantes, 0), variacao(s.visitantes, a.visitantes)),
       card('Páginas abertas', num(s.visualizacoes, 0), variacao(s.visualizacoes, a.visualizacoes)),
       card('Tempo por visita', seg(s.tempo_medio_sessao_s), variacao(s.tempo_medio_sessao_s, a.tempo_medio_sessao_s, false, seg)),
-      card('Saíram na 1ª página', pct(s.sairam_na_primeira_pagina, s.sessoes), variacao(sai(s), sai(a), true, (x) => num(x) + '%')),
+      card('Saíram na 1ª página', pctCurto(s.sairam_na_primeira_pagina, s.sessoes), h('small', null, `${num(s.sairam_na_primeira_pagina, 0)} de ${num(s.sessoes, 0)}`), variacao(sai(s), sai(a), true, (x) => num(x) + '%')),
       card('Conversões', num(s.conversoes, 0), h('small', null, `taxa ${pct(s.conversoes, s.sessoes)}`), variacao(s.conversoes, a.conversoes))),
-    h('p', { className: 'dica' }, 'Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo). Variação: comparada ao período anterior de mesma duração.'),
+    h('p', { className: 'dica' }, 'Visita = uma aba aberta no site (sessão). Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo); "—" = sem dado (coletado antes da versão 2). Variação: comparada ao período anterior de mesma duração. Porcentagens vêm com o n: "~" = menos de 30 na base, trate como pista.'),
     // só aparece com "Reconhecer quem volta" ligado nas configurações e gente que consentiu
     !r.pessoas ? '' : bloco('Quem volta', 'Só visitas de quem aceitou ser reconhecido (Configurações → Reconhecer quem volta + Telemetria.consentir()).', null,
       h('div', { className: 'cards' },
@@ -302,25 +324,34 @@ async function carregar() {
     bloco('Metas', 'Objetivos do site: quantas visitas cumpriram cada um.',
       L('goals').length
         ? h('div', { className: 'cards' }, L('goals').map((g) => card(g.nome, num(g.sessoes, 0),
-            h('small', null, `${num(g.vezes, 0)} vezes · ${num(g.taxa)}% das visitas`), N(g.valor) != null && h('small', null, 'valor somado: ' + num(g.valor, 2)))))
+            h('small', null, `${num(g.vezes, 0)} vezes · ${pct(g.sessoes, s.sessoes)} das visitas`), N(g.valor) != null && h('small', null, 'valor somado: ' + num(g.valor, 2)))))
         : h('p', { className: 'vazio' }, 'Nenhuma meta registrada ainda.')),
 
     bloco('Visitas por dia', null, tabela(L('por_dia'), [['Dia', (d) => diaBR(d.dia)], ['', (d) => barra(d.sessoes, maxDia)],
       ['Visitas', (d) => num(d.sessoes, 0), 1], ['Visitantes', (d) => num(d.visitantes, 0), 1]])),
 
     h('div', { className: 'duas' },
-      bloco('Fontes', 'De onde vêm as visitas. Clique numa fonte para filtrar o painel por ela.',
+      bloco('Fontes', 'De onde vêm as visitas. Clique numa fonte para filtrar o painel por ela. Valor = soma do valor das metas, inclusive as que o CRM informou (proposta, contrato).',
         tabela(L('fontes'), [['Fonte', (f) => linkFiltro('fonte', f.fonte)], ['Meio', (f) => f.meio], ['', (f) => barra(f.sessoes, maxFonte)],
           ['Visitas', (f) => num(f.sessoes, 0), 1], ['Visitantes', (f) => num(f.visitantes, 0), 1], ['Conversões', (f) => num(f.conversoes, 0), 1],
-          ['Taxa', (f) => pct(f.conversoes, f.sessoes), 1]])),
+          ['Taxa', (f) => pct(f.conversoes, f.sessoes), 1], ['Valor', (f) => num(valorFonte(f), 2), 1]])),
       bloco('Campanhas', 'Links com utm_campaign.',
         tabela(L('campanhas'), [['Campanha', (c) => c.campanha], ['Fonte', (c) => c.fonte], ['Visitas', (c) => num(c.sessoes, 0), 1],
           ['Conversões', (c) => num(c.conversoes, 0), 1], ['Taxa', (c) => pct(c.conversoes, c.sessoes), 1]]))),
 
-    bloco('Páginas', 'Saída = foi a última página da visita. Velocidade em p75 (75% das visitas ficam no valor ou melhor): LCP bom até 2,5 s, INP bom até 200 ms, CLS bom até 0,1.',
+    h('div', { className: 'duas' },
+      bloco('Páginas de entrada', 'Por qual página as visitas entraram no site e quantas converteram.',
+        tabela(L('entradas'), [['Entrou por', (x) => x.entrada], ['Visitas', (x) => num(x.sessoes, 0), 1],
+          ['Conversões', (x) => num(x.conversoes, 0), 1], ['Taxa', (x) => pct(x.conversoes, x.sessoes), 1]])),
+      bloco('Aparelho e rede', 'Rede = qualidade estimada da conexão (4g = boa, mesmo no wi-fi); "—" = navegador que não informa (Safari, Firefox). Velocidade em p75.',
+        tabela(L('por_aparelho'), [['Aparelho', (x) => x.dispositivo], ['Rede', (x) => x.rede], ['Visitas', (x) => num(x.sessoes, 0), 1],
+          ['Conversões', (x) => pct(x.conversoes, x.sessoes), 1], ['LCP', (x) => colorir(N(x.lcp_p75_ms), ms(x.lcp_p75_ms), 2500, 4000), 1],
+          ['INP', (x) => colorir(N(x.inp_p75_ms), ms(x.inp_p75_ms), 200, 500), 1], ['CLS', (x) => colorir(N(x.cls_p75), num(x.cls_p75, 3), 0.1, 0.25), 1]]))),
+
+    bloco('Páginas', 'Aberturas = vezes que a página abriu (recarregar conta de novo); Visitas = visitas diferentes que a abriram (é o que o funil conta). Saída = foi a última página da visita. Velocidade em p75 (75% das visitas ficam no valor ou melhor): LCP bom até 2,5 s, INP bom até 200 ms, CLS bom até 0,1.',
       tabela(L('paginas'), [
-        ['Página', (p) => linkFiltro('caminho', p.caminho)], ['Aberturas', (p) => num(p.visualizacoes, 0), 1], ['Tempo médio', (p) => seg(p.tempo_medio_s), 1],
-        ['Rolou até', (p) => N(p.rolagem_media) == null ? '—' : num(p.rolagem_media, 0) + '%', 1], ['Saídas', (p) => `${num(p.saidas, 0)} (${num(p.taxa_saida)}%)`, 1],
+        ['Página', (p) => linkFiltro('caminho', p.caminho)], ['Aberturas', (p) => num(p.visualizacoes, 0), 1], ['Visitas', (p) => num(p.sessoes, 0), 1], ['Tempo médio', (p) => seg(p.tempo_medio_s), 1],
+        ['Rolou até', (p) => N(p.rolagem_media) == null ? '—' : num(p.rolagem_media, 0) + '%', 1], ['Saídas', (p) => pct(p.saidas, p.visualizacoes), 1],
         ['LCP', (p) => colorir(N(p.lcp_p75_ms), ms(p.lcp_p75_ms), 2500, 4000), 1],
         ['INP', (p) => colorir(N(p.inp_p75_ms), ms(p.inp_p75_ms), 200, 500), 1],
         ['CLS', (p) => colorir(N(p.cls_p75), num(p.cls_p75, 3), 0.1, 0.25), 1],
@@ -328,33 +359,86 @@ async function carregar() {
 
     bloco('Partes da página', 'Alcance = em quantas aberturas a pessoa chegou a ver essa parte. Tempo = quanto ficou nela, entre quem chegou.',
       tabela(L('secoes'), [['Página', (x) => x.caminho], ['Parte', (x) => x.secao], ['', (x) => barra(x.alcance, 100)],
-        ['Alcance', (x) => num(x.alcance, 0) + '%', 1], ['Tempo', (x) => seg(x.tempo_medio_s), 1]])),
+        ['Alcance', (x) => N(x.aberturas) ? pct(x.viram, x.aberturas) : num(x.alcance, 0) + '%', 1], ['Tempo', (x) => seg(x.tempo_medio_s), 1]])),
 
     bloco('Funil', 'Das visitas ao site, quantas chegaram em cada passo. A maior queda (em vermelho) é onde as pessoas desistem.',
       tabela(funil, [['Passo', (f) => funil.indexOf(f) === pior ? `${f.etapa} (maior queda)` : f.etapa], ['', (f) => barra(f.sessoes, topoFunil)],
         ['Visitas', (f) => num(f.sessoes, 0), 1], ['% do início', (f) => pct(f.sessoes, topoFunil), 1],
-        ['% da etapa anterior', (f) => funil.indexOf(f) ? pct(f.sessoes, funil[funil.indexOf(f) - 1].sessoes) : '—', 1]],
+        ['% da etapa anterior', (f) => funil.indexOf(f) ? pct(f.sessoes, funil[funil.indexOf(f) - 1].sessoes) : '—', 1],
+        ['Tempo desde o passo anterior', (f) => { const t = L('tempo_etapas').find((x) => x.etapa === f.etapa);
+          return t ? `${seg(t.mediana_s)} (n ${num(t.n, 0)})` : '—'; }, 1]],
         (f) => funil.indexOf(f) === pior ? 'queda' : '')),
+
+    funil.length < 2 ? '' : bloco('Funil por página de entrada', 'O mesmo funil separado pela página por onde a visita entrou: % das visitas que entraram por ali e chegaram em cada passo.',
+      tabela(entradasFunil, [['Entrou por', (en) => en], ...funil.map((f, i) => [f.etapa,
+        (en) => i ? pct(celFunil(en, f.etapa), celFunil(en, funil[0].etapa)) : num(celFunil(en, f.etapa), 0), 1])])),
+
+    bloco('Formulário', 'Até qual campo as visitas chegaram (só o nome do campo, nunca o que foi digitado). Erros = recusas da validação do navegador. Pararam aqui = último campo de quem não converteu.',
+      tabela(L('campos'), [['Página', (c) => c.caminho], ['Campo', (c) => c.campo], ['Chegaram', (c) => num(c.chegaram, 0), 1],
+        ['Erros', (c) => num(c.erros, 0), 1], ['Pararam aqui', (c) => pct(c.pararam, c.chegaram), 1]])),
 
     bloco('Como chegaram ao funil', 'Visitas que entraram no funil: por qual página entraram no site, de onde vieram e quantas foram até o último passo.',
       tabela(L('entradas_funil'), [['Entrou por', (x) => x.entrada], ['Veio de', (x) => x.origem], ['Visitas', (x) => num(x.sessoes, 0), 1],
-        ['Chegaram ao fim', (x) => `${num(x.chegaram_ao_fim, 0)} (${pct(x.chegaram_ao_fim, x.sessoes)})`, 1]])),
+        ['Chegaram ao fim', (x) => pct(x.chegaram_ao_fim, x.sessoes), 1]])),
 
     h('div', { className: 'duas' },
-      bloco('Mais clicados', null, tabela(L('cliques'), [['Página', (c) => c.caminho], ['Botão/link', (c) => c.alvo], ['Cliques', (c) => num(c.cliques, 0), 1], ['Visitas', (c) => num(c.sessoes, 0), 1]])),
+      bloco('Mais clicados', null, tabela(L('cliques'), [['Página', (c) => c.caminho], ['Botão/link', (c) => c.alvo], ['Vai para', (c) => c.destino || '—'], ['Cliques', (c) => num(c.cliques, 0), 1], ['Visitas', (c) => num(c.sessoes, 0), 1]])),
       bloco('Ninguém clicou', 'Botões e links que apareceram na tela e não tiveram nenhum clique no período.',
         tabela(L('nunca_clicados'), [['Página', (c) => c.caminho], ['Botão/link', (c) => c.alvo]]))),
 
+    bloco('Mapa de calor', 'Onde as pessoas clicam (inclusive fora de botões). Mais vermelho = mais cliques. O fundo é a página como está hoje: se ela mudou, os pontos podem não bater.',
+      mapaCalor(r)),
+
     h('div', { className: 'duas' },
       bloco('Acontecimentos', 'O que o site registrou com Telemetria.evento(nome).', tabela(L('eventos'), [['O quê', (e) => e.nome], ['Vezes', (e) => num(e.vezes, 0), 1], ['Visitas', (e) => num(e.sessoes, 0), 1]])),
+      bloco('Detalhes dos acontecimentos', 'Os campos (props) mandados em Telemetria.evento(nome, props), um valor por linha.',
+        tabela(L('eventos_props'), [['O quê', (e) => e.nome], ['Campo', (e) => e.campo], ['Valor', (e) => e.valor], ['Vezes', (e) => num(e.vezes, 0), 1], ['Visitas', (e) => num(e.sessoes, 0), 1]]))),
+
+    h('div', { className: 'duas' },
       bloco('Aparelhos', null,
-        tabela(L('dispositivos'), [['Tipo', (d) => d.dispositivo], ['Sistema', (d) => d.sistema], ['Navegador', (d) => d.navegador], ['Visitas', (d) => num(d.sessoes, 0), 1]]))),
+        tabela(L('dispositivos'), [['Tipo', (d) => d.dispositivo], ['Sistema', (d) => d.sistema], ['Navegador', (d) => d.navegador], ['Visitas', (d) => num(d.sessoes, 0), 1]])),
+      bloco('Fuso e idioma', 'Do navegador, sem IP: dá a região aproximada (um fuso do Brasil cobre vários estados).',
+        tabela(L('localidade'), [['Fuso', (x) => x.fuso], ['Idioma', (x) => x.idioma], ['Visitas', (x) => num(x.sessoes, 0), 1], ['Conversões', (x) => pct(x.conversoes, x.sessoes), 1]]))),
 
     // largura total: 5 colunas e mensagens longas não cabem em meia tela
     bloco('Erros no site', 'Erros de JavaScript e arquivos que não carregaram.',
       tabela(L('erros'), [['Página', (e) => e.caminho], ['Erro', (e) => e.mensagem], ['Onde', (e) => e.fonte], ['Vezes', (e) => num(e.vezes, 0), 1],
         ['Último', (e) => e.ultimo && !isNaN(new Date(e.ultimo)) ? new Date(e.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—']]))
   );
+}
+
+// Mapa de calor: escolhe página × aparelho; fundo = a página de hoje do site (se o endereço for conhecido).
+const LARGURA = { celular: 390, tablet: 820, computador: 1280 };
+function mapaCalor(r) {
+  const alts = [...(r.alturas || [])].sort((a, b) => N(b.cliques) - N(a.cliques)), celulas = r.mapa_calor || [];
+  if (!alts.length) return h('p', { className: 'vazio' }, 'Nada ainda.');
+  const sel = h('select', { title: 'Página e aparelho' }, alts.map((a, i) =>
+    h('option', { value: i, textContent: `${a.caminho} · ${a.disp} (${num(a.cliques, 0)} cliques)` })));
+  const rolagem = h('div', { className: 'mapa-rolagem' });
+  const desenhar = () => {
+    const a = alts[+sel.value], larg = LARGURA[a.disp] || 1280, W = Math.min(larg, 640), esc = W / larg;
+    const H = Math.max(200, Math.round((N(a.altura) || 2000) * esc));
+    const tela = h('canvas', { width: W, height: H }), caixa = h('div', { className: 'mapa', style: `width:${W}px;height:${H}px` });
+    if (r.site) {
+      const f = h('iframe', { src: r.site + a.caminho + '?telemetria=off', loading: 'lazy', tabIndex: -1, title: 'Página do site, de fundo',
+        style: `width:${larg}px;height:${Math.round(H / esc)}px;transform:scale(${esc})` });
+      f.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+      caixa.append(f);
+    }
+    else caixa.append(h('p', { className: 'vazio', style: 'position:absolute;margin:8px' }, 'Sem o endereço do site nos domínios permitidos: só os pontos.'));
+    caixa.append(tela);
+    const ctx = tela.getContext('2d'), daqui = celulas.filter((c) => c.caminho === a.caminho && c.disp === a.disp);
+    const max = Math.max(1, ...daqui.map((c) => N(c.n) || 0));
+    for (const c of daqui) {
+      const x = (N(c.x) / 100) * W, y = (N(c.y) + 10) * esc, raio = Math.max(10, 24 * esc), forca = 0.06 + 0.5 * Math.sqrt(N(c.n) / max);   // raiz: célula fraca ainda aparece
+      const g = ctx.createRadialGradient(x, y, 0, x, y, raio);
+      g.addColorStop(0, `rgba(230,40,20,${forca})`); g.addColorStop(1, 'rgba(230,40,20,0)');
+      ctx.fillStyle = g; ctx.fillRect(x - raio, y - raio, raio * 2, raio * 2);
+    }
+    rolagem.replaceChildren(caixa);
+  };
+  sel.onchange = desenhar; desenhar();
+  return [sel, rolagem];
 }
 
 // ---- Modo demonstração (?demo): relatório inventado, gerado uma vez ----
@@ -393,11 +477,44 @@ function gerarDemo() {
       { caminho: '/carrinho', visualizacoes: 1500, sessoes: 1300, visitantes: 1150, tempo_medio_s: 64, rolagem_media: 49, saidas: 640, taxa_saida: 42.7, lcp_p75_ms: 1900, inp_p75_ms: 120, cls_p75: 0.02, carga_p75_ms: 2200 },
       { caminho: '/contato', visualizacoes: 900, sessoes: 820, visitantes: 760, tempo_medio_s: 45, rolagem_media: null, saidas: 600, taxa_saida: 66.7, lcp_p75_ms: null, inp_p75_ms: null, cls_p75: null, carga_p75_ms: null }],
     vitals: { lcp_p75_ms: 2900, inp_p75_ms: 230, cls_p75: 0.08, amostras: 5120 },
-    secoes: [{ caminho: '/', secao: 'topo', alcance: 100, tempo_medio_s: 9 }, { caminho: '/', secao: 'destaques', alcance: 71, tempo_medio_s: 14 },
-      { caminho: '/', secao: 'depoimentos', alcance: 33, tempo_medio_s: 7 }, { caminho: '/produtos/camiseta-basica', secao: 'fotos', alcance: 96, tempo_medio_s: 22 },
-      { caminho: '/produtos/camiseta-basica', secao: 'tabela de medidas', alcance: 41, tempo_medio_s: 18 }],
+    secoes: [['/', 'topo', 100, 9], ['/', 'destaques', 71, 14], ['/', 'depoimentos', 33, 7], ['/produtos/camiseta-basica', 'fotos', 96, 22],
+      ['/produtos/camiseta-basica', 'tabela de medidas', 41, 18]].map(([caminho, secao, alcance, tempo_medio_s]) => {
+      const aberturas = caminho === '/' ? 7200 : 3100;
+      return { caminho, secao, alcance, tempo_medio_s, aberturas, viram: Math.round(aberturas * alcance / 100) };
+    }),
+    entradas: [{ entrada: '/', sessoes: 4100, conversoes: 61 }, { entrada: '/produtos/camiseta-basica', sessoes: 2300, conversoes: 88 },
+      { entrada: '/produtos', sessoes: 1700, conversoes: 39 }, { entrada: '/contato', sessoes: 600, conversoes: 8 }],
+    por_aparelho: [
+      { dispositivo: 'celular', rede: '4g', sessoes: 3400, conversoes: 70, lcp_p75_ms: 2700, inp_p75_ms: 210, cls_p75: 0.09, amostras: 2900 },
+      { dispositivo: 'computador', rede: '4g', sessoes: 2570, conversoes: 74, lcp_p75_ms: 1800, inp_p75_ms: 110, cls_p75: 0.03, amostras: 2100 },
+      { dispositivo: 'celular', rede: '—', sessoes: 1900, conversoes: 41, lcp_p75_ms: 2400, inp_p75_ms: 180, cls_p75: 0.06, amostras: 1500 },
+      { dispositivo: 'celular', rede: '3g', sessoes: 420, conversoes: 3, lcp_p75_ms: 5200, inp_p75_ms: 380, cls_p75: 0.11, amostras: 380 },
+      { dispositivo: 'tablet', rede: '4g', sessoes: 25, conversoes: 1, lcp_p75_ms: 2200, inp_p75_ms: 150, cls_p75: 0.04, amostras: 20 }],
+    funil_por_entrada: [['/', 4100, [0.45, 0.12, 0.05, 0.012]], ['/produtos/camiseta-basica', 2300, [0.9, 0.3, 0.15, 0.035]], ['/produtos', 1700, [0.8, 0.22, 0.1, 0.02]]]
+      .flatMap(([entrada, n, t]) => [{ entrada, etapa: 'visitou o site', ordem: 0, sessoes: n },
+        ...['viu um produto', 'adicionou ao carrinho', 'iniciou o pagamento', 'comprou'].map((etapa, i) => ({ entrada, etapa, ordem: i + 1, sessoes: Math.round(n * t[i]) }))]),
+    tempo_etapas: [{ etapa: 'viu um produto', mediana_s: 24, n: 3900 }, { etapa: 'adicionou ao carrinho', mediana_s: 95, n: 1300 },
+      { etapa: 'iniciou o pagamento', mediana_s: 140, n: 620 }, { etapa: 'comprou', mediana_s: 210, n: 118 }],
+    config: {}, site: null,
+    localidade: [{ fuso: 'America/Sao_Paulo', idioma: 'pt-BR', sessoes: 7400, conversoes: 170 }, { fuso: 'America/Manaus', idioma: 'pt-BR', sessoes: 520, conversoes: 9 },
+      { fuso: 'America/Recife', idioma: 'pt-BR', sessoes: 610, conversoes: 11 }, { fuso: 'Europe/Lisbon', idioma: 'pt-PT', sessoes: 140, conversoes: 2 }, { fuso: 'America/Sao_Paulo', idioma: 'en-US', sessoes: 90, conversoes: 1 }],
+    valor_por_fonte: [{ fonte: 'google', meio: 'busca', valor: 7020.5 }, { fonte: 'instagram', meio: 'social', valor: 3410 }, { fonte: 'newsletter', meio: 'email', valor: 4980.4 }, { fonte: 'direto', meio: 'direto', valor: 3022 }],
+    alturas: [{ caminho: '/', disp: 'celular', altura: 4200, cliques: 5200 }, { caminho: '/', disp: 'computador', altura: 2600, cliques: 2300 }],
+    mapa_calor: (() => {   // pontos em volta de alguns botões, com espalhamento
+      const pontos = [['celular', 50, 620, 900], ['celular', 85, 40, 300], ['celular', 50, 1900, 500], ['celular', 30, 2600, 120], ['computador', 70, 480, 700], ['computador', 90, 30, 200], ['computador', 35, 1300, 160]];
+      const m = {};
+      for (const [disp, cx, cy, n] of pontos) for (let i = 0; i < n; i++) {
+        const x = Math.round((cx + (rnd() + rnd() - 1) * 12) / 2) * 2, y = Math.floor((cy + (rnd() + rnd() - 1) * 60) / 20) * 20, k = `${disp}|${x}|${y}`;
+        m[k] = m[k] || { caminho: '/', disp, x, y, n: 0 }; m[k].n++;
+      }
+      return Object.values(m);
+    })(),
+    eventos_props: [{ nome: 'cupom_aplicado', campo: 'codigo', valor: 'BLACK10', vezes: 160, sessoes: 158 }, { nome: 'cupom_aplicado', campo: 'codigo', valor: 'FRETE', vezes: 50, sessoes: 47 },
+      { nome: 'newsletter_inscricao', campo: 'local', valor: 'rodapé', vezes: 96, sessoes: 96 }],
+    campos: [{ caminho: '/carrinho', campo: 'cep', chegaram: 610, erros: 45, pararam: 60 }, { caminho: '/carrinho', campo: 'email', chegaram: 580, erros: 120, pararam: 90 },
+      { caminho: '/carrinho', campo: 'telefone', chegaram: 470, erros: 12, pararam: 140 }, { caminho: '/carrinho', campo: 'cartao', chegaram: 300, erros: 85, pararam: 160 }],
     cliques: [{ caminho: '/', alvo: 'Ver produtos', cliques: 2100, sessoes: 1800 }, { caminho: '/produtos/camiseta-basica', alvo: 'Comprar', cliques: 1250, sessoes: 1100 },
-      { caminho: '/', alvo: 'WhatsApp', cliques: 760, sessoes: 640 }, { caminho: '/carrinho', alvo: 'Finalizar compra', cliques: 560, sessoes: 520 }],
+      { caminho: '/', alvo: 'WhatsApp', destino: 'wa.me', cliques: 760, sessoes: 640 }, { caminho: '/carrinho', alvo: 'Finalizar compra', cliques: 560, sessoes: 520 }],
     nunca_clicados: [{ caminho: '/', alvo: 'Blog' }, { caminho: '/produtos', alvo: 'Ordenar por avaliação' }],
     funil: [{ etapa: 'visitou o site', ordem: 0, sessoes }, { etapa: 'viu um produto', ordem: 1, sessoes: 3900 }, { etapa: 'adicionou ao carrinho', ordem: 2, sessoes: 1300 },
       { etapa: 'iniciou o pagamento', ordem: 3, sessoes: 620 }, { etapa: 'comprou', ordem: 4, sessoes: 118 }],
@@ -412,19 +529,21 @@ function gerarDemo() {
 }
 const REL = DEMO ? gerarDemo() : null;
 
+// [id, título, o que faz, etiqueta de risco]. Tudo fica no seu Supabase e some depois de "Guardar dados por".
 const coleta = [
   ['tempo', 'Tempo e partes da página', 'Mede o tempo na página e em cada seção.'],
-  ['cliques', 'Cliques e “ninguém clicou”', 'Mostra quais botões e links receberam cliques.'],
+  ['cliques', 'Cliques, “ninguém clicou” e formulários', 'Mostra quais botões e links receberam cliques e até qual campo do formulário as pessoas chegaram (só o nome do campo).'],
   ['erros', 'Erros do site', 'Registra falhas de JavaScript e arquivos que não carregaram.'],
   ['velocidade', 'Velocidade (LCP, INP, CLS)', 'Mede carregamento, resposta e estabilidade visual.'],
   ['metas', 'Metas, funil e acontecimentos', 'Registra as ações e etapas definidas no site.'],
-  ['visitante_dia', 'Visitante do dia', 'Usa um código diário sem cookie. Desligado, não mostra visitantes únicos.']
+  ['visitante_dia', 'Visitante do dia', 'Código de IP + navegador com um segredo que é apagado na virada do dia: depois disso não dá para voltar ao IP. Desligado, não mostra visitantes únicos.', 'anônimo em 1 dia']
 ];
 const modos = [
-  ['off', 'Desligado', 'Cada visita fica sem um código de retorno.'],
-  ['id', 'Código no navegador', 'Guarda um código no navegador para reconhecer retornos.'],
-  ['impressao', 'Impressão do aparelho', 'Usa características do aparelho para reconhecer retornos.']
+  ['off', 'Desligado', 'Cada visita fica sem um código de retorno.', 'anônimo'],
+  ['id', 'Código no navegador', 'Guarda um código aleatório no navegador de quem aceitar. Fica até "Guardar dados por"; a pessoa desliga com Telemetria.revogar() ou limpando o navegador.', 'pseudônimo · exige consentimento'],
+  ['impressao', 'Impressão do aparelho', 'Usa características do aparelho (tela, fuso, fontes) de quem aceitar, sem guardar nada nele. Menos preciso; a pessoa desliga com Telemetria.revogar().', 'pseudônimo · exige consentimento']
 ];
+const risco = (txt = 'anônimo') => h('span', { className: 'risco' + (txt.startsWith('pseudo') ? ' pseudo' : '') }, txt);
 const botaoConfig = h('button', { type: 'button', disabled: true }, 'Configurações');
 botaoConfig.setAttribute('aria-controls', 'configuracoes');
 botaoConfig.setAttribute('aria-expanded', 'false');
@@ -476,7 +595,7 @@ function montarConfig(dados, qs, n, mensagem = '') {
   };
   const modo = dados.config.identificar || 'off';
   explicar(modo);
-  const opcao = (campo, titulo, dica) => h('label', null, campo, h('span', null, titulo, h('small', null, dica)));
+  const opcao = (campo, titulo, dica, nivel) => h('label', null, campo, h('span', null, titulo, risco(nivel), h('small', null, dica)));
   const grupo = (titulo, controles, extra) => h('fieldset', null, h('legend', null, titulo),
     h('div', { className: 'config-opcoes' }, controles), extra);
   const origens = h('textarea', { name: 'origens', rows: 3, value: dados.origens.join('\n') });
@@ -484,10 +603,10 @@ function montarConfig(dados, qs, n, mensagem = '') {
   const salvar = h('button', { type: 'submit' }, 'Salvar');
   const cancelar = h('button', { type: 'button', onclick: () => { fecharConfig(); botaoConfig.focus(); } }, 'Cancelar');
   const form = h('form', null,
-    grupo('Coletar', coleta.map(([id, titulo, dica]) =>
-      opcao(h('input', { type: 'checkbox', name: id, checked: dados.config[id] }), titulo, dica))),
-    grupo('Reconhecer quem volta', modos.map(([id, titulo, dica]) =>
-      opcao(h('input', { type: 'radio', name: 'identificar', value: id, checked: modo === id, onchange: () => explicar(id) }), titulo, dica)), aviso),
+    grupo('Coletar', coleta.map(([id, titulo, dica, nivel]) =>
+      opcao(h('input', { type: 'checkbox', name: id, checked: dados.config[id] }), titulo, dica, nivel))),
+    grupo('Reconhecer quem volta', modos.map(([id, titulo, dica, nivel]) =>
+      opcao(h('input', { type: 'radio', name: 'identificar', value: id, checked: modo === id, onchange: () => explicar(id) }), titulo, dica, nivel)), aviso),
     h('label', { className: 'config-campo' }, 'Domínios permitidos', origens,
       h('small', null, 'Um por linha. Ex.: https://meusite.com.br, https://www.meusite.com.br ou http://localhost:* para testes. Lista vazia aceita qualquer origem.')),
     h('label', { className: 'config-campo' }, 'Guardar dados por', dias,

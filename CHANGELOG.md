@@ -18,7 +18,28 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 - Testes das regras de privacidade: IP nunca no banco, texto digitado nunca sai do navegador, painel sem `innerHTML`.
 - Versões fixas: `package-lock.json`, `deno.lock`, Deno e Supabase CLI no workflow.
 
+- Diagnóstico de conversão (migração `20261205000000_diagnostico.sql`, publique `coletar` e `relatorio` de novo):
+  - Formulário: tipo de evento `campo` com o nome do campo alcançado e o erro da validação do navegador (nunca o valor);
+    o painel mostra até onde as visitas chegaram, erros e em qual campo parou quem não converteu.
+  - Funil: mediana do tempo desde o passo anterior e funil separado por página de entrada.
+  - Páginas de entrada com conversão; aparelho × qualidade da rede com conversão e LCP/INP/CLS.
+  - Cliques em link para fora mostram o domínio de destino (`wa.me`, `instagram.com`; `tel`/`mailto` sem o número).
+- Ligação com o CRM: `Telemetria.visita()` dá o código da visita para o formulário; o CRM avisa o que ela virou
+  (`POST relatorio?resultado=1`, segredo novo `RESULTADO_CHAVE`) e o resultado entra como meta da visita, com valor.
+  Fontes ganham a coluna Valor. Migração `20261206000000_crm_mapa.sql`.
+- Mapa de calor: todo clique leva a posição na página (fora de botão vira "(fora de botão)"); o painel desenha por
+  página e aparelho, sobre a página do site.
+- Fuso horário e idioma do navegador (região aproximada sem IP), por visitas e conversões.
+- Detalhes dos acontecimentos: as props de `Telemetria.evento` aparecem abertas no painel.
+- Modo à vista: o painel diz se o site está anônimo ou reconhecendo quem consentiu, e o que está desligado;
+  cada opção das Configurações tem etiqueta de risco (anônimo, anônimo em 1 dia, pseudônimo · exige consentimento).
+- Painel: toda porcentagem vem com o n (`42,9% (3 de 7)`), com "~" quando a base tem menos de 30; coluna Visitas em Páginas
+  (é o que o funil conta), ao lado de Aberturas.
+
 ### Corrigido
+- Visitantes aparecia como 0 em dias e fontes só com dados da v1 (sem código de visitante); agora aparece "—".
+  Fonte direto da v1 ganha meio "direto" em vez de "—".
+- Teste do painel dependia da data (o número da demonstração muda com os dias da semana).
 - Tipos em `regras.ts` que o `deno check` recusava (não afetava o funcionamento).
 
 ## 2.1 — 2026-11-30

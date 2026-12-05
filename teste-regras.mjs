@@ -58,6 +58,13 @@ assert.equal(R.lerConfig({ identificar: 'espiao' }).identificar, 'off');
 const C = (o) => R.lerConfig(o);
 assert.equal(R.permitidoPelaConfig(C({ cliques: false }), 'clique', {}), null);
 assert.equal(R.permitidoPelaConfig(C({ cliques: false }), 'inventario', {}), null);
+assert.equal(R.permitidoPelaConfig(C({ cliques: false }), 'campo', {}), null);
+// campo de formulário: só nome, ação e tipo do erro; um "value" mandado por engano é descartado
+assert.deepEqual(R.limpar(R.TIPOS.campo, { campo: 'email', form: 'agenda', acao: 'erro', erro: 'typeMismatch', value: 'fulano@x.com' }),
+  { campo: 'email', form: 'agenda', acao: 'erro', erro: 'typeMismatch' });
+assert.equal(R.limpar(R.TIPOS.campo, { campo: 'fulano@exemplo.com' }).campo, '[email]');
+assert.deepEqual(R.limpar(R.TIPOS.clique, { alvo: 'WhatsApp', tag: 'a', destino: 'wa.me' }).destino, 'wa.me');
+assert.equal(R.limpar(R.TIPOS.view, { rede: '4g' }).rede, '4g');
 assert.equal(R.permitidoPelaConfig(C({ erros: false }), 'erro', {}), null);
 for (const t of ['goal', 'etapa', 'evento']) assert.equal(R.permitidoPelaConfig(C({ metas: false }), t, {}), null);
 assert.deepEqual(R.permitidoPelaConfig(C({ velocidade: false }), 'tempo', { ativo_s: 5, lcp: 1, inp: 2 }), { ativo_s: 5 });

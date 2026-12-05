@@ -51,7 +51,7 @@ const entrar = async (pg, servidor = 'abc123', chave = 'k1') => {
   assert.ok(await t.pg.isHidden('#entrar'));
   assert.equal(t.ultimo().chave, 'k1');
   assert.deepEqual(t.ultimo().params, { projeto: 'meu-site', dias: '30' });
-  assert.ok((await t.pg.textContent('main')).includes('8.840'), 'número de visitas na tela');
+  assert.ok((await t.pg.textContent('main')).includes(REL.resumo.sessoes.toLocaleString('pt-BR')), 'número de visitas na tela');
   await t.c.close();
 }
 // 2) texto vindo do site nunca vira HTML; CSV abre certo no Excel e não executa fórmula

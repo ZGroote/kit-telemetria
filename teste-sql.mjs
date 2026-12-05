@@ -93,13 +93,76 @@ assert.equal((await rel()).goals.find((x) => x.nome === 'compra').sessoes, 2);
 // período só com dados da v1: visitantes "sem dado", não zero
 const v1 = (await um(`select relatorio('teste', now() - interval '30 days', now() + interval '1 minute', null, 'direto', null) r`)).r;
 assert.equal(v1.resumo.sessoes, 1); assert.equal(v1.resumo.visitantes, null);
+// v1 sem código de visitante: "sem dado" (null), não 0; direto da v1 ganha meio "direto"
+const dv1 = r.fontes.find((x) => x.fonte === 'direto');
+assert.equal(dv1.visitantes, null); assert.equal(dv1.meio, 'direto');
+
+// ---- diagnóstico: entrada, funil por entrada, tempo entre passos, campos, aparelho/rede, n das seções ----
+const seg = (s) => new Date(Date.now() - 3600e3 + s * 1000).toISOString();
+// d1 entra por /agendar, faz os 3 passos (20 s e 40 s entre eles) e converte; d2 entra por /, para no 2º campo
+await ins('diag000001', 'pvdiag0001', 'view', '/agendar', { fonte: 'direto', meio: 'direto', disp: 'celular', rede: '4g' }, { vis: 'dddd', quando: seg(0) });
+await ins('diag000001', 'pvdiag0001', 'tempo', '/agendar', { ativo_s: 60, lcp: 1000, secoes: { horarios: 12 } }, { quando: seg(1) });
+await ins('diag000001', 'pvdiag0001', 'etapa', '/agendar', { nome: 'abriu', ordem: 1 }, { quando: seg(1) });
+await ins('diag000001', 'pvdiag0001', 'etapa', '/agendar', { nome: 'horario', ordem: 2 }, { quando: seg(21) });
+await ins('diag000001', 'pvdiag0001', 'campo', '/agendar', { campo: 'nome', acao: 'foco' }, { quando: seg(30) });
+await ins('diag000001', 'pvdiag0001', 'campo', '/agendar', { campo: 'email', acao: 'foco' }, { quando: seg(35) });
+await ins('diag000001', 'pvdiag0001', 'campo', '/agendar', { campo: 'email', acao: 'erro', erro: 'typeMismatch' }, { quando: seg(40) });
+await ins('diag000001', 'pvdiag0001', 'etapa', '/agendar', { nome: 'enviou', ordem: 3 }, { quando: seg(61) });
+await ins('diag000001', 'pvdiag0001', 'goal', '/agendar', { nome: 'agendou' }, { quando: seg(61) });
+await ins('diag000002', 'pvdiag0002', 'view', '/', { fonte: 'direto', meio: 'direto', disp: 'celular', rede: '3g' }, { vis: 'eeee', quando: seg(0) });
+await ins('diag000002', 'pvdiag0003', 'view', '/agendar', { fonte: 'direto', meio: 'direto', disp: 'celular', rede: '3g' }, { vis: 'eeee', quando: seg(5) });
+await ins('diag000002', 'pvdiag0003', 'tempo', '/agendar', { ativo_s: 30 }, { quando: seg(6) });
+await ins('diag000002', 'pvdiag0003', 'etapa', '/agendar', { nome: 'abriu', ordem: 1 }, { quando: seg(6) });
+await ins('diag000002', 'pvdiag0003', 'etapa', '/agendar', { nome: 'horario', ordem: 2 }, { quando: seg(46) });
+await ins('diag000002', 'pvdiag0003', 'campo', '/agendar', { campo: 'nome', acao: 'foco' }, { quando: seg(50) });
+await ins('diag000002', 'pvdiag0003', 'campo', '/agendar', { campo: 'email', acao: 'foco' }, { quando: seg(55) });
+await ins('diag000002', 'pvdiag0003', 'clique', '/agendar', { alvo: 'WhatsApp', tag: 'a', destino: 'wa.me' }, { quando: seg(56) });
+const d = await rel();
+assert.deepEqual(d.entradas.find((x) => x.entrada === '/agendar'), { entrada: '/agendar', sessoes: 1, conversoes: 1 });
+const fe = (entrada, etapa) => d.funil_por_entrada.find((x) => x.entrada === entrada && x.etapa === etapa)?.sessoes;
+assert.equal(fe('/agendar', 'enviou'), 1); assert.equal(fe('/', 'horario'), 1); assert.equal(fe('/', 'enviou'), undefined);
+const te = Object.fromEntries(d.tempo_etapas.map((x) => [x.etapa, x]));
+assert.equal(+te.horario.mediana_s, 30, 'mediana de 20 s e 40 s'); assert.equal(te.horario.n, 2);
+assert.equal(te.abriu, undefined, 'primeiro passo não tem anterior');
+const ca = Object.fromEntries(d.campos.map((x) => [x.campo, x]));
+assert.deepEqual([ca.nome.chegaram, ca.email.chegaram, ca.email.erros], [2, 2, 1]);
+assert.equal(ca.email.pararam, 1, 'd2 parou no email; d1 converteu e não conta'); assert.equal(ca.nome.pararam, 0);
+const ap = d.por_aparelho.find((x) => x.dispositivo === 'celular' && x.rede === '4g');
+assert.deepEqual([ap.sessoes, ap.conversoes, +ap.lcp_p75_ms], [1, 1, 1000]);
+const sec = d.secoes.find((x) => x.secao === 'horarios');
+assert.deepEqual([sec.viram, sec.aberturas, +sec.alcance], [1, 2, 50], 'alcance com o n por trás');
+assert.equal(d.cliques.find((x) => x.alvo === 'WhatsApp').destino, 'wa.me');
+
+// ---- CRM, mapa de calor, fuso/idioma, props dos acontecimentos, modo ----
+await db.exec(`update eventos set dados = dados || '{"fuso":"America/Sao_Paulo","idioma":"pt-BR"}' where sessao = 'diag000001' and tipo = 'view'`);
+await ins('diag000001', 'pvdiag0001', 'clique', '/agendar', { alvo: 'dia', tag: 'button', x: 40.6, y: 515, h: 2000 }, { quando: seg(10) });
+await ins('diag000001', 'pvdiag0001', 'clique', '/agendar', { alvo: '(fora de botão)', tag: '', x: 40.2, y: 501, h: 2200 }, { quando: seg(11) });
+await ins('diag000001', 'pvdiag0001', 'evento', '/agendar', { nome: 'viu-dia', props: { livres: '1-2' } }, { quando: seg(12) });
+await ins('diag000002', 'pvdiag0003', 'evento', '/agendar', { nome: 'viu-dia', props: { livres: '1-2' } }, { quando: seg(52) });
+// o CRM avisa: a visita d1 virou contrato de 5000; repetir troca o valor em vez de duplicar; visita que não existe = false
+const resultado = (sessao, nome, props) => um('select registrar_resultado($1,$2,$3,$4) ok', ['teste', sessao, nome, JSON.stringify(props)]);
+assert.equal((await resultado('diag000001', 'contrato', { valor: 4000 })).ok, true);
+assert.equal((await resultado('diag000001', 'contrato', { valor: 5000 })).ok, true);
+assert.equal((await resultado('naoexiste01', 'contrato', { valor: 1 })).ok, false);
+const m = await rel();
+const ct = m.goals.find((x) => x.nome === 'contrato');
+assert.deepEqual([ct.vezes, +ct.valor], [1, 5000], 'sem duplicar');
+assert.equal((await um(`select criado <= now() - interval '50 minutes' ok from eventos where tipo = 'goal' and dados->>'nome' = 'contrato'`)).ok, true, 'conta na hora da visita');
+assert.equal(+m.valor_por_fonte.find((x) => x.fonte === 'direto' && x.meio === 'direto').valor, 5000);
+assert.deepEqual(m.localidade.find((x) => x.fuso === 'America/Sao_Paulo'), { fuso: 'America/Sao_Paulo', idioma: 'pt-BR', sessoes: 1, conversoes: 1 });
+const cel = m.mapa_calor.filter((x) => x.caminho === '/agendar' && x.disp === 'celular');
+assert.deepEqual(cel.map((x) => [+x.x, +x.y, x.n]), [[40, 500, 2]], 'os dois cliques caem na mesma célula');
+assert.equal(+m.alturas.find((x) => x.caminho === '/agendar').altura, 2100);
+assert.deepEqual(m.eventos_props.find((x) => x.nome === 'viu-dia'), { nome: 'viu-dia', campo: 'livres', valor: '1-2', vezes: 2, sessoes: 2 });
+assert.deepEqual(m.config, {}); assert.equal(m.site, 'https://teste.invalid');
+
 // duas coletas no primeiro instante do dia: só uma faz a faxina
 await db.exec(`update sais set dia = dia - 1`);
 await Promise.all([porteiro('teste', '9.9.9.9', 'A'), porteiro('teste', '9.9.9.8', 'B')]);
 assert.equal((await um('select count(*)::int n from sais')).n, 1);
 
 // ninguém de fora executa as funções
-for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'eventos_filtrados']) {
+for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado']) {
   const { rows } = await db.query(`select has_function_privilege('anon', p.oid, 'execute') ok from pg_proc p where proname = $1`, [f]);
   assert.equal(rows[0].ok, false, `anon não pode executar ${f}`);
 }
@@ -115,6 +178,7 @@ await comPessoa('pes0000004', 'pvpes00004', 'pana000001', new Date(Date.now() - 
 await comPessoa('pes0000005', 'pvpes00005', 'pana000001');                                                     // ...e voltou agora
 const pe = (await rel()).pessoas;
 assert.deepEqual(pe, { pessoas: 3, voltaram: 2, visitas_reconhecidas: 4 });
+await assert.rejects(db.query(`insert into eventos (projeto, sessao, tipo, caminho) values ('teste','x','inventado','/')`), 'tipo desconhecido recusado');
 assert.deepEqual((await um(`select config from projetos where id = 'teste'`)).config, {}, 'config começa vazia = padrão');
 assert.deepEqual((await um(`select origens from projetos where id = 'teste'`)).origens, ['https://teste.invalid'], 'projeto teste fechado');
 // o IP nunca fica no banco: depois de tudo acima, nenhuma linha de nenhuma tabela contém os IPs usados

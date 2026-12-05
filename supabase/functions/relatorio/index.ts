@@ -5,13 +5,15 @@
 //   filtros opcionais: &caminho=/precos  &fonte=instagram  &disp=celular
 //   GET  /relatorio?projeto=meu-site&config=1        -> { origens, guardar_dias, config }
 //   POST /relatorio?projeto=meu-site  { origens?, guardar_dias?, config? }  -> salva (aba Configurações)
+//   POST /relatorio?projeto=meu-site&resultado=1  { visita, nome, valor? }  -> o CRM avisa o que a visita virou
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
-import { ORIGEM_VALIDA, lerConfig } from '../_shared/regras.ts';
+import { ORIGEM_VALIDA, lerConfig, texto } from '../_shared/regras.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
 });
 const SEGREDO = Deno.env.get('RELATORIO_CHAVE') ?? '';
+const RESULTADO = Deno.env.get('RESULTADO_CHAVE') ?? '';
 const DIA = 864e5;
 
 function iguais(a: string, b: string) {
@@ -30,10 +32,28 @@ Deno.serve(async (req) => {
   };
   const json = (corpo: unknown, status = 200) => new Response(JSON.stringify(corpo), { status, headers });
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
-  if (!iguais(req.headers.get('x-chave') ?? '', SEGREDO)) return json({ erro: 'chave inválida' }, 401);
-
   const u = new URL(req.url);
   const q = (k: string) => u.searchParams.get(k) || null;
+  const chave = req.headers.get('x-chave') ?? '';
+
+  // ---- resultado vindo do CRM: o que a visita virou (proposta, contrato…), com valor ----
+  // Aceita a chave RESULTADO_CHAVE (só serve para isto; é a que fica guardada no CRM) ou a chave do relatório.
+  if (q('resultado')) {
+    if (!iguais(chave, RESULTADO) && !iguais(chave, SEGREDO)) return json({ erro: 'chave inválida' }, 401);
+    if (req.method !== 'POST') return json({ erro: 'use POST' }, 405);
+    let b: Record<string, unknown>;
+    try { b = await req.json(); } catch { return json({ erro: 'JSON inválido' }, 400); }
+    const visita = typeof b.visita === 'string' && /^[a-z0-9]{8,40}$/.test(b.visita) ? b.visita : '';
+    const nome = typeof b.nome === 'string' ? texto(b.nome.trim(), 60) : '';
+    const valor = typeof b.valor === 'number' && Number.isFinite(b.valor) ? Math.max(-1e9, Math.min(b.valor, 1e9)) : undefined;
+    if (!q('projeto') || !visita || !nome) return json({ erro: 'precisa de projeto, visita e nome' }, 400);
+    const { data, error } = await db.rpc('registrar_resultado', {
+      p_projeto: q('projeto'), p_sessao: visita, p_nome: nome, p_props: valor === undefined ? {} : { valor },
+    });
+    if (error) { console.error('resultado:', error.message); return json({ erro: 'falha ao gravar' }, 500); }
+    return data ? json({ ok: true }) : json({ erro: 'visita não encontrada' }, 404);
+  }
+  if (!iguais(chave, SEGREDO)) return json({ erro: 'chave inválida' }, 401);
 
   // ---- configurações de um projeto ----
   if (q('config') || req.method === 'POST') {

@@ -144,6 +144,32 @@ for (const caso of [{ url: 'https://site.teste/?telemetria=off' }, { ua: 'Mozill
   assert.ok(!tudo.includes('fulano@exemplo.com') && !tudo.includes('SEGREDO-DIGITADO'), 'texto digitado vazou');
   await t.c.close();
 }
+// 9b) formulário: sai só o NOME do campo alcançado e o tipo do erro de validação; link para fora leva só o domínio
+{
+  const t = await abrir({ html: pagina(`<form name="agenda"><input name="nome"><input name="email" type="email" required>
+    <input type="hidden" name="h" value="oculto"><button>Enviar</button></form><a href="https://wa.me/5511999999999">Zap</a>
+    <p style="margin-top:300px">Texto solto</p>`) });
+  await t.pg.fill('input[name=nome]', 'Fulano Secreto'); await t.pg.fill('input[name=email]', 'nao-e-email');
+  await t.pg.click('text=Enviar');   // o navegador recusa o e-mail
+  await t.pg.focus('input[name=nome]');   // voltar a um campo não repete
+  await t.pg.evaluate(() => document.querySelector('a').addEventListener('click', (e) => e.preventDefault()));
+  await t.pg.click('text=Zap'); await t.pg.click('text=Texto solto');
+  const visita = await t.pg.evaluate(() => Telemetria.visita());
+  await t.fechar();
+  assert.deepEqual(t.eventos().filter((e) => e.tipo === 'campo').map((e) => e.dados), [
+    { campo: 'nome', form: 'agenda', acao: 'foco' }, { campo: 'email', form: 'agenda', acao: 'foco' },
+    { campo: 'email', form: 'agenda', acao: 'erro', erro: 'typeMismatch' }]);
+  const zap = t.eventos().find((e) => e.tipo === 'clique' && e.dados.alvo === 'Zap').dados;
+  assert.equal(zap.destino, 'wa.me');
+  assert.ok(zap.x > 0 && zap.x <= 100 && zap.y > 0 && zap.h >= zap.y, 'posição do clique para o mapa de calor');
+  assert.ok(t.eventos().some((e) => e.tipo === 'clique' && e.dados.alvo === '(fora de botão)' && e.dados.y > 300), 'clique fora de botão');
+  assert.equal(visita, t.lotes[0].sessao, 'Telemetria.visita() = código da visita');
+  const v = t.eventos().find((e) => e.tipo === 'view').dados;
+  assert.ok(v.fuso && v.idioma, 'fuso e idioma');
+  const tudo = JSON.stringify(t.lotes);
+  assert.ok(!tudo.includes('Fulano') && !tudo.includes('nao-e-email') && !tudo.includes('oculto') && !tudo.includes('99999'), 'valor vazou');
+  await t.c.close();
+}
 // 10) sem data-endpoint (e sem trocar SEU-PROJETO no arquivo): avisa no console, não envia nada e a API existe
 {
   const t = await abrir({ html: pagina().replace(/ data-endpoint="[^"]+"/, '') });

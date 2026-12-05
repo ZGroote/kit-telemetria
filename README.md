@@ -51,11 +51,14 @@ Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratu
 
 | Área | O que mostra |
 |---|---|
-| **Audiência** | Visitas, visitantes únicos do dia, páginas abertas, tempo ativo, saída na 1ª página, aparelhos e navegadores |
-| **Origem** | Fonte e meio (busca, social, pago, e-mail, IA, indicação, direto), campanhas `utm`, conversão por fonte |
-| **Conteúdo** | Páginas com tempo, rolagem e saídas; alcance de cada parte da página; mais clicados e "ninguém clicou" |
-| **Conversão** | Metas com taxa e valor somado, funil com a maior queda em destaque, de onde vieram os que chegaram ao fim |
-| **Qualidade** | LCP, INP e CLS em p75 por página, tempo de carga, erros de JavaScript e arquivos que não carregaram |
+| **Audiência** | Visitas, visitantes únicos do dia, páginas abertas, tempo ativo, saída na 1ª página, aparelhos, navegadores e qualidade da rede |
+| **Origem** | Fonte e meio (busca, social, pago, e-mail, IA, indicação, direto), campanhas `utm`, conversão por fonte e por página de entrada |
+| **Conteúdo** | Páginas com tempo, rolagem e saídas; alcance de cada parte da página; mais clicados (com o domínio de destino dos links) e "ninguém clicou" |
+| **Conversão** | Metas com taxa e valor somado, funil com a maior queda em destaque e o tempo entre os passos, funil por página de entrada, até qual campo do formulário as pessoas chegaram e onde pararam |
+| **Qualidade** | LCP, INP e CLS em p75 por página e por aparelho × rede, tempo de carga, erros de JavaScript e arquivos que não carregaram |
+| **Mapa de calor** | Onde as pessoas clicam em cada página, por aparelho, inclusive fora de botões, sobre a página do site |
+| **CRM** | O CRM avisa o que a visita virou (proposta, contrato) e com que valor; entra como meta da visita, por fonte e campanha |
+| **Modo à vista** | O painel diz em que modo o site está (anônimo ou reconhecendo quem consentiu) e o que está desligado; cada opção das Configurações tem etiqueta de risco |
 | **Painel** | Comparação com o período anterior nos números principais, filtros por página, fonte e aparelho, período livre, CSV, tema claro e escuro, celular |
 | **Configurações** | Por site, sem código: ligar e desligar cada coleta, domínios permitidos e por quantos dias guardar |
 | **Opcional** | Reconhecer quem volta (código no navegador ou impressão do aparelho), desligado por padrão e só com consentimento |
@@ -279,7 +282,12 @@ Use sempre o `?.`. Se um bloqueador de anúncios impedir o script de carregar, o
 **Nome fixo para um botão.** Os cliques são agrupados pelo texto do botão. Se o texto muda
 (ex.: "Comprar (3)"), dê um nome fixo: `<button data-tel="comprar">Comprar (3)</button>`
 
-**Esconder uma área.** Cliques dentro de um elemento com `data-telemetry-mask` não são registrados.
+**Esconder uma área.** Cliques e campos de formulário dentro de um elemento com `data-telemetry-mask` não são registrados.
+
+**Formulários.** Sem configurar nada, o painel mostra até qual campo as visitas chegaram, quantas vezes a validação do
+navegador recusou cada um (`required`, `type="email"`…) e em qual campo parou quem não converteu. Vai só o **nome** do
+campo (`data-tel`, `name` ou `id`), nunca o que foi digitado. Validação feita só em JavaScript (com `novalidate`) não aparece
+como erro: registre com `Telemetria.evento('erro no formulario', { campo: 'email' })`.
 
 ### De onde veio a visita
 
@@ -347,7 +355,7 @@ Para cada site, sem mexer em código e sem republicar o site:
 | Opção | Desligada significa |
 |---|---|
 | Tempo e partes da página | sem tempo ativo, rolagem e alcance das seções |
-| Cliques e "ninguém clicou" | nenhum clique registrado |
+| Cliques, "ninguém clicou" e formulários | nenhum clique nem campo de formulário registrado |
 | Erros do site | erros de JavaScript e arquivos quebrados não são registrados |
 | Velocidade | sem LCP, INP, CLS e tempo de carga |
 | Metas, funil e acontecimentos | `goal`, `etapa` e `evento` são ignorados |
@@ -369,7 +377,8 @@ Toda tabela tem **Exportar CSV**, que abre certo no Excel.
 | No painel | Significado |
 |---|---|
 | **Visitas** | Uma aba aberta no site. Fechou a aba e voltou depois = nova visita. |
-| **Visitantes únicos** | Pessoas diferentes em cada dia, somadas no período. Sem cookie, a mesma pessoa em dias diferentes conta uma vez por dia (veja seção 7). |
+| **Visitantes únicos** | Pessoas diferentes em cada dia, somadas no período. Sem cookie, a mesma pessoa em dias diferentes conta uma vez por dia (veja seção 7). "—" = sem dado (coletado antes da v2), não zero. |
+| **Porcentagens** | Sempre com o n ao lado: `42,9% (3 de 7)`. Com "~" na frente, a base tem menos de 30 visitas: é uma pista, não uma conclusão. |
 | **Páginas abertas** | Total de páginas carregadas (inclui troca de rota em React/Next). |
 | **Tempo por visita / por página** | Só conta tempo **ativo**: aba visível e pessoa mexendo nos últimos 30 s. |
 | **Saíram na 1ª página** | Visitas que viram uma página só e foram embora. |
@@ -379,10 +388,35 @@ Toda tabela tem **Exportar CSV**, que abre certo no Excel.
 | **INP** | Quanto a página demora para reagir a um toque ou clique. Bom: até 200 ms. Ruim: acima de 500 ms. |
 | **CLS** | Quanto a página "pula" enquanto carrega. Bom: até 0,1. Ruim: acima de 0,25. |
 | **p75** | 75% das visitas ficam nesse valor ou melhor (mais rápido); só 25% ficam piores. É a medida usada pelo Google. |
+| **Aberturas × Visitas (Páginas)** | Aberturas conta cada carregamento (recarregar conta de novo); Visitas conta visitas diferentes. O funil conta visitas. |
 | **Partes da página: alcance** | Em quantas aberturas a pessoa chegou a ver aquela parte. |
-| **Funil** | Quantas visitas chegaram a cada passo, em % do início e do passo anterior. A maior queda fica em destaque. |
+| **Funil** | Quantas visitas chegaram a cada passo, em % do início e do passo anterior, e a mediana do tempo desde o passo anterior. A maior queda fica em destaque. O **funil por página de entrada** repete o mesmo funil para cada página por onde as visitas entraram. |
+| **Formulário** | Chegaram = visitas que entraram no campo; Erros = recusas da validação do navegador; Pararam aqui = último campo alcançado por quem não converteu. |
+| **Rede** | Qualidade estimada da conexão (`4g` = boa, mesmo no wi-fi; `3g`/`2g` = lenta). Só Chrome, Edge e Android informam; os outros aparecem como "—". |
 | **Ninguém clicou** | Botões e links que apareceram de fato na tela (pelo menos metade visível) e não tiveram nenhum clique. Botão de rodapé que ninguém alcançou não entra. |
 | **Erros no site** | Erros de JavaScript e imagens/scripts que não carregaram, com quantas vezes aconteceram. |
+
+### Ligar com o CRM: o que a visita virou (opcional)
+
+"Agendou" ou "pediu orçamento" não é o fim: o que importa é quanto virou proposta e contrato. O kit recebe isso do
+seu CRM e conta como meta **da visita que trouxe a pessoa**, com valor, para a fonte e a campanha certas.
+
+1. No formulário do site, mande junto o código da visita: `visita: window.Telemetria?.visita() || ''`.
+   Guarde esse código no CRM, junto do contato.
+2. Crie o segredo `RESULTADO_CHAVE` (Edge Functions → Secrets), diferente da chave do painel: ela só serve para
+   registrar resultados e é a que fica guardada no CRM.
+3. Quando a proposta ou o contrato andar, o CRM avisa (repetir o mesmo nome troca o valor, não duplica):
+   ```
+   curl -X POST -H "x-chave: RESULTADO_CHAVE" -H "content-type: application/json" \
+     -d '{"visita":"CODIGO","nome":"contrato assinado","valor":4800}' \
+     "https://SEU-ID.supabase.co/functions/v1/relatorio?projeto=meu-site&resultado=1"
+   ```
+   Responde `404` se a visita não existe (código errado ou já apagado pela retenção).
+
+No painel, cada resultado aparece em **Metas** com o valor somado, e a tabela **Fontes** ganha a coluna **Valor**.
+**Privacidade:** sozinho, o código da visita não identifica ninguém; guardado no CRM ao lado do nome e do e-mail,
+passa a ser dado pessoal. Avise no formulário (ex.: "usamos o registro desta visita para saber como você nos
+encontrou") e cite na política de privacidade.
 
 ### Ler os dados por programa (API)
 
@@ -393,9 +427,12 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 - Período: `dias` (1 a 400) **ou** `desde` e `ate` em ISO (`2026-11-01T03:00:00Z`).
 - Filtros: `caminho=/precos` (visitas que passaram pela página), `fonte=instagram`, `disp=celular`.
 - Configurações: `GET ?projeto=loja&config=1` lê; `POST ?projeto=loja` com `{ origens, guardar_dias, config }` (JSON) salva. Os dois exigem a mesma chave.
+- Resultado do CRM: `POST ?projeto=loja&resultado=1` com `{ visita, nome, valor }` (veja "Ligar com o CRM").
 
 O JSON traz `resumo`, `anterior`, `pessoas` (null se a identificação opcional estiver desligada), `por_dia`, `fontes`, `campanhas`, `dispositivos`, `paginas`, `vitals`,
-`secoes`, `cliques`, `nunca_clicados`, `funil`, `entradas_funil`, `goals`, `eventos` e `erros`.
+`secoes`, `cliques`, `nunca_clicados`, `funil`, `entradas_funil`, `goals`, `eventos`, `erros`, `entradas`, `funil_por_entrada`,
+`tempo_etapas`, `campos`, `por_aparelho`, `localidade` (fuso e idioma), `valor_por_fonte`, `mapa_calor` (células de cliques),
+`alturas`, `eventos_props`, `config` (modo do projeto) e `site`.
 
 ---
 
@@ -404,7 +441,7 @@ O JSON traz `resumo`, `anterior`, `pessoas` (null se a identificação opcional 
 O que o script **não** faz (com a configuração padrão):
 - não usa cookies nem guarda nada que identifique a pessoa entre visitas (a "visita" é um número aleatório guardado
   só enquanto a aba está aberta). A exceção é "Reconhecer quem volta", desligado por padrão e só com consentimento;
-- não lê nada digitado em formulários;
+- não lê nada digitado em formulários (só o nome do campo em que a pessoa entrou);
 - não grava o endereço com parâmetros (só os `utm_*` e o nome de um identificador de clique, sem o valor);
 - ignora robôs e navegadores automatizados;
 - antes de gravar, o servidor **mascara** em qualquer texto (botão, título, endereço, erro, propriedade)
@@ -424,6 +461,7 @@ Por isso:
   publica essas condições), mas confirme com quem cuida do jurídico do site.
 
 O que o kit **grava**: página, título, fonte/meio/campanha, tipo de aparelho, sistema, navegador, largura da tela,
+fuso horário e idioma do navegador, qualidade estimada da rede, posição dos cliques na página, nome dos campos de formulário alcançados,
 o código do visitante do dia, tempo, rolagem, texto dos botões clicados e vistos, metas, etapas e acontecimentos
 (com as propriedades que você mandar), mensagens de erro e tempos de carregamento. Com "Reconhecer quem volta"
 ligado, também o código de quem consentiu.

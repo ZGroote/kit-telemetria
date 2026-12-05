@@ -23,8 +23,8 @@ painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio �
 | `sdk/telemetria.js` | Script do site, JS ES5 sem dependências. Coleta, junta em lotes de até 60 eventos e envia com `sendBeacon`. | `abrirPagina`, `fecharPagina`, `por(tipo, dados)`, `enviar`, `permitido`, `window.Telemetria` |
 | `supabase/functions/_shared/regras.ts` | Regras puras, sem I/O: campos aceitos por tipo, máscara de textos, robôs, origem da visita, configurações. | `TIPOS`, `limpar`, `texto`, `eRobo`, `origemDaVisita`, `lerConfig`, `permitidoPelaConfig` |
 | `supabase/functions/coletar/index.ts` | Recebe os lotes. Ordem das barreiras: tamanho → formato → robô → projeto/origem → limite (`porteiro`) → campos → configuração → insert. `GET ?projeto=` devolve a configuração. | `Deno.serve` |
-| `supabase/functions/relatorio/index.ts` | Relatório e configurações, protegido por `x-chave` (segredo `RELATORIO_CHAVE`). | `Deno.serve` |
-| `supabase/migrations/*.sql` | Esquema e relatório em SQL. Rodam em ordem de nome. | `porteiro()`, `eventos_filtrados()`, `relatorio_periodo()`, `relatorio()`, `pessoas_periodo()`, `projetos_resumo()` |
+| `supabase/functions/relatorio/index.ts` | Relatório e configurações, protegido por `x-chave` (segredo `RELATORIO_CHAVE`). Resultados do CRM com `RESULTADO_CHAVE`. | `Deno.serve` |
+| `supabase/migrations/*.sql` | Esquema e relatório em SQL. Rodam em ordem de nome. | `porteiro()`, `eventos_filtrados()`, `relatorio_periodo()`, `relatorio_extra()`, `relatorio()`, `pessoas_periodo()`, `projetos_resumo()`, `registrar_resultado()` |
 | `painel/index.html` | Painel em um arquivo (HTML + CSS + JS). Modo demonstração com `?demo`. | `h()`, `bloco()`, `tabela()`, `carregar()`, `gerarDemo()`, listas `coleta` e `modos` |
 | `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e banner de consentimento. | |
 | `teste-regras.mjs`, `teste-instalar.mjs`, `teste-sql.mjs`, `teste-sdk.mjs`, `teste-painel.mjs` | Testes sem servidor (rodam no CI). | |
@@ -46,12 +46,14 @@ Só as Edge Functions, com a service role, acessam.
 
 | Tipo | Quando | `dados` |
 |---|---|---|
-| `view` | abriu página (inclusive troca de rota em SPA) | `titulo, ref, utm, clid, disp, nav, so, largura`; o servidor acrescenta `fonte, meio, campanha` |
+| `view` | abriu página (inclusive troca de rota em SPA) | `titulo, ref, utm, clid, disp, nav, so, largura, rede, fuso, idioma`; o servidor acrescenta `fonte, meio, campanha` |
 | `tempo` | ao esconder/fechar a página; reenviado acumulado (o SQL usa o maior valor por `pv`) | `ativo_s, rolagem, secoes`, e só na 1ª página da aba `lcp, cls, inp, ttfb, carga` |
-| `clique` | clique em `a, button, [role=button], [data-tel], summary` | `alvo, tag` |
+| `clique` | qualquer clique; fora de `a, button, [role=button], [data-tel], summary` vira `alvo: "(fora de botão)"` | `alvo, tag, destino` (domínio de link para fora, ou `tel`/`mailto`), `x` (% da largura), `y` (px do topo), `h` (altura da página) |
+| `campo` | 1º foco num campo de formulário na página (`acao: foco`) e recusa da validação do navegador (`acao: erro`) | `campo, form, acao, erro` (só nomes, nunca o valor) |
 | `inventario` | ao fechar: clicáveis que apareceram ≥50% na tela | `alvos[]` |
 | `erro` | erro de JS, promise rejeitada ou arquivo que não carregou (máx. 10 por aba) | `msg, fonte` |
 | `goal`, `evento`, `etapa` | chamados pelo site via `Telemetria.goal/evento/etapa` | `nome, props` / `nome, ordem` |
+| `goal` com `props.origem = "crm"` | o CRM avisou o que a visita virou: `POST relatorio?resultado=1` (chave `RESULTADO_CHAVE`) → `registrar_resultado()`, gravado na hora da visita | `nome, props.valor` |
 
 ## Regras que não podem quebrar
 
@@ -60,7 +62,7 @@ Só as Edge Functions, com a service role, acessam.
 3. **Todo texto gravado passa por `texto()`** (máscara de e-mail, UUID, JWT, códigos e números longos, mais o corte de tamanho). Campo novo do tipo texto: use `'s'` no `TIPOS`, que já faz isso.
 4. **Só campos conhecidos.** O servidor descarta o que não está em `TIPOS`. Não aceite objetos aninhados livres.
 5. **Sem URL com parâmetros.** `caminho` é só `location.pathname`; da query, só `utm_*` e o *nome* do identificador de clique.
-6. **Não leia campos de formulário** nem o texto digitado.
+6. **Não leia o valor de campos de formulário** nem o texto digitado. Do campo, só o nome (`data-tel`, `name`, `id`) e o tipo do erro de validação.
 7. **Painel sem `innerHTML`.** Monte tudo com `h()`: texto vindo do site nunca vira HTML.
 8. **O que estiver desligado na configuração** é filtrado no navegador (`permitido`) **e** no servidor (`permitidoPelaConfig`). Mexeu num, mexa no outro.
 9. **Migração aplicada não se edita.** Mudança no banco = arquivo novo em `supabase/migrations/` com nome maior, que roda por cima sem perder dados.
@@ -77,7 +79,7 @@ A documentação não garante nada sozinha: as regras acima são conferidas a ca
 | 3. Máscara de textos | `teste-regras.mjs` (e-mail, CPF, telefone, UUID, token, JWT) |
 | 4. Só campos conhecidos | `teste-regras.mjs` (`limpar`) e `teste.mjs` |
 | 5. Sem URL com parâmetros | `teste-sdk.mjs` (cenário 1: o valor do `fbclid` não sai do navegador) |
-| 6. Nada digitado sai do navegador | `teste-sdk.mjs` (cenário 9) |
+| 6. Nada digitado sai do navegador | `teste-sdk.mjs` (cenários 9 e 9b) |
 | 7. Painel sem `innerHTML` | CI: `grep` em `painel/index.html` e `sdk/telemetria.js`; `teste-painel.mjs` abre o painel com um caminho malicioso e confere que não executa |
 | 8. Desligado = não coletado | `teste-sdk.mjs` (cenário 5), `teste-regras.mjs` e `teste.mjs` |
 | Funções SQL fechadas para a chave pública | `teste-sql.mjs` |
@@ -115,7 +117,7 @@ O CI (`.github/workflows/testes.yml`) roda tudo isso a cada push e pull request,
 2. Migração nova: troque o `check` de `eventos.tipo` (veja como `20261201000000_v2.sql` faz com `eventos_tipo_check`).
 3. `telemetria.js`: emita com `por('tipo', { ... })`. Se for exposto ao site, acrescente em `window.Telemetria` **e** no objeto vazio do começo do arquivo (que existe quando o script é desligado).
 4. Se puder ser desligado: `permitido()` no script e `permitidoPelaConfig()` no `regras.ts`.
-5. Relatório: migração nova com `create or replace function relatorio_periodo(...)` copiando a atual e acrescentando a chave no `jsonb_build_object`.
+5. Relatório: migração nova com `create or replace function relatorio_extra(...)` (só o período pedido) ou `relatorio_periodo(...)` (se precisar do período anterior), copiando a atual e acrescentando a chave no `jsonb_build_object`. Cuidado: em `jsonb_agg(x)`, `x` não pode ser também nome de coluna da subconsulta.
 6. Painel: um `bloco(titulo, dica, tabela(linhas, colunas))` em `carregar()`, e dados equivalentes em `gerarDemo()`.
 7. Testes: casos em `teste-regras.mjs`, `teste-sql.mjs` e, se o script mudou, `teste-sdk.mjs`.
 
