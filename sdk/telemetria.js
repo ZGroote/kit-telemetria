@@ -33,16 +33,14 @@
       /bot\/|bot-|\bbot\b|telegrambot|https?:\/\/|crawl|spider|slurp|headless|lighthouse|preview/i.test(ua)) return;
 
   function novoId() { return Math.random().toString(36).slice(2, 12) + Date.now().toString(36); }
-  var sessao;
-  try { sessao = sessionStorage.getItem('tel-sessao') || novoId(); sessionStorage.setItem('tel-sessao', sessao); }
-  catch (e) { sessao = novoId(); }
+  var sessao, inicio;   // inicio: ms em que a visita começou (o tempo entre passos do funil conta daqui)
+  try {
+    sessao = sessionStorage.getItem('tel-sessao') || novoId(); sessionStorage.setItem('tel-sessao', sessao);
+    inicio = +sessionStorage.getItem('tel-inicio') || Date.now(); sessionStorage.setItem('tel-inicio', inicio);
+  } catch (e) { sessao = novoId(); inicio = Date.now(); }
 
-  // ---- identificar quem volta (OPCIONAL, desligado por padrão; liga na aba Configurações do painel) ----
-  // "id"        código aleatório guardado no navegador (localStorage). Preciso e fácil de apagar.
-  // "impressao" assinatura do aparelho (tela, fuso, idioma, fontes, placa de vídeo…), sem guardar nada.
-  //             Menos precisa: aparelhos iguais (ex.: mesmo modelo de iPhone) podem virar uma pessoa só.
-  // Os dois SÓ funcionam depois de Telemetria.consentir() (chame quando a pessoa aceitar o aviso de privacidade).
-  // LGPD/GDPR: identificar alguém entre visitas exige base legal e aviso; sem consentimento, nada é identificado.
+  // ---- reconhecer quem volta (OPCIONAL, desligado por padrão; README "Reconhecer quem volta") ----
+  // "id" = código aleatório no navegador; "impressao" = assinatura do aparelho. Os dois SÓ depois de Telemetria.consentir().
   var modoId = '', pessoa = '';
   // O consentimento guarda o modo aceito: aceitar numa página sem identificação não liga nada em outra.
   function lerConsentimento() { try { return !!modoId && localStorage.getItem('tel-consentimento') === modoId; } catch (e) { return false; } }
@@ -341,7 +339,7 @@
 
   // props: até 10 campos de texto curto, número ou sim/não. NUNCA mande e-mail, nome, telefone ou CPF.
   window.Telemetria = {
-    etapa: function (nome, ordem) { por('etapa', { nome: String(nome), ordem: ordem || 0 }); },
+    etapa: function (nome, ordem) { por('etapa', { nome: String(nome), ordem: ordem || 0, seg: Math.round((Date.now() - inicio) / 1000) }); },
     evento: function (nome, props) { por('evento', { nome: String(nome), props: props }); },
     goal: function (nome, props) { por('goal', { nome: String(nome), props: props }); enviar(); },
     // Só têm efeito com a identificação ligada nas Configurações. consentir(): a pessoa aceitou ser reconhecida.

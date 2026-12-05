@@ -72,6 +72,9 @@ async function cenarios() {
   await t.pg.evaluate(() => Telemetria.goal('compra', { valor: 10 }));
   await t.pg.waitForTimeout(200);
   assert.deepEqual(t.eventos().find((e) => e.tipo === 'goal').dados, { nome: 'compra', props: { valor: 10 } });
+  await t.pg.evaluate(() => Telemetria.etapa('pagou', 2)); await t.fechar();
+  const et = t.eventos().find((e) => e.tipo === 'etapa').dados;
+  assert.ok(et.nome === 'pagou' && et.ordem === 2 && Number.isInteger(et.seg) && et.seg >= 0, 'etapa com segundos desde o início da visita');
   await t.c.close();
 }
 // 4) cliques e "ninguém clicou": área mascarada fora; só entra no inventário botão que apareceu na tela

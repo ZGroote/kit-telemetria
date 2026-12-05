@@ -37,6 +37,8 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
   (é o que o funil conta), ao lado de Aberturas.
 
 ### Corrigido
+- Tempo entre passos do funil usa o relógio do navegador (`etapa.seg`, migração `20261207000000_tempo_etapas.sql`):
+  pelo horário de chegada ao servidor, passos enviados no mesmo lote davam 0 s.
 - Visitantes aparecia como 0 em dias e fontes só com dados da v1 (sem código de visitante); agora aparece "—".
   Fonte direto da v1 ganha meio "direto" em vez de "—".
 - Teste do painel dependia da data (o número da demonstração muda com os dias da semana).

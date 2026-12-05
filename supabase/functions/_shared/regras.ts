@@ -10,7 +10,7 @@ export const TIPOS: Record<string, Record<string, Campo>> = {
   // campo de formulário: só o NOME do campo e o tipo do erro de validação, nunca o que foi digitado
   campo: { campo: 's', form: 's', acao: 's', erro: 's' },
   erro: { msg: 's', fonte: 's' },
-  etapa: { nome: 's', ordem: 'n' },
+  etapa: { nome: 's', ordem: 'n', seg: 'n' },   // seg = segundos desde o início da visita, no relógio do navegador
   inventario: { alvos: 'lista' },
   evento: { nome: 's', props: 'props' },
   goal: { nome: 's', props: 'props' },
