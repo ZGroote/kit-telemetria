@@ -6,6 +6,9 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 ## Não lançado
 
 ### Adicionado
+- Guia `docs/api.md`: cada campo do JSON do relatório, receitas para Google Planilhas (Apps Script) e Excel
+  (Power Query) e um usuário do banco só-leitura para Metabase e Looker Studio, que pede o relatório pronto e não lê
+  as tabelas. O `teste-sql.mjs` roda o SQL do guia.
 - Formulário acionável (aba Conversão): recusa mais comum de cada campo em português, "pararam aqui" comparado ao
   período anterior e até 3 sugestões do que corrigir, só com 30 visitas ou mais no campo. Migração
   `20261208000000_formulario.sql` (só banco: as funções e o script do site não mudam); troque `painel/index.html`.

@@ -173,6 +173,21 @@ for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra'
   assert.equal(rows[0].ok, false, `anon não pode executar ${f}`);
 }
 
+// o acesso só-leitura de docs/api.md: roda o SQL do próprio guia; pede o relatório pronto e nada mais
+{
+  const sql = [...readFileSync(new URL('docs/api.md', import.meta.url), 'utf8').matchAll(/```sql\r?\n([\s\S]*?)```/g)].map((m) => m[1]);
+  const [criar, tirar, consultas] = [sql.find((x) => x.includes('create role')), sql.find((x) => x.includes('drop role')), sql.find((x) => x.includes('jsonb_to_recordset'))];
+  await db.exec(criar);
+  await db.exec('set role telemetria_leitura');
+  for (const q of consultas.replaceAll("'meu-site'", "'teste'").split(';').filter((q) => q.replace(/--.*$/gm, '').trim()))
+    assert.ok((await db.query(q)).rows.length > 0, 'consulta do guia devolve linhas: ' + q.trim().split('\n')[0]);
+  for (const q of ['select * from eventos', 'select * from projetos', `select relatorio_periodo('teste', now() - interval '1 day', now())`,
+    `select registrar_resultado('teste', 'x', 'y', '{}')`, `update projetos set guardar_dias = 1`])
+    await assert.rejects(db.query(q), /permission denied/, 'só-leitura não pode: ' + q);
+  await db.exec('reset role');
+  await db.exec(tirar);
+}
+
 // ---- pessoas (opcional) ----
 assert.equal((await rel()).pessoas, null, 'sem ninguém identificado: null');
 const comPessoa = (sessao, pv, pessoa, quando) => db.query(

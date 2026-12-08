@@ -25,7 +25,7 @@ Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratu
 
 - **Privacidade por padrão.** Sem cookies e sem guardar IP: para contar pessoas, o servidor usa um código diário
   calculado com um sal aleatório que é apagado no dia seguinte. Na configuração padrão, ninguém é seguido entre dias.
-- **Seus dados, seu banco.** Tudo fica num Postgres que é seu. Dá para consultar em SQL, exportar CSV ou ler pela API.
+- **Seus dados, seu banco.** Tudo fica num Postgres que é seu. Dá para consultar em SQL, exportar CSV ou ler pela API ([guia](docs/api.md): Google Planilhas, Excel, Metabase, Looker Studio).
 - **Respostas, não só números.** Metas e taxa de conversão por fonte, funil com a etapa onde mais gente desiste,
   botões que apareceram na tela e ninguém clicou, partes da página que ninguém alcança.
 - **Sabe de onde a visita veio, mesmo quando o app esconde.** Quem toca no link da bio do Instagram abre o site no
@@ -122,7 +122,7 @@ O passo a passo completo, com os comandos e um caminho só pelo navegador (sem t
 | `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e um banner de consentimento. |
 | `AGENTS.md` | Mapa do código, regras de privacidade e como estender (para agentes de IA e para quem for contribuir). |
 | `CHANGELOG.md` | O que mudou em cada versão. |
-| `docs/` | Imagens deste README (painel em modo demonstração). |
+| `docs/` | `api.md` (ler os dados por fora do painel) e as imagens deste README (painel em modo demonstração). |
 
 ---
 
@@ -438,6 +438,9 @@ passa a ser dado pessoal. Avise no formulário (ex.: "usamos o registro desta vi
 encontrou") e cite na política de privacidade.
 
 ### Ler os dados por programa (API)
+
+O guia completo, com o significado de cada campo, receitas para Google Planilhas e Excel e acesso só-leitura
+para Metabase e Looker Studio, está em [docs/api.md](docs/api.md). O básico:
 
 ```
 curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?projeto=loja&dias=30"

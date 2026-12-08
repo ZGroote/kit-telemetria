@@ -22,7 +22,7 @@ Data stays in **your** [Supabase](https://supabase.com) database on the free pla
 ## Why use it
 
 - **Privacy by default.** No cookies and no IP stored: to count visitors, the server uses a daily hash calculated with a random salt that is wiped the next day. In the default configuration, no one is tracked across days.
-- **Your data, your database.** Everything lives in a Postgres database that belongs to you. You can query via SQL, export to CSV, or read via the API.
+- **Your data, your database.** Everything lives in a Postgres database that belongs to you. You can query via SQL, export to CSV, or read via the API ([guide, in Portuguese](docs/api.md): Google Sheets, Excel, Metabase, Looker Studio).
 - **Answers, not just numbers.** Goals and conversion rates by source, a funnel highlighting the step where most people drop off, buttons that appeared on screen that nobody clicked ("Ninguém clicou" / nobody clicked), and page sections that nobody reaches.
 - **Knows where visitors came from, even when apps hide it.** Clicking a bio link on Instagram opens the website inside the app's in-app browser, which often arrives as "direct". The kit recognizes this case, as well as `utm` parameters, ads (`gclid`, `fbclid`…), search engines, social networks, and AI tools like ChatGPT.
 - **Speed measured the way Google measures it.** LCP, INP, and CLS at p75, per site and per page, with zero configuration.

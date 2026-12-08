@@ -147,3 +147,4 @@ Só os passos 1, 3, 5 e 6 acima. Campo de velocidade ou de tempo também entra e
 - Anote em `CHANGELOG.md` (seção "Não lançado").
 - Mudou instalação, privacidade ou o que é coletado? Atualize o `README.md` (e o `README.en.md`, se for da parte de apresentação).
 - Mudou o visual do painel? Refaça os prints de `docs/` a partir de `painel/index.html?demo`.
+- Mudou um campo do JSON do relatório? Atualize a tabela de `docs/api.md` (o `teste-sql.mjs` roda o SQL de lá).
