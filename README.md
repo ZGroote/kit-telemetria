@@ -62,7 +62,7 @@ Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratu
 | **Qualidade** | LCP, INP e CLS em p75 por página e por aparelho × rede, tempo de carga, erros de JavaScript e arquivos que não carregaram |
 | **Mapa de calor** | Onde as pessoas clicam em cada página, por aparelho, inclusive fora de botões, sobre a página do site |
 | **CRM** | O CRM avisa o que a visita virou (proposta, contrato) e com que valor; entra como meta da visita, por fonte e campanha |
-| **Modo à vista** | O painel diz em que modo o site está (anônimo ou reconhecendo quem consentiu) e o que está desligado; cada opção das Configurações tem etiqueta de risco |
+| **Modo à vista** | O painel diz em que modo o site está (anônimo, privacidade máxima ou reconhecendo quem consentiu) e o que está desligado; cada opção das Configurações tem etiqueta de risco |
 | **Transparência** | Texto para a página de privacidade do site, montado da configuração real: o que é medido, por quantos dias fica, o modo atual e botões para não ser medido e para revogar |
 | **Painel** | Abre na aba Essencial (visitas, fontes, conversões e valor) e guarda o resto em abas com link próprio; comparação com o período anterior nos números principais, filtros por página, fonte e aparelho, período livre, CSV, tema claro e escuro, celular |
 | **Configurações** | Por site, sem código: ligar e desligar cada coleta, domínios permitidos e por quantos dias guardar |
@@ -392,6 +392,7 @@ Para cada site, sem mexer em código e sem republicar o site:
 | Velocidade | sem LCP, INP, CLS e tempo de carga |
 | Metas, funil e acontecimentos | `goal`, `etapa` e `evento` são ignorados |
 | Visitante do dia | sem o código diário: o painel não mostra "visitantes únicos" |
+| Privacidade máxima (modo estrito) | **ligada**: não envia fuso horário nem qualidade da rede, guarda só a língua do navegador (`pt`, não `pt-BR`) e deixa "Reconhecer quem volta" desligado. Página, origem, conversão e velocidade continuam. Para sites em que até fuso e rede pesam como dado de quem visita. Aparece no modo à vista e na página de transparência. |
 | Reconhecer quem volta | desligado (padrão), código no navegador ou impressão do aparelho, sempre com consentimento |
 | Domínios permitidos | os endereços de onde o site pode enviar dados (um por linha; lista vazia aceita qualquer origem, só para testes) |
 | Guardar dados por | dias até a limpeza automática |
@@ -497,7 +498,7 @@ Por isso:
   publica essas condições), mas confirme com quem cuida do jurídico do site.
 
 O que o kit **grava**: página, título, fonte/meio/campanha, tipo de aparelho, sistema, navegador, largura da tela,
-fuso horário e idioma do navegador, qualidade estimada da rede, posição dos cliques na página, nome dos campos de formulário alcançados,
+fuso horário e idioma do navegador, qualidade estimada da rede (no modo estrito, nem fuso nem rede, e do idioma só a língua), posição dos cliques na página, nome dos campos de formulário alcançados,
 o código do visitante do dia, tempo, rolagem, texto dos botões clicados e vistos, metas, etapas e acontecimentos
 (com as propriedades que você mandar), mensagens de erro e tempos de carregamento. Com "Reconhecer quem volta"
 ligado, também o código de quem consentiu.

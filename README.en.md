@@ -53,7 +53,7 @@ Data stays in **your** [Supabase](https://supabase.com) database on the free pla
 | **Quality** | LCP, INP, and CLS at p75 per page and per device × network, load time, JavaScript errors, and failed assets |
 | **Heatmap** | Where people click on each page, by device, including outside buttons, overlaid on the website page |
 | **CRM** | Your CRM reports what a visit turned into (proposal, contract) and its value; it counts as a goal of that visit, by source and campaign |
-| **Privacy mode at a glance** | The dashboard shows which mode the site runs in (anonymous, or recognizing those who consented) and what is turned off; every option in Settings has a risk label |
+| **Privacy mode at a glance** | The dashboard shows which mode the site runs in (anonymous, maximum privacy, or recognizing those who consented) and what is turned off; every option in Settings has a risk label |
 | **Transparency** | A section for the site's privacy page (in Portuguese), built from the real settings: what is measured, how many days it is kept, the current mode, and buttons to opt out and to revoke |
 | **Dashboard** | Opens on an Essential tab (visits, top sources, conversions, and value), with the rest in linkable tabs; comparison with previous period for key metrics, filters by page, source, and device, custom date range, CSV export, light and dark themes, mobile-friendly |
 | **Settings** | Per site, without code: toggle each collector on/off, allowed domains, and retention period in days |

@@ -71,6 +71,12 @@ assert.deepEqual(R.permitidoPelaConfig(C({ velocidade: false }), 'tempo', { ativ
 assert.deepEqual(R.permitidoPelaConfig(C({ tempo: false }), 'tempo', { ativo_s: 5, secoes: {}, lcp: 1 }), { lcp: 1 });
 assert.equal(R.permitidoPelaConfig(C({ tempo: false, velocidade: false }), 'tempo', { ativo_s: 5 }), null);
 assert.deepEqual(R.permitidoPelaConfig(C({}), 'view', { a: 1 }), { a: 1 });
+// privacidade máxima: sem fuso e sem rede, só a língua; nunca reconhece quem volta, mesmo se pedirem
+const vista = { disp: 'celular', fuso: 'America/Sao_Paulo', rede: '4g', idioma: 'pt-BR' };
+assert.deepEqual(R.permitidoPelaConfig(C({ estrito: true }), 'view', vista), { disp: 'celular', idioma: 'pt' });
+assert.deepEqual(R.permitidoPelaConfig(C({}), 'view', vista), vista, 'sem o modo estrito, nada muda');
+assert.equal(C({ estrito: true, identificar: 'id' }).identificar, 'off');
+assert.equal(C({ estrito: 'sim' }).estrito, false);
 for (const o of ['https://site.com.br', 'http://localhost:*', 'http://127.0.0.1:5500', 'https://www.a-b.com']) assert.ok(R.ORIGEM_VALIDA.test(o), o);
 for (const o of ['site.com', 'https://site.com/pagina', 'javascript:alert(1)', 'https://site.com:99999x', 'https://*.site.com']) assert.ok(!R.ORIGEM_VALIDA.test(o), o);
 console.log('ok — regras conferem');

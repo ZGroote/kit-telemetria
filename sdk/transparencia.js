@@ -29,6 +29,7 @@
       paginas: 'Quais páginas são abertas e o título delas. O endereço é gravado sem os parâmetros, exceto as etiquetas de campanha (utm_*).',
       origem: 'De onde a visita veio: busca, rede social, anúncio, outro site ou link etiquetado.',
       aparelho: 'Tipo de aparelho, sistema, navegador, largura da tela, fuso horário e idioma do navegador e qualidade estimada da rede.',
+      aparelhoEstrito: 'Tipo de aparelho, sistema, navegador, largura da tela e a língua do navegador (sem a região). Não medimos fuso horário nem qualidade da rede.',
       tempo: 'Quanto tempo a página fica aberta e em uso, até onde ela é rolada e quais partes aparecem na tela.',
       cliques: 'Onde as pessoas clicam e o texto dos botões e links clicados ou vistos. Nos formulários, só o nome dos campos alcançados, nunca o que foi digitado.',
       velocidade: 'A velocidade de carregamento e de resposta das páginas.',
@@ -39,6 +40,7 @@
       semCookieId: '; um código para reconhecer você só é guardado se você aceitar.',
       semCookieImpressao: '; se você aceitar ser reconhecido, guardamos também esse aceite.',
       modoOff: 'Anônimo entre dias: não reconhecemos quem volta ao site em outro dia.',
+      modoEstrito: 'Privacidade máxima: medimos o mínimo, não reconhecemos quem volta ao site em outro dia e não guardamos fuso horário nem qualidade da rede.',
       modoId: 'Reconhecendo só quem aceitou: se você aceitar, guardamos um código aleatório no seu navegador para reconhecer quando você voltar. Sem o seu aceite, nada disso acontece.',
       modoImpressao: 'Reconhecendo só quem aceitou: se você aceitar, reconhecemos quando você volta por características do aparelho (como tela, fuso e fontes instaladas), sem guardar nada nele. Sem o seu aceite, nada disso acontece.',
       intro: 'Medimos o uso do site para melhorá-lo. Este texto é gerado a partir da configuração atual da medição: lista só o que está ligado agora.',
@@ -68,6 +70,7 @@
       paginas: 'Which pages are opened and their titles. The address is stored without its parameters, except campaign tags (utm_*).',
       origem: 'Where the visit came from: search, social network, ad, another site or a tagged link.',
       aparelho: 'Device type, operating system, browser, screen width, the browser\'s time zone and language, and estimated network quality.',
+      aparelhoEstrito: 'Device type, operating system, browser, screen width and the browser\'s language (without the region). We do not measure time zone or network quality.',
       tempo: 'How long the page stays open and in use, how far it is scrolled and which parts appear on screen.',
       cliques: 'Where people click and the text of the buttons and links clicked or seen. In forms, only the names of the fields reached, never what was typed.',
       velocidade: 'How fast pages load and respond.',
@@ -78,6 +81,7 @@
       semCookieId: '; a code to recognize you is stored only if you agree.',
       semCookieImpressao: '; if you agree to be recognized, we also store that agreement.',
       modoOff: 'Anonymous across days: we do not recognize who comes back to the site on another day.',
+      modoEstrito: 'Maximum privacy: we measure the minimum, do not recognize who comes back to the site on another day, and do not store time zone or network quality.',
       modoId: 'Recognizing only those who agreed: if you agree, we store a random code in your browser to recognize you when you come back. Without your agreement, none of this happens.',
       modoImpressao: 'Recognizing only those who agreed: if you agree, we recognize you when you come back by characteristics of your device (such as screen, time zone and installed fonts), without storing anything on it. Without your agreement, none of this happens.',
       intro: 'We measure how the site is used in order to improve it. This text is generated from the current measurement settings: it lists only what is switched on now.',
@@ -165,7 +169,7 @@
       if (ct) alvo.append(ct);
       return;
     }
-    var medimos = [T.paginas, T.origem, T.aparelho];
+    var medimos = [T.paginas, T.origem, c.estrito ? T.aparelhoEstrito : T.aparelho];
     if (c.tempo) medimos.push(T.tempo);
     if (c.cliques) medimos.push(T.cliques);
     if (c.velocidade) medimos.push(T.velocidade);
@@ -174,16 +178,16 @@
     if (c.visitante_dia) medimos.push(T.visitanteDia);
 
     var naoFazemos = [
-      T.semCookie + (c.identificar === 'id' ? T.semCookieId : c.identificar === 'impressao' ? T.semCookieImpressao : '.'),
+      T.semCookie + (c.estrito ? '.' : c.identificar === 'id' ? T.semCookieId : c.identificar === 'impressao' ? T.semCookieImpressao : '.'),
       T.semIp, T.semDigitado
     ];
-    var modo = c.identificar === 'id' ? T.modoId : c.identificar === 'impressao' ? T.modoImpressao : T.modoOff;
+    var modo = c.estrito ? T.modoEstrito : c.identificar === 'id' ? T.modoId : c.identificar === 'impressao' ? T.modoImpressao : T.modoOff;
 
     var partes = [titulo, h('p', T.intro), h('h3', T.oQueMedimos), lista(medimos), h('p', T.mascara), h('h3', T.oQueNao), lista(naoFazemos)];
     if (c.visitante_dia) partes.push(h('p', T.sal));
     if (c.guardar_dias > 0) partes.push(h('h3', T.quantoTempo), h('p', T.guardamos(c.guardar_dias)));
     partes.push(h('h3', T.modoAtual), h('p', modo), h('h3', T.escolhas), escolhaMedir());
-    if (c.identificar === 'id' || c.identificar === 'impressao') partes.push(escolhaReconhecer());
+    if (!c.estrito && (c.identificar === 'id' || c.identificar === 'impressao')) partes.push(escolhaReconhecer());
     var ct = blocoContato();
     if (ct) partes.push(ct);
     partes.push(h('p', T.consultada + new Date().toLocaleString(alvo.lang) + '.'));

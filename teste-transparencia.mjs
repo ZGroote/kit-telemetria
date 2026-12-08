@@ -76,6 +76,14 @@ async function abrir(config, { status = 200, contato = 'mailto:dpo@site.teste', 
   assert.equal(await pg.locator('#telemetria-transparencia img, #telemetria-transparencia b').count(), 0);
   await c.close();
 }
+// 6b. Privacidade máxima: fala do que não mede (fuso, rede) e não oferece reconhecimento, mesmo com identificar no banco.
+{
+  const { c, texto } = await abrir({ ...TUDO, estrito: true, identificar: 'id' }, { guardado: { 'tel-consentimento': 'id' } });
+  const t = await texto();
+  for (const trecho of ['Privacidade máxima', 'Não medimos fuso horário nem qualidade da rede']) assert.ok(t.includes(trecho), trecho);
+  assert.ok(!t.includes('Reconhecendo') && !t.includes('ser reconhecido'), 'modo estrito não fala em reconhecer');
+  await c.close();
+}
 // 7. Idioma: navegador em inglês lê em inglês (com a mesma regra: desligado não aparece); data-idioma fixa;
 //    navegador em outra língua segue o lang da página; sem nada que sirva, português.
 {

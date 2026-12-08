@@ -155,18 +155,21 @@ export function origemDaVisita(d: Record<string, unknown>, ua: string): Origem {
 export type Config = {
   tempo: boolean; cliques: boolean; erros: boolean; velocidade: boolean; metas: boolean;
   visitante_dia: boolean; identificar: 'off' | 'id' | 'impressao';
+  // Privacidade máxima: sem fuso, sem qualidade da rede e só a língua do navegador (pt, não pt-BR); nunca reconhece quem volta.
+  estrito: boolean;
 };
 export const CONFIG_PADRAO: Config = {
-  tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off',
+  tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off', estrito: false,
 };
 // Junta o que veio (banco ou painel) com o padrão, aceitando só chaves e valores conhecidos.
 export function lerConfig(bruto: unknown): Config {
   const c = { ...CONFIG_PADRAO };
   const b = (bruto && typeof bruto === 'object' && !Array.isArray(bruto) ? bruto : {}) as Record<string, unknown>;
-  for (const k of ['tempo', 'cliques', 'erros', 'velocidade', 'metas', 'visitante_dia'] as const) {
+  for (const k of ['tempo', 'cliques', 'erros', 'velocidade', 'metas', 'visitante_dia', 'estrito'] as const) {
     if (typeof b[k] === 'boolean') c[k] = b[k] as boolean;
   }
   if (b.identificar === 'off' || b.identificar === 'id' || b.identificar === 'impressao') c.identificar = b.identificar;
+  if (c.estrito) c.identificar = 'off';
   return c;
 }
 const CAMPOS_TEMPO = ['ativo_s', 'rolagem', 'secoes'], CAMPOS_VELOCIDADE = ['lcp', 'cls', 'inp', 'ttfb', 'carga'];
@@ -179,6 +182,11 @@ export function permitidoPelaConfig(c: Config, tipo: string, dados: Record<strin
     if (!c.tempo && !c.velocidade) return null;
     const fora = [...(c.tempo ? [] : CAMPOS_TEMPO), ...(c.velocidade ? [] : CAMPOS_VELOCIDADE)];
     return Object.fromEntries(Object.entries(dados).filter(([k]) => !fora.includes(k)));
+  }
+  if (tipo === 'view' && c.estrito) {
+    const { fuso: _f, rede: _r, ...resto } = dados;
+    if (typeof resto.idioma === 'string') resto.idioma = resto.idioma.slice(0, 2).toLowerCase();
+    return resto;
   }
   return dados;
 }

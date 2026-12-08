@@ -82,7 +82,7 @@ A documentação não garante nada sozinha: as regras acima são conferidas a ca
 | 5. Sem URL com parâmetros | `teste-sdk.mjs` (cenário 1: o valor do `fbclid` não sai do navegador) |
 | 6. Nada digitado sai do navegador | `teste-sdk.mjs` (cenários 9 e 9b) |
 | 7. Painel sem `innerHTML` | CI: `grep` em `painel/index.html`, `sdk/telemetria.js` e `sdk/transparencia.js`; `teste-painel.mjs` abre o painel com um caminho malicioso e confere que não executa |
-| 8. Desligado = não coletado | `teste-sdk.mjs` (cenário 5), `teste-regras.mjs` e `teste.mjs` |
+| 8. Desligado = não coletado | `teste-sdk.mjs` (cenários 5 e 5b, modo estrito), `teste-regras.mjs` e `teste.mjs` |
 | Funções SQL fechadas para a chave pública | `teste-sql.mjs` |
 
 ## Rodar os testes

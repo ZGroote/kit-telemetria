@@ -15,6 +15,10 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
 
 ### Adicionado
+- [funções] [JS script, painel e transparencia.js] Privacidade máxima (modo estrito), nas Configurações: não envia
+  fuso horário nem qualidade da rede, guarda só a língua do navegador e trava "Reconhecer quem volta" em Desligado.
+  O script nem envia, o servidor descarta se chegar, e o modo à vista e a página de transparência dizem que está ligado.
+  Sem migração: fica em `projetos.config`.
 - [JS transparencia.js] Página de transparência em inglês: o idioma segue o navegador de quem visita (depois o `lang`
   da página; sem nenhum dos dois, português); `data-idioma="pt"` ou `"en"` fixa um deles.
 - [JS painel] Aviso do "direto": com mais de 70% das visitas como "direto" e nenhuma campanha, as abas Essencial e Origem

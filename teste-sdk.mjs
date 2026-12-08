@@ -104,6 +104,15 @@ async function cenarios() {
   assert.ok('ativo_s' in tempo && !('lcp' in tempo) && !('cls' in tempo));
   await t.c.close();
 }
+// 5b) privacidade máxima: fuso e rede nem saem do navegador; do idioma, só a língua
+{
+  const t = await abrir({ config: { ...TUDO, estrito: true } });
+  await t.fechar();
+  const v = t.eventos().find((e) => e.tipo === 'view').dados;
+  assert.ok(!('fuso' in v) && !('rede' in v), 'fuso ou rede saíram no modo estrito');
+  assert.match(v.idioma, /^[a-z]{2}$/i);
+  await t.c.close();
+}
 // 6) reconhecer quem volta: só depois de consentir; revogar para; sem identificação ligada, nada
 {
   const t = await abrir({ config: { ...TUDO, identificar: 'id' } });

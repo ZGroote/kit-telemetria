@@ -329,7 +329,7 @@ async function carregar() {
 
   const cfg = { ...Object.fromEntries(coleta.map(([id]) => [id, true])), identificar: 'off', ...(r.config || {}) };
   const desligado = coleta.filter(([id]) => cfg[id] === false).map(([, t]) => t);
-  const pseudo = cfg.identificar !== 'off';
+  const pseudo = !cfg.estrito && cfg.identificar !== 'off';
   const valorFonte = (f) => L('valor_por_fonte').find((x) => x.fonte === f.fonte && x.meio === f.meio)?.valor;
 
   // Formulário acionável: abandono por campo, a recusa mais comum e a comparação com o período anterior.
@@ -471,6 +471,7 @@ async function carregar() {
     relatorio.replaceChildren(
       h('p', { className: 'modo' + (pseudo ? ' pseudo' : '') }, h('strong', null, 'Modo: '),
         pseudo ? `reconhece quem volta (${cfg.identificar === 'id' ? 'código no navegador' : 'impressão do aparelho'}), só de quem consentiu. "Quem volta" é só dessas pessoas, não de todo o público.`
+          : cfg.estrito ? 'privacidade máxima (estrito): anônimo, sem cookie e sem IP, sem fuso horário e sem qualidade da rede, só a língua do navegador. Fuso e rede ficam vazios no painel.'
           : 'anônimo: sem cookie e sem IP; a mesma pessoa em dias diferentes conta de novo.',
         desligado.length ? ` Desligado: ${desligado.join(', ')}.` : ''),
       ...(feitas[aba] ??= abas[aba]().flat()));
@@ -650,7 +651,7 @@ async function abrirConfig() {
   try {
     const dados = DEMO ? {
       origens: ['https://exemplo.com.br', 'https://www.exemplo.com.br'], guardar_dias: 400,
-      config: { ...Object.fromEntries(coleta.map(([id]) => [id, true])), identificar: 'off' }
+      config: { ...Object.fromEntries(coleta.map(([id]) => [id, true])), identificar: 'off', estrito: false }
     } : await pedir(qs + '&config=1');
     if (n === seqConfig) montarConfig(dados, qs, n);
   } catch (e) {
@@ -670,8 +671,11 @@ function montarConfig(dados, qs, n, mensagem = '') {
       'chame Telemetria.consentir() no botão Aceitar do seu aviso de privacidade. Pela LGPD/GDPR você precisa informar isso na política de privacidade.',
       modo === 'impressao' ? h('small', null, 'Impressão menos precisa: aparelhos iguais viram uma pessoa só.') : '');
   };
-  const modo = dados.config.identificar || 'off';
+  const modo = dados.config.estrito ? 'off' : dados.config.identificar || 'off';
   explicar(modo);
+  // Privacidade máxima: trava "Reconhecer quem volta" em Desligado (o servidor também obriga).
+  const travar = (sim) => { for (const r of form.querySelectorAll('input[name=identificar]')) { r.disabled = sim; if (sim) r.checked = r.value === 'off'; } if (sim) explicar('off'); };
+  const estrito = h('input', { type: 'checkbox', name: 'estrito', checked: !!dados.config.estrito, onchange: () => travar(estrito.checked) });
   const opcao = (campo, titulo, dica, nivel) => h('label', null, campo, h('span', null, titulo, risco(nivel), h('small', null, dica)));
   const grupo = (titulo, controles, extra) => h('fieldset', null, h('legend', null, titulo),
     h('div', { className: 'config-opcoes' }, controles), extra);
@@ -682,6 +686,8 @@ function montarConfig(dados, qs, n, mensagem = '') {
   const form = h('form', null,
     grupo('Coletar', coleta.map(([id, titulo, dica, nivel]) =>
       opcao(h('input', { type: 'checkbox', name: id, checked: dados.config[id] }), titulo, dica, nivel))),
+    grupo('Nível de privacidade', [opcao(estrito, 'Privacidade máxima (modo estrito)',
+      'Não envia fuso horário nem qualidade da rede e guarda só a língua do navegador (pt, não pt-BR). Deixa "Reconhecer quem volta" desligado. Página, origem, conversão e velocidade continuam.', 'mais privado')]),
     grupo('Reconhecer quem volta', modos.map(([id, titulo, dica, nivel]) =>
       opcao(h('input', { type: 'radio', name: 'identificar', value: id, checked: modo === id, onchange: () => explicar(id) }), titulo, dica, nivel)), aviso),
     h('label', { className: 'config-campo' }, 'Domínios permitidos', origens,
@@ -689,6 +695,7 @@ function montarConfig(dados, qs, n, mensagem = '') {
     h('label', { className: 'config-campo' }, 'Guardar dados por', dias,
       h('small', null, 'De 1 a 3650 dias. Dados mais antigos são removidos.')),
     h('div', { className: 'config-acoes' }, salvar, cancelar, estado));
+  travar(estrito.checked);
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (salvar.disabled) return;
@@ -700,7 +707,8 @@ function montarConfig(dados, qs, n, mensagem = '') {
     const corpo = {
       origens: origens.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
       guardar_dias: dias.valueAsNumber,
-      config: { ...Object.fromEntries(coleta.map(([id]) => [id, valores.has(id)])), identificar: valores.get('identificar') }
+      config: { ...Object.fromEntries(coleta.map(([id]) => [id, valores.has(id)])), estrito: estrito.checked,
+        identificar: estrito.checked ? 'off' : valores.get('identificar') }
     };
     for (const campo of form.elements) campo.disabled = campo !== cancelar;
     estado.className = 'dica';
@@ -714,6 +722,7 @@ function montarConfig(dados, qs, n, mensagem = '') {
       estado.textContent = e.message;
     } finally {
       for (const campo of form.elements) campo.disabled = false;
+      travar(estrito.checked);
     }
   };
   conteudoConfig.replaceChildren(form);

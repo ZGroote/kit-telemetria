@@ -106,6 +106,27 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.match(await t.pg.textContent('#configuracoes'), /Salvo/);
   await t.c.close();
 }
+// 4b) privacidade máxima: trava "Reconhecer quem volta" em Desligado, salva e aparece no modo à vista
+{
+  const t = await abrir();
+  await entrar(t.pg);
+  await t.pg.click('text=Configurações'); await t.pg.waitForTimeout(300);
+  await t.pg.check('input[name=identificar][value=id]');
+  await t.pg.check('input[name=estrito]');
+  assert.ok(await t.pg.isDisabled('input[name=identificar][value=id]'), 'reconhecer fica travado');
+  assert.ok(await t.pg.isChecked('input[name=identificar][value=off]'));
+  await t.pg.click('text=Salvar'); await t.pg.waitForTimeout(300);
+  const { corpo } = t.ultimo();
+  assert.equal(corpo.config.estrito, true); assert.equal(corpo.config.identificar, 'off');
+  assert.ok(await t.pg.isDisabled('input[name=identificar][value=id]'), 'continua travado depois de salvar');
+  await t.pg.uncheck('input[name=estrito]');
+  assert.ok(!(await t.pg.isDisabled('input[name=identificar][value=id]')), 'destrava ao desmarcar');
+  await t.c.close();
+  const antes = REL.config; REL.config = { estrito: true, identificar: 'off' };
+  const t2 = await abrir(); await entrar(t2.pg);
+  assert.match(await t2.pg.textContent('.modo'), /privacidade máxima \(estrito\)/);
+  await t2.c.close(); REL.config = antes;
+}
 // 5) chave trocada no servidor: o painel volta para a entrada em vez de quebrar
 {
   const t = await abrir({ erro401: true });

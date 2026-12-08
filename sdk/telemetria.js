@@ -85,7 +85,7 @@
   // ---- configurações do projeto (aba Configurações do painel) ----
   // Começa com tudo ligado e sem identificação; a resposta do servidor ajusta. O servidor também descarta
   // o que estiver desligado, então um envio feito antes da resposta chegar não fura a configuração.
-  var cfg = { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, identificar: 'off' };
+  var cfg = { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, identificar: 'off', estrito: false };
   var cfgChegou = false, consentiuAntes = false;
   function aplicarConfig(c) {
     for (var k in cfg) if (c && typeof c[k] === typeof cfg[k]) cfg[k] = c[k];
@@ -112,6 +112,7 @@
       if (!cfg.tempo) { delete d.ativo_s; delete d.rolagem; delete d.secoes; }
       if (!cfg.velocidade) { delete d.lcp; delete d.cls; delete d.inp; delete d.ttfb; delete d.carga; }
     }
+    if (t === 'view' && cfg.estrito) { delete d.fuso; delete d.rede; d.idioma = String(d.idioma).slice(0, 2); }   // privacidade máxima
     return true;
   }
   // Outra aba revogou (ou limpou os dados do site): para de identificar aqui também; consentiu: liga.
