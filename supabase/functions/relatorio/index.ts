@@ -6,8 +6,9 @@
 //   GET  /relatorio?projeto=meu-site&config=1        -> { origens, guardar_dias, config }
 //   POST /relatorio?projeto=meu-site  { origens?, guardar_dias?, config? }  -> salva (aba Configurações)
 //   POST /relatorio?projeto=meu-site&resultado=1  { visita, nome, valor? }  -> o CRM avisa o que a visita virou
+//   POST /relatorio?projeto=meu-site&alertas=teste                -> manda uma mensagem de teste ao webhook salvo
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
-import { ORIGEM_VALIDA, lerConfig, texto } from '../_shared/regras.ts';
+import { ORIGEM_VALIDA, enviarAlertas, lerConfig, texto, urlValida } from '../_shared/regras.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -55,6 +56,20 @@ Deno.serve(async (req) => {
   }
   if (!iguais(chave, SEGREDO)) return json({ erro: 'chave inválida' }, 401);
 
+  // ---- teste do webhook de alertas (Configurações → Alertas → Enviar teste) ----
+  if (q('alertas')) {
+    const id = q('projeto');
+    if (req.method !== 'POST' || !id) return json({ erro: 'use POST com projeto' }, 400);
+    const { data, error } = await db.from('projetos').select('alertas').eq('id', id).maybeSingle();
+    if (error) { console.error('alertas:', error.message); return json({ erro: 'falha ao consultar' }, 500); }
+    const webhook = data?.alertas?.webhook;
+    if (!webhook) return json({ erro: 'salve um endereço de webhook primeiro' }, 400);
+    const t = `Telemetria · ${id}: teste. Os alertas deste projeto vão chegar aqui.`;
+    const ok = await enviarAlertas(webhook, { text: t, content: t, allowed_mentions: { parse: [] }, projeto: id, teste: true, alertas: [] })
+      .catch((e) => { console.error('alertas:', (e as Error).message); return false; });
+    return ok ? json({ ok: true }) : json({ erro: 'o webhook não aceitou o envio (confira o endereço)' }, 502);
+  }
+
   // ---- configurações de um projeto ----
   if (q('config') || req.method === 'POST') {
     const id = q('projeto');
@@ -76,14 +91,23 @@ Deno.serve(async (req) => {
         mudar.guardar_dias = d;
       }
       if (b.config !== undefined) mudar.config = lerConfig(b.config);
+      if (b.alertas !== undefined) {
+        const a = (b.alertas ?? {}) as Record<string, unknown>;
+        const webhook = typeof a.webhook === 'string' ? a.webhook.trim() : '';
+        const painel = typeof a.painel === 'string' ? a.painel.trim() : '';
+        if ((webhook && !urlValida(webhook)) || (painel && !urlValida(painel))) {
+          return json({ erro: 'endereço do webhook inválido: use https://… (até 500 caracteres)' }, 400);
+        }
+        mudar.alertas = webhook ? (painel ? { webhook, painel } : { webhook }) : {};
+      }
       if (!Object.keys(mudar).length) return json({ erro: 'nada para salvar' }, 400);
       const { error } = await db.from('projetos').update(mudar).eq('id', id);
       if (error) { console.error('config:', error.message); return json({ erro: 'falha ao salvar' }, 500); }
     }
-    const { data, error } = await db.from('projetos').select('origens, guardar_dias, config').eq('id', id).maybeSingle();
+    const { data, error } = await db.from('projetos').select('origens, guardar_dias, config, alertas').eq('id', id).maybeSingle();
     if (error) { console.error('config:', error.message); return json({ erro: 'falha ao consultar' }, 500); }
     if (!data) return json({ erro: 'projeto não existe' }, 404);
-    return json({ origens: data.origens, guardar_dias: data.guardar_dias, config: lerConfig(data.config) });
+    return json({ origens: data.origens, guardar_dias: data.guardar_dias, config: lerConfig(data.config), alertas: data.alertas ?? {} });
   }
   const dias = Math.min(Math.max(parseInt(q('dias') ?? '30', 10) || 30, 1), 400);
   const ate = q('ate') ? new Date(q('ate')!) : new Date();

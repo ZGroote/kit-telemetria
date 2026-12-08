@@ -17,7 +17,7 @@ REL.paginas[0].caminho = '/<img src=x onerror="window.__xss=1">';
 REL.fontes.push({ fonte: '=HYPERLINK("http://golpe.invalid")', meio: 'indicacao', sessoes: 1, visitantes: 1, conversoes: 0 });
 
 // Abre o painel com a API simulada; devolve os pedidos feitos a ela.
-async function abrir({ chave = 'k1', erro401 = false } = {}) {
+async function abrir({ chave = 'k1', erro401 = false, url = PAINEL } = {}) {
   const c = await navegador.newContext({ acceptDownloads: true });
   const pedidos = [];
   let config = { origens: ['https://exemplo.com.br'], guardar_dias: 400, config: { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off' } };
@@ -27,13 +27,14 @@ async function abrir({ chave = 'k1', erro401 = false } = {}) {
     const json = (b, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(b), headers: { 'access-control-allow-origin': '*' } });
     if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'x-chave, content-type', 'access-control-allow-methods': 'GET, POST' } });
     if (erro401 || q.headers()['x-chave'] !== chave) return json({ erro: 'chave inválida' }, 401);
+    if (u.searchParams.get('alertas')) return json({ ok: true });
     if (q.method() === 'POST') { config = { ...config, ...corpo }; return json(config); }
     if (u.searchParams.get('config')) return json(config);
-    if (!u.searchParams.get('projeto')) return json([{ id: 'meu-site', nome: 'Meu site', sessoes: 8840 }]);
+    if (!u.searchParams.get('projeto')) return json([{ id: 'meu-site', nome: 'Meu site', sessoes: 8840 }, { id: 'outro', nome: 'Outro', sessoes: 3 }]);
     return json(REL);
   });
   const pg = await c.newPage();
-  await pg.goto(PAINEL);
+  await pg.goto(url);
   return { c, pg, pedidos, ultimo: () => pedidos.at(-1) };
 }
 const entrar = async (pg, servidor = 'abc123', chave = 'k1') => {
@@ -126,6 +127,30 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   const t2 = await abrir(); await entrar(t2.pg);
   assert.match(await t2.pg.textContent('.modo'), /privacidade máxima \(estrito\)/);
   await t2.c.close(); REL.config = antes;
+}
+// 4c) alertas: salva o webhook (com o endereço do painel, se for http/https), testa só o que está salvo;
+//     o link do alerta (?projeto=…#aba) abre o projeto e a aba certos
+{
+  const t = await abrir();
+  await entrar(t.pg);
+  await t.pg.click('text=Configurações'); await t.pg.waitForTimeout(300);
+  await t.pg.click('text=Enviar teste');
+  assert.match(await t.pg.textContent('#configuracoes'), /Salve o endereço antes de testar/);
+  await t.pg.fill('input[name=webhook]', 'https://hooks.exemplo/abc');
+  await t.pg.click('text=Salvar'); await t.pg.waitForTimeout(300);
+  assert.deepEqual(t.ultimo().corpo.alertas, { webhook: 'https://hooks.exemplo/abc', painel: '' }, 'aberto do computador (file://): sem link');
+  await t.pg.click('text=Enviar teste'); await t.pg.waitForTimeout(300);
+  assert.equal(t.ultimo().metodo, 'POST'); assert.equal(t.ultimo().params.alertas, 'teste');
+  assert.match(await t.pg.textContent('#configuracoes'), /Teste enviado/);
+  await t.pg.fill('input[name=webhook]', '');
+  await t.pg.click('text=Salvar'); await t.pg.waitForTimeout(300);
+  assert.equal(t.ultimo().corpo.alertas.webhook, '', 'vazio desliga');
+  await t.c.close();
+  const t2 = await abrir({ url: PAINEL + '?projeto=outro#qualidade' });
+  await entrar(t2.pg);
+  assert.equal(t2.ultimo().params.projeto, 'outro');
+  assert.ok((await titulos(t2.pg)).includes('Velocidade (Web Vitals)'), 'aba Qualidade');
+  await t2.c.close();
 }
 // 5) chave trocada no servidor: o painel volta para a entrada em vez de quebrar
 {

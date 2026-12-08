@@ -452,6 +452,7 @@ Para cada site, sem mexer em código e sem republicar o site:
 | Reconhecer quem volta | desligado (padrão), código no navegador ou impressão do aparelho, sempre com consentimento |
 | Domínios permitidos | os endereços de onde o site pode enviar dados (um por linha; lista vazia aceita qualquer origem, só para testes) |
 | Guardar dados por | dias até a limpeza automática |
+| Alertas (webhook) | vazio = sem avisos. Veja "Alertas" abaixo |
 
 O que estiver desligado **nem sai do navegador** do visitante (o script lê as configurações uma vez por aba) e,
 se chegar mesmo assim, o servidor descarta. O servidor passa a obedecer em até 1 minuto. No navegador, uma aba
@@ -507,6 +508,57 @@ No painel, cada resultado aparece em **Metas** com o valor somado, e a tabela **
 passa a ser dado pessoal. Avise no formulário (ex.: "usamos o registro desta visita para saber como você nos
 encontrou") e cite na política de privacidade.
 
+### Alertas: o kit avisa quando algo muda de verdade (opcional)
+
+Em vez de abrir o painel todo dia, receba um aviso no Slack, Discord, Google Chat, Telegram, WhatsApp ou e-mail
+quando:
+
+| Aviso | Quando dispara |
+|---|---|
+| **Conversão caiu** | a taxa de conversão do site caiu pelo menos 20% em relação ao período anterior de mesmo tamanho, com 100 visitas ou mais em cada um e uma queda grande demais para ser acaso |
+| **Página lenta** | o LCP p75 de uma página passou de 2,5 s nas duas metades do período (não foi um dia ruim), com 30 medições ou mais em cada metade |
+| **Erro novo** | um erro de JavaScript que nunca tinha aparecido já atingiu 3 visitas |
+
+**Guarda contra ruído.** Com 33 visitas, uma "queda de 10%" são 3 pessoas: alerta assim ensina a ignorar alerta.
+O período é de 7 dias; com menos de 100 visitas, ele cresce para 14 e depois 28 dias. Sem volume nem assim, o kit
+fica quieto. Cada problema avisa **uma vez** e só volta a avisar depois de resolvido. A verificação acontece no máximo
+1 vez por hora, enquanto o site recebe visitas (sem servidor extra, sem agendador).
+
+**Ligar:** Configurações → Alertas (webhook) → cole o endereço → Salvar → **Enviar teste**.
+
+| Onde receber | Endereço a colar |
+|---|---|
+| Slack | Apps → *Incoming Webhooks* → escolha o canal (`https://hooks.slack.com/services/…`) |
+| Discord | Configurações do canal → Integrações → Webhooks → Novo webhook → Copiar URL |
+| Google Chat | No espaço: Apps e integrações → Webhooks |
+| n8n | Nó **Webhook** (método POST) → *Production URL*. Ligue a um nó de Telegram, WhatsApp ou e-mail com a mensagem `{{ $json.body.text }}` |
+| Make | Módulo **Webhooks → Custom webhook** → copie o endereço; o **Enviar teste** ensina o formato ao Make |
+| Zapier | **Webhooks by Zapier → Catch Hook** → copie o endereço |
+
+O aviso é um `POST` com JSON. `text` (Slack, Google Chat) e `content` (Discord) trazem a mensagem pronta;
+`alertas` traz os números, para montar a sua:
+
+```json
+{
+  "text": "Telemetria · loja\n• Conversão caiu de 4,2% para 2,1% (últimos 7 dias: 312 visitas; 7 dias antes: 298). https://…/painel/?projeto=loja#conversao",
+  "content": "(o mesmo texto)",
+  "projeto": "loja",
+  "alertas": [
+    { "regra": "conversao", "dias": 7, "de": 4.2, "para": 2.1, "n": 312, "n_anterior": 298, "texto": "Conversão caiu…", "link": "https://…#conversao" },
+    { "regra": "lcp", "caminho": "/precos", "dias": 7, "de": 2100, "para": 3400, "n": 80, "texto": "…", "link": "https://…#qualidade" },
+    { "regra": "erro", "caminho": "/checkout", "mensagem": "TypeError: …", "fonte": "app.js:12", "n": 3, "primeira": "2026-12-07T14:34:46Z", "texto": "…", "link": "…" }
+  ]
+}
+```
+
+- O **link** leva à aba certa do painel, no projeto certo, quando o painel está publicado num endereço (GitHub Pages,
+  seu domínio): ele guarda o próprio endereço ao salvar. Aberto do computador (`file://`), o aviso vai sem link.
+- O endereço do webhook é um segredo (quem tem, posta no seu canal): fica só no banco, nunca vai para a coleta pública.
+- Mensagem de erro e página vêm do navegador de quem visita, e qualquer um pode inventar: no texto pronto, o kit
+  tira menções (`@everyone`), links disfarçados e blocos de código. O original segue em `alertas`.
+- Privacidade: o aviso só leva números somados, páginas e mensagens de erro; nada de quem visitou.
+- Se o envio falhar (webhook fora do ar), o aviso não fica marcado e a verificação seguinte tenta de novo.
+
 ### Ler os dados por programa (API)
 
 O guia completo, com o significado de cada campo, receitas para Google Planilhas e Excel e acesso só-leitura
@@ -518,7 +570,8 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 - Sem `projeto=`, devolve a lista de projetos.
 - Período: `dias` (1 a 400) **ou** `desde` e `ate` em ISO (`2026-11-01T03:00:00Z`).
 - Filtros: `caminho=/precos` (visitas que passaram pela página), `fonte=instagram`, `disp=celular`.
-- Configurações: `GET ?projeto=loja&config=1` lê; `POST ?projeto=loja` com `{ origens, guardar_dias, config }` (JSON) salva. Os dois exigem a mesma chave.
+- Configurações: `GET ?projeto=loja&config=1` lê; `POST ?projeto=loja` com `{ origens, guardar_dias, config, alertas }` (JSON) salva. Os dois exigem a mesma chave. `alertas` é `{ webhook, painel }` (`webhook` vazio desliga).
+- Teste dos alertas: `POST ?projeto=loja&alertas=teste` manda uma mensagem ao webhook salvo.
 - Resultado do CRM: `POST ?projeto=loja&resultado=1` com `{ visita, nome, valor }` (veja "Ligar com o CRM").
 
 O JSON traz `resumo`, `anterior`, `pessoas` (null se a identificação opcional estiver desligada), `por_dia`, `fontes`, `campanhas`, `dispositivos`, `paginas`, `vitals`,

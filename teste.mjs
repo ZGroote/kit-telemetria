@@ -2,8 +2,11 @@
 // Uso: TEL_URL=https://SEU-PROJETO.supabase.co TEL_CHAVE=<chave do relatório> node teste.mjs
 //      (ou contra o Supabase local: TEL_URL=http://127.0.0.1:54321; é o que o CI faz)
 //      Servidor próprio (servidor/): some TEL_SERVIDOR=1, que confere também o IP vindo só da conexão ou do Caddy.
+//      Com ALERTAS_MINUTOS=0 no servidor, TEL_ALERTAS=1 recebe o webhook de alertas numa porta desta máquina
+//      (ou TEL_ALERTAS=host.docker.internal, se as funções rodam no Docker, como no Supabase local).
 // Usa só o projeto "teste" (criado pela migração). Leva ~1 minuto: espera a coleta reler as configurações.
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 
 const BASE = `${process.env.TEL_URL}/functions/v1`;
 const CHAVE = process.env.TEL_CHAVE;
@@ -129,7 +132,24 @@ assert.equal(typeof original.config.cliques, 'boolean');
 assert.equal((await cfgReq({ origens: ['site-sem-protocolo.com'] })).status, 400, 'domínio inválido');
 assert.equal((await cfgReq({ guardar_dias: 0 })).status, 400, 'dias inválidos');
 assert.equal((await fetch(cfgUrl, { method: 'POST', headers: { 'x-chave': 'errada' }, body: '{}' })).status, 401);
+assert.equal((await cfgReq({ alertas: { webhook: 'hooks.sem-protocolo.com' } })).status, 400, 'webhook inválido');
+assert.equal(typeof original.alertas, 'object', 'config devolve os alertas (só com a chave)');
+assert.equal(JSON.stringify(await (await fetch(`${BASE}/coletar?projeto=teste`)).json()).includes('webhook'), false, 'webhook nunca vai para a coleta pública');
+// webhook de mentira nesta máquina: guarda o que chegar
+const recebidos = [];
+const ouvinte = process.env.TEL_ALERTAS && createServer(async (req, res) => {
+  let b = ''; for await (const x of req) b += x;
+  recebidos.push(JSON.parse(b)); res.end('ok');
+});
+const hostAlertas = process.env.TEL_ALERTAS === '1' ? '127.0.0.1' : process.env.TEL_ALERTAS;
+if (ouvinte) await new Promise((r) => ouvinte.listen(0, hostAlertas === '127.0.0.1' ? '127.0.0.1' : '0.0.0.0', r));
 try {
+  if (ouvinte) {
+    assert.equal((await cfgReq({ alertas: { webhook: `http://${hostAlertas}:${ouvinte.address().port}/gancho`, painel: 'https://painel.invalid/' } })).status, 200);
+    const t = await fetch(cfgUrl + '&alertas=teste', { method: 'POST', headers: { 'x-chave': CHAVE } });
+    assert.equal(t.status, 200, 'teste do webhook');
+    assert.equal(recebidos.at(-1).teste, true); assert.match(recebidos.at(-1).text, /teste/);
+  }
   // limita os domínios do "teste" a um só e desliga cliques e metas (tudo é devolvido no finally)
   const OK = 'https://permitido.teste';
   const salvo = await (await cfgReq({ origens: [OK], config: { ...original.config, cliques: false, metas: false, identificar: 'id' } })).json();
@@ -152,7 +172,25 @@ try {
   assert.equal(await coletar(id('sessaok'), [v2(id('pvk1'), c('/pessoa'), {})], { pessoa: 'p' + run + 'abc', origem: OK }), 204);
   assert.equal(await coletar(id('sessaol'), [v2(id('pvl1'), c('/pessoa'), {})], { pessoa: 'Inválido!', origem: OK }), 204);
   assert.deepEqual((await pedir(`dias=1&caminho=${encodeURIComponent(c('/pessoa'))}`)).pessoas, { pessoas: 1, voltaram: 0, visitas_reconhecidas: 1 });
+  if (ouvinte) {
+    // erro novo em 3 visitas: a própria coleta verifica e avisa (depois de responder), uma vez só
+    const msg = `TypeError: alerta ${run}`;
+    const erroEm = async (i) => {
+      assert.equal(await coletar(id('sessaoal' + i), [{ tipo: 'erro', pv: id('pval' + i), caminho: c('/alerta'), dados: { msg, fonte: 'app.js:9' } }], { origem: OK }), 204);
+      await new Promise((r) => setTimeout(r, 1500));   // a verificação roda depois da resposta
+    };
+    const doErro = () => recebidos.flatMap((r) => r.alertas ?? []).filter((a) => a.regra === 'erro' && a.mensagem === msg);
+    await erroEm(1); await erroEm(2);
+    assert.equal(doErro().length, 0, 'em 2 visitas ainda não avisa');
+    await erroEm(3);
+    assert.equal(doErro().length, 1, 'na 3ª visita avisa');
+    await erroEm(4);
+    assert.equal(doErro().length, 1, 'e não repete enquanto o erro continuar');
+    assert.ok(doErro()[0].n >= 3); assert.equal(doErro()[0].link, 'https://painel.invalid/?projeto=teste#qualidade');
+    assert.ok(recebidos.some((r) => r.text.includes(msg) && r.content === r.text), 'texto pronto para Slack e Discord');
+  }
 } finally {
-  await cfgReq({ origens: original.origens, config: original.config });   // devolve como estava
+  await cfgReq({ origens: original.origens, config: original.config, ...(ouvinte ? { alertas: original.alertas } : {}) });   // devolve como estava
+  ouvinte?.close();
 }
 console.log('ok — relatório confere');

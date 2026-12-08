@@ -3,7 +3,9 @@
 // -> limite de envios por minuto -> só os campos conhecidos de cada tipo.
 // O IP nunca é gravado: entra só no código do visitante do dia, calculado no banco (função porteiro).
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
-import { TIPOS, de, eRobo, lerConfig, limpar, origemDaVisita, permitidoPelaConfig, texto, type Config } from '../_shared/regras.ts';
+import {
+  TIPOS, de, eRobo, enviarAlertas, lerConfig, limpar, mensagemAlertas, origemDaVisita, permitidoPelaConfig, texto, type Config,
+} from '../_shared/regras.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -12,19 +14,38 @@ const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SE
 // porque operadoras de celular põem muita gente atrás do mesmo IP.
 const LIMITE_VISITANTE = Number(Deno.env.get('LIMITE_VISITANTE') ?? 200);
 const LIMITE_IP = Number(Deno.env.get('LIMITE_IP') ?? 1000);
+const ALERTAS_MINUTOS = Number(Deno.env.get('ALERTAS_MINUTOS') ?? 60);
 
 const ID = /^[a-z0-9]{8,40}$/;
 
 // origens e configurações de cada projeto, relidas do banco no máximo 1x por minuto
-let cache = { t: 0, projetos: new Map<string, { origens: string[]; config: Config; guardar_dias: number }>() };
+let cache = { t: 0, projetos: new Map<string, { origens: string[]; config: Config; guardar_dias: number; alertas: boolean }>() };
 async function projetoDe(projeto: string) {
   if (Date.now() - cache.t > 60_000) {
-    const { data, error } = await db.from('projetos').select('id, origens, config, guardar_dias');
+    const { data, error } = await db.from('projetos').select('id, origens, config, guardar_dias, alertas');
     if (error) throw error;
-    cache = { t: Date.now(), projetos: new Map(data.map((p) => [p.id, { origens: p.origens, config: lerConfig(p.config), guardar_dias: p.guardar_dias }])) };
+    cache = { t: Date.now(), projetos: new Map(data.map((p) => [p.id, {
+      origens: p.origens, config: lerConfig(p.config), guardar_dias: p.guardar_dias, alertas: !!p.alertas?.webhook,
+    }])) };
   }
   return cache.projetos.get(projeto);
 }
+// Alertas (migração alertas.sql): o banco diz se é a vez e o que é novo; o aviso só fica em silêncio depois que
+// o webhook recebeu (se falhar, a próxima verificação tenta de novo).
+// ponytail: verifica dentro de uma coleta, no máximo 1x por hora por projeto (como a faxina); site sem visita não verifica.
+async function verificarAlertas(projeto: string) {
+  const { data, error } = await db.rpc('alertas_verificar', { p_projeto: projeto, p_intervalo: `${ALERTAS_MINUTOS} minutes` });
+  if (error) throw error;
+  if (!data?.alertas?.length) return;
+  if (!await enviarAlertas(data.webhook, mensagemAlertas(projeto, data.alertas, data.painel))) throw new Error('o webhook recusou');
+  const { error: e } = await db.rpc('alertas_confirmar', { p_projeto: projeto, p_alertas: data.alertas });
+  if (e) throw e;
+}
+// Depois da resposta: quem visita não espera. No Supabase, o EdgeRuntime.waitUntil mantém a função viva até acabar.
+const depois = (p: Promise<unknown>) => {
+  const q = p.catch((err) => console.error('alertas:', (err as Error).message));
+  (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime?.waitUntil(q);
+};
 const aceita = (lista: string[], origem: string) =>
   !lista.length || lista.some((p) => (p.endsWith('*') ? origem.startsWith(p.slice(0, -1)) : origem === p));
 
@@ -106,6 +127,7 @@ Deno.serve(async (req) => {
       const { error: erroInsert } = await db.from('eventos').insert(linhas);
       if (erroInsert) throw erroInsert;
     }
+    if (proj.alertas) depois(verificarAlertas(projeto));
     return resp(204);
   } catch (err) {
     console.error('coletar:', (err as Error).message);

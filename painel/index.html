@@ -255,7 +255,8 @@ async function iniciar() {
     fecharConfig();
     return relatorio.replaceChildren(h('p', { className: 'vazio' }, 'Nenhum projeto ainda.'));
   }
-  const atual = $('projeto').value || prefs.projeto;
+  // ?projeto=… vem do link de um alerta
+  const atual = $('projeto').value || new URLSearchParams(location.search).get('projeto') || prefs.projeto;
   $('projeto').replaceChildren(...projetos.map((p) => h('option', { value: p.id, textContent: `${p.nome} (${num(p.sessoes, 0)})` })));
   if (projetos.some((p) => p.id === atual)) $('projeto').value = atual;
   if (!painelConfig.hidden && painelConfig.dataset.projeto !== $('projeto').value) abrirConfig();
@@ -651,7 +652,7 @@ async function abrirConfig() {
   try {
     const dados = DEMO ? {
       origens: ['https://exemplo.com.br', 'https://www.exemplo.com.br'], guardar_dias: 400,
-      config: { ...Object.fromEntries(coleta.map(([id]) => [id, true])), identificar: 'off', estrito: false }
+      config: { ...Object.fromEntries(coleta.map(([id]) => [id, true])), identificar: 'off', estrito: false }, alertas: {}
     } : await pedir(qs + '&config=1');
     if (n === seqConfig) montarConfig(dados, qs, n);
   } catch (e) {
@@ -681,6 +682,21 @@ function montarConfig(dados, qs, n, mensagem = '') {
     h('div', { className: 'config-opcoes' }, controles), extra);
   const origens = h('textarea', { name: 'origens', rows: 3, value: dados.origens.join('\n') });
   const dias = h('input', { name: 'guardar_dias', type: 'number', min: 1, max: 3650, step: 1, required: true, value: dados.guardar_dias });
+  const salvo = dados.alertas?.webhook || '';
+  const webhook = h('input', { name: 'webhook', type: 'url', maxLength: 500, value: salvo,
+    placeholder: 'https://hooks.slack.com/… · Discord · n8n · Make · Zapier' });
+  const testar = h('button', { type: 'button', onclick: async () => {
+    estado.className = 'dica';
+    if (DEMO) return estado.textContent = 'Modo demonstração: nada é enviado.';
+    if (!salvo || webhook.value.trim() !== salvo) return estado.textContent = 'Salve o endereço antes de testar.';
+    estado.textContent = 'Enviando teste…';
+    try {
+      await pedir(qs + '&alertas=teste', { method: 'POST' });
+      estado.textContent = 'Teste enviado: confira se a mensagem chegou.';
+    } catch (e) {
+      if (e.message !== 'chave') { estado.className = 'ruim'; estado.textContent = e.message; }
+    }
+  } }, 'Enviar teste');
   const salvar = h('button', { type: 'submit' }, 'Salvar');
   const cancelar = h('button', { type: 'button', onclick: () => { fecharConfig(); botaoConfig.focus(); } }, 'Cancelar');
   const form = h('form', null,
@@ -694,7 +710,9 @@ function montarConfig(dados, qs, n, mensagem = '') {
       h('small', null, 'Um por linha. Ex.: https://meusite.com.br, https://www.meusite.com.br ou http://localhost:* para testes. Lista vazia aceita qualquer origem.')),
     h('label', { className: 'config-campo' }, 'Guardar dados por', dias,
       h('small', null, 'De 1 a 3650 dias. Dados mais antigos são removidos.')),
-    h('div', { className: 'config-acoes' }, salvar, cancelar, estado));
+    h('label', { className: 'config-campo' }, 'Alertas (webhook)', webhook,
+      h('small', null, 'Avisa quando a conversão cai, uma página fica lenta ou aparece erro de JavaScript novo. Só com volume suficiente (100 visitas e 7 dias) e uma vez por problema. Vazio = desligado.')),
+    h('div', { className: 'config-acoes' }, salvar, testar, cancelar, estado));
   travar(estrito.checked);
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -708,7 +726,10 @@ function montarConfig(dados, qs, n, mensagem = '') {
       origens: origens.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
       guardar_dias: dias.valueAsNumber,
       config: { ...Object.fromEntries(coleta.map(([id]) => [id, valores.has(id)])), estrito: estrito.checked,
-        identificar: estrito.checked ? 'off' : valores.get('identificar') }
+        identificar: estrito.checked ? 'off' : valores.get('identificar') },
+      // o endereço deste painel vai junto, para o link de cada alerta (aberto do computador, file://, não há link)
+      alertas: { webhook: webhook.value.trim(),
+        painel: /^https?:$/.test(location.protocol) ? location.origin + location.pathname : dados.alertas?.painel || '' }
     };
     for (const campo of form.elements) campo.disabled = campo !== cancelar;
     estado.className = 'dica';

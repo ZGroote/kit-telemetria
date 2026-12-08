@@ -79,4 +79,24 @@ assert.equal(C({ estrito: true, identificar: 'id' }).identificar, 'off');
 assert.equal(C({ estrito: 'sim' }).estrito, false);
 for (const o of ['https://site.com.br', 'http://localhost:*', 'http://127.0.0.1:5500', 'https://www.a-b.com']) assert.ok(R.ORIGEM_VALIDA.test(o), o);
 for (const o of ['site.com', 'https://site.com/pagina', 'javascript:alert(1)', 'https://site.com:99999x', 'https://*.site.com']) assert.ok(!R.ORIGEM_VALIDA.test(o), o);
+// alertas: mensagem para Slack/Discord/n8n, link para a aba certa, e o texto vindo do visitante sem menção nem link disfarçado
+assert.ok(R.urlValida('https://hooks.slack.com/services/x') && R.urlValida('http://n8n:5678/webhook/y'));
+assert.ok(!R.urlValida('ftp://x') && !R.urlValida('hooks.slack.com') && !R.urlValida('https://x/' + 'a'.repeat(500)));
+const m = R.mensagemAlertas('loja', [
+  { regra: 'conversao', chave: 'site', dias: 7, de: 4.2, para: 2.1, n: 312, n_anterior: 298 },
+  { regra: 'lcp', chave: '/precos', caminho: '/precos', dias: 7, de: 2100, para: 3400, n: 80 },
+  { regra: 'erro', chave: 'x', caminho: '/c', dias: 7, n: 3, mensagem: '@everyone <!channel> [clique](https://golpe.invalid) `x`', fonte: 'app.js:1' },
+], 'https://zgroote.github.io/telemetria/?x=1#essencial');
+assert.equal(m.text, m.content, 'Slack lê "text"; Discord lê "content"');
+assert.deepEqual(m.allowed_mentions, { parse: [] }, 'Discord: nenhuma menção dispara');
+const linhas = m.text.split('\n');
+assert.equal(linhas[0], 'Telemetria · loja');
+assert.equal(linhas[1], '• Conversão caiu de 4,2% para 2,1% (últimos 7 dias: 312 visitas; 7 dias antes: 298). https://zgroote.github.io/telemetria/?x=1&projeto=loja#conversao');
+assert.match(linhas[2], /^• Página lenta: \/precos carrega em 3,4 s \(LCP p75, bom até 2,5 s\); antes, 2,1 s\. 80 medições em 7 dias\. .*#qualidade$/);
+assert.doesNotMatch(linhas[3], /[@<>[\]`]/, 'texto do visitante sem menção, link disfarçado ou código');
+assert.match(linhas[3], /^• Erro novo de JavaScript em \/c: "everyone !channel clique \(https:\/\/golpe\.invalid\) x" \(app\.js:1\), em 3 visitas\./);
+assert.equal(m.alertas[2].mensagem.startsWith('@everyone'), true, 'os números e textos originais seguem em "alertas" (n8n, Make)');
+assert.equal(R.mensagemAlertas('loja', [{ regra: 'lcp', chave: '/', caminho: '/', dias: 14, de: null, para: 2600, n: 60 }]).alertas[0].link, null, 'sem painel salvo, sem link');
+assert.match(R.mensagemAlertas('loja', [{ regra: 'lcp', chave: '/', caminho: '/', dias: 14, de: null, para: 2600, n: 60 }]).text, /2,6 s \(LCP p75, bom até 2,5 s\)\. 60/, 'sem medição antes: não inventa');
+
 console.log('ok — regras conferem');

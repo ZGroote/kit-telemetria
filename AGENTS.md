@@ -22,10 +22,10 @@ painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio �
 |---|---|---|
 | `sdk/telemetria.js` | Script do site, JS ES5 sem dependências. Coleta, junta em lotes de até 60 eventos e envia com `sendBeacon`. | `abrirPagina`, `fecharPagina`, `por(tipo, dados)`, `enviar`, `permitido`, `window.Telemetria` |
 | `sdk/transparencia.js` | Seção de transparência para a página de privacidade do site: lê `GET ?projeto=` da coleta e escreve só o que está ligado, sem `innerHTML`. | `montar(config)` |
-| `supabase/functions/_shared/regras.ts` | Regras puras, sem I/O: campos aceitos por tipo, máscara de textos, robôs, origem da visita, configurações. | `TIPOS`, `limpar`, `texto`, `eRobo`, `origemDaVisita`, `lerConfig`, `permitidoPelaConfig` |
-| `supabase/functions/coletar/index.ts` | Recebe os lotes. Ordem das barreiras: tamanho → formato → robô → projeto/origem → limite (`porteiro`) → campos → configuração → insert. `GET ?projeto=` devolve a configuração e `guardar_dias` (lidos pelo script e pela página de transparência). | `Deno.serve` |
+| `supabase/functions/_shared/regras.ts` | Regras puras, sem I/O: campos aceitos por tipo, máscara de textos, robôs, origem da visita, configurações. | `TIPOS`, `limpar`, `texto`, `eRobo`, `origemDaVisita`, `lerConfig`, `permitidoPelaConfig`, `mensagemAlertas`, `enviarAlertas` |
+| `supabase/functions/coletar/index.ts` | Recebe os lotes. Ordem das barreiras: tamanho → formato → robô → projeto/origem → limite (`porteiro`) → campos → configuração → insert. `GET ?projeto=` devolve a configuração e `guardar_dias` (lidos pelo script e pela página de transparência). Depois de responder, se o projeto tem webhook, verifica os alertas (`alertas_verificar`, no máximo 1x por `ALERTAS_MINUTOS`). | `Deno.serve`, `verificarAlertas` |
 | `supabase/functions/relatorio/index.ts` | Relatório e configurações, protegido por `x-chave` (segredo `RELATORIO_CHAVE`). Resultados do CRM com `RESULTADO_CHAVE`. | `Deno.serve` |
-| `supabase/migrations/*.sql` | Esquema e relatório em SQL. Rodam em ordem de nome. | `porteiro()`, `eventos_filtrados()`, `relatorio_periodo()`, `relatorio_extra()`, `relatorio()`, `pessoas_periodo()`, `campos_erros()`, `projetos_resumo()`, `registrar_resultado()` |
+| `supabase/migrations/*.sql` | Esquema e relatório em SQL. Rodam em ordem de nome. | `porteiro()`, `eventos_filtrados()`, `relatorio_periodo()`, `relatorio_extra()`, `relatorio()`, `pessoas_periodo()`, `campos_erros()`, `projetos_resumo()`, `registrar_resultado()`, `alertas_verificar()`, `alertas_confirmar()` |
 | `painel/index.html` | Painel em um arquivo (HTML + CSS + JS). Modo demonstração com `?demo`. Relatório em abas (`ABAS`, link `#aba`), cada uma montada só quando aberta. | `h()`, `bloco()`, `tabela()`, `carregar()` (monta `abas` e `desenhar`), `gerarDemo()`, listas `coleta` e `modos` |
 | `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e banner de consentimento. | |
 | `teste-regras.mjs`, `teste-instalar.mjs`, `teste-sql.mjs`, `teste-sdk.mjs`, `teste-painel.mjs`, `teste-transparencia.mjs` | Testes sem servidor (rodam no CI). | |
@@ -35,7 +35,8 @@ painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio �
 
 ### Tabelas
 
-- `projetos (id, nome, origens text[], guardar_dias, config jsonb)`: um por site. `config` vazio = padrão (`CONFIG_PADRAO` em `regras.ts`).
+- `projetos (id, nome, origens text[], guardar_dias, config jsonb, alertas jsonb, alertas_checado)`: um por site. `config` vazio = padrão (`CONFIG_PADRAO` em `regras.ts`); é público (o script lê). `alertas` = `{ webhook, painel }`, segredo: nunca entra no `GET` da coleta.
+- `alertas_estado (projeto, regra, chave, desde)`: alertas já enviados e ainda ativos (o silêncio até a condição limpar).
 - `eventos (id, criado, projeto, sessao, pv, tipo, caminho, dados jsonb, visitante, pessoa)`: tudo que o site manda.
   `sessao` = aba (sessionStorage); `pv` = uma abertura de página; `visitante` = código do dia; `pessoa` = só com consentimento.
 - `sais (dia, sal)`: sal aleatório do dia; o de ontem é apagado na primeira coleta do dia.

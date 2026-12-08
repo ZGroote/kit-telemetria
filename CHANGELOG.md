@@ -11,10 +11,16 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 
 ## Não lançado
 
-**Para atualizar a partir da 2.1:** [migração] `20261205000000_diagnostico.sql` até `20261208000000_formulario.sql`
+**Para atualizar a partir da 2.1:** [migração] `20261205000000_diagnostico.sql` até `20261209000000_alertas.sql`
 · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
 
 ### Adicionado
+- [migração] [funções] [JS painel] Alertas por webhook (Configurações → Alertas; README, "Alertas"): avisa no Slack,
+  Discord, Google Chat ou num fluxo do n8n, Make ou Zapier quando a conversão cai, uma página fica lenta de forma
+  sustentada (LCP p75 acima de 2,5 s) ou aparece erro de JavaScript novo. Guardas: 100 visitas e 7 dias por período
+  (o período cresce até 28 dias se faltar volume), comparação com o período anterior de mesmo tamanho, e cada
+  problema avisa uma vez até limpar. A coleta verifica no máximo 1x por hora, depois de responder: sem servidor nem
+  agendador extra. O painel ganhou "Enviar teste" e abre no projeto e na aba do link do aviso (`?projeto=…#aba`).
 - Opção sem Supabase, num servidor seu (`servidor/`, README seção 3D): as mesmas funções e migrações num Postgres
   comum, com HTTPS automático (Caddy), via `docker compose`. Sem pausa nem limite de chamadas do plano grátis; script,
   painel, transparência e API funcionam igual. O CI roda o `teste.mjs` inteiro e a carga no servidor direto e pelo

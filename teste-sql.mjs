@@ -167,8 +167,62 @@ await db.exec(`update sais set dia = dia - 1`);
 await Promise.all([porteiro('teste', '9.9.9.9', 'A'), porteiro('teste', '9.9.9.8', 'B')]);
 assert.equal((await um('select count(*)::int n from sais')).n, 1);
 
+// ---- alertas: três gatilhos, guarda de volume e silêncio até a condição limpar ----
+{
+  await db.exec(`insert into projetos (id, nome, origens) values ('alerta', 'Alertas', '{}'), ('pouco', 'Pouco', '{}')`);
+  const verificar = async (p = 'alerta', intervalo = '0') => (await um('select alertas_verificar($1, $2::interval) r', [p, intervalo])).r;
+  const gerar = (sql) => db.exec(`insert into eventos (projeto, sessao, pv, tipo, caminho, dados, criado) ${sql}`);
+  assert.equal(await verificar(), null, 'sem webhook não verifica');
+  await db.exec(`update projetos set alertas = '{"webhook":"https://hooks.exemplo/abc","painel":"https://painel.exemplo/"}' where id in ('alerta', 'pouco')`);
+  const vazio = await verificar('alerta', '1 hour');
+  assert.deepEqual(vazio, { webhook: 'https://hooks.exemplo/abc', painel: 'https://painel.exemplo/', alertas: [] });
+  assert.equal(await verificar('alerta', '1 hour'), null, 'no máximo 1x por hora');
+
+  // conversão: 200 visitas com 20% antes, 200 com 5% agora
+  await gerar(`select 'alerta', 'ant' || g, 'pvant' || g, 'view', '/', '{}', now() - interval '10 days' + g * interval '1 minute' from generate_series(1, 200) g`);
+  await gerar(`select 'alerta', 'ant' || g, 'pvant' || g, 'goal', '/', '{"nome":"compra"}', now() - interval '10 days' + g * interval '1 minute' from generate_series(1, 40) g`);
+  await gerar(`select 'alerta', 'agr' || g, 'pvagr' || g, 'view', '/', '{}', now() - interval '3 days' + g * interval '1 minute' from generate_series(1, 200) g`);
+  await gerar(`select 'alerta', 'agr' || g, 'pvagr' || g, 'goal', '/', '{"nome":"compra"}', now() - interval '3 days' + g * interval '1 minute' from generate_series(1, 10) g`);
+  // velocidade: /lenta acima de 2,5 s nas duas metades; /melhorou só na primeira (não é sustentado)
+  const lcp = (cam, n, dias, ms) => gerar(`select 'alerta', 'l' || md5('${cam}${dias}' || g), 'p' || md5('${cam}${dias}' || g), 'tempo', '${cam}',
+    '{"lcp":${ms}}', now() - interval '${dias} days' + g * interval '1 minute' from generate_series(1, ${n}) g`);
+  await lcp('/lenta', 20, 10, 1500); await lcp('/lenta', 40, 5, 4000); await lcp('/lenta', 40, 2, 3500);
+  await lcp('/melhorou', 40, 5, 4000); await lcp('/melhorou', 40, 2, 1200);
+  await lcp('/pouca', 10, 5, 9000); await lcp('/pouca', 10, 2, 9000);
+  // erros: novo em 3 visitas (alerta); antigo e raro (não)
+  const erro = (msg, sessoes, dias) => gerar(`select 'alerta', 'e' || md5('${msg}${dias}' || g), null, 'erro', '/checkout',
+    '{"msg":"${msg}","fonte":"app.js:1"}', now() - interval '${dias} days' from generate_series(1, ${sessoes}) g`);
+  await erro('TypeError: novo', 3, 1); await erro('velho', 1, 20); await erro('velho', 5, 1); await erro('raro', 2, 1);
+
+  const r1 = await verificar();
+  const por = (regra) => r1.alertas.filter((x) => x.regra === regra);
+  assert.deepEqual(por('conversao').map(({ de, para, n, n_anterior, dias }) => ({ de, para, n, n_anterior, dias })),
+    [{ de: 20, para: 5, n: 200, n_anterior: 200, dias: 7 }], 'conversão caiu de 20% para 5%');
+  assert.deepEqual(por('lcp').map((x) => [x.caminho, x.de, x.para, x.n]), [['/lenta', 1500, 4000, 80]], 'só a página lenta de forma sustentada');
+  assert.deepEqual(por('erro').map((x) => [x.mensagem, x.fonte, x.caminho, x.n]), [['TypeError: novo', 'app.js:1', '/checkout', 3]], 'só o erro novo');
+  assert.equal(r1.alertas.length, 3);
+
+  // silêncio: confirmado, não repete enquanto a condição continuar
+  assert.equal((await verificar()).alertas.length, 3, 'sem confirmar (envio falhou), tenta de novo');
+  await db.query('select alertas_confirmar($1, $2)', ['alerta', JSON.stringify(r1.alertas)]);
+  assert.deepEqual((await verificar()).alertas, [], 'confirmado: silêncio');
+  // a condição limpa (o erro some do período) e volta: avisa de novo
+  await db.exec(`update eventos set criado = criado - interval '30 days' where projeto = 'alerta' and dados->>'msg' = 'TypeError: novo'`);
+  assert.deepEqual((await verificar()).alertas, []);
+  assert.equal((await um(`select count(*)::int n from alertas_estado where projeto = 'alerta'`)).n, 2, 'erro saiu do silêncio');
+  await db.exec(`update eventos set criado = criado + interval '30 days' where projeto = 'alerta' and dados->>'msg' = 'TypeError: novo'`);
+  assert.deepEqual((await verificar()).alertas.map((x) => x.regra), ['erro'], 'a condição voltou: avisa de novo');
+
+  // pouco volume: queda de 30% para 0% em 60 visitas não é alerta (o período cresce até 28 dias e ainda não chega a 100)
+  await gerar(`select 'pouco', 'pa' || g, 'pvpa' || g, 'view', '/', '{}', now() - interval '40 days' + g * interval '1 minute' from generate_series(1, 60) g`);
+  await gerar(`select 'pouco', 'pa' || g, 'pvpa' || g, 'goal', '/', '{"nome":"x"}', now() - interval '40 days' from generate_series(1, 18) g`);
+  await gerar(`select 'pouco', 'pb' || g, 'pvpb' || g, 'view', '/', '{}', now() - interval '2 days' + g * interval '1 minute' from generate_series(1, 60) g`);
+  assert.deepEqual((await verificar('pouco')).alertas, [], 'menos de 100 visitas: sem alerta');
+}
+
 // ninguém de fora executa as funções
-for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado', 'campos_erros']) {
+for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado', 'campos_erros',
+  'alertas_verificar', 'alertas_confirmar']) {
   const { rows } = await db.query(`select has_function_privilege('anon', p.oid, 'execute') ok from pg_proc p where proname = $1`, [f]);
   assert.equal(rows[0].ok, false, `anon não pode executar ${f}`);
 }

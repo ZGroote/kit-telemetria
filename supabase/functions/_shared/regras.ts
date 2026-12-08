@@ -193,3 +193,44 @@ export function permitidoPelaConfig(c: Config, tipo: string, dados: Record<strin
 
 // Domínios permitidos editados no painel: https://site.com, http://localhost:* (qualquer porta)…
 export const ORIGEM_VALIDA = /^https?:\/\/[a-z0-9.-]+(:(\d{1,5}|\*))?$/;
+
+// ---- alertas por webhook (migração 20261209000000_alertas.sql escolhe o que avisar) ----
+// Um POST com JSON: "text" (Slack, Google Chat, Mattermost), "content" (Discord) e "alertas" com os números,
+// para n8n, Make ou Zapier montarem a mensagem do jeito que quiserem.
+export type Alerta = {
+  regra: 'conversao' | 'lcp' | 'erro'; chave: string; dias: number; n: number;
+  de?: number | null; para?: number | null; n_anterior?: number; caminho?: string; mensagem?: string; fonte?: string | null;
+};
+export const urlValida = (u: string) => {
+  try { return u.length <= 500 && /^https?:$/.test(new URL(u).protocol); } catch { return false; }
+};
+const ABA_ALERTA = { conversao: 'conversao', lcp: 'qualidade', erro: 'qualidade' };
+// Mensagem e página do erro vêm do navegador de quem visita (qualquer um pode inventar): no texto, sem menção
+// (@everyone, <!channel>), sem link disfarçado ([texto](endereço), <endereço|texto>) e sem bloco de código.
+const solto = (s: unknown) => String(s ?? '').replace(/[<>&@[\]`]/g, ' ').replace(/\s+/g, ' ').trim();
+const virgula = (n: number, casas: number) => n.toFixed(casas).replace('.', ',');
+export function mensagemAlertas(projeto: string, alertas: Alerta[], painel?: string | null) {
+  const frase = (a: Alerta) => a.regra === 'conversao'
+    ? `Conversão caiu de ${virgula(a.de!, 1)}% para ${virgula(a.para!, 1)}% (últimos ${a.dias} dias: ${a.n} visitas; ${a.dias} dias antes: ${a.n_anterior}).`
+    : a.regra === 'lcp'
+    ? `Página lenta: ${solto(a.caminho)} carrega em ${virgula(a.para! / 1000, 1)} s (LCP p75, bom até 2,5 s)` +
+      `${a.de != null ? `; antes, ${virgula(a.de / 1000, 1)} s` : ''}. ${a.n} medições em ${a.dias} dias.`
+    : `Erro novo de JavaScript em ${solto(a.caminho)}: "${solto(a.mensagem)}"${a.fonte ? ` (${solto(a.fonte)})` : ''}, em ${a.n} visitas.`;
+  const link = (a: Alerta) => {
+    if (!painel || !urlValida(painel)) return null;
+    const u = new URL(painel);
+    u.searchParams.set('projeto', projeto);
+    u.hash = ABA_ALERTA[a.regra];
+    return u.href;
+  };
+  const itens = alertas.map((a) => ({ ...a, texto: frase(a), link: link(a) }));
+  const text = [`Telemetria · ${solto(projeto)}`, ...itens.map((a) => `• ${a.texto}${a.link ? ' ' + a.link : ''}`)].join('\n').slice(0, 1900);
+  return { text, content: text, allowed_mentions: { parse: [] }, projeto, alertas: itens };
+}
+export async function enviarAlertas(webhook: string, corpo: unknown) {
+  const r = await fetch(webhook, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(10_000),
+  });
+  await r.body?.cancel();
+  return r.ok;
+}
