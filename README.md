@@ -55,7 +55,7 @@ Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratu
 | **Audiência** | Visitas, visitantes únicos do dia, páginas abertas, tempo ativo, saída na 1ª página, aparelhos, navegadores e qualidade da rede |
 | **Origem** | Fonte e meio (busca, social, pago, e-mail, IA, indicação, direto), campanhas `utm`, conversão por fonte e por página de entrada |
 | **Conteúdo** | Páginas com tempo, rolagem e saídas; alcance de cada parte da página; mais clicados (com o domínio de destino dos links) e "ninguém clicou" |
-| **Conversão** | Metas com taxa e valor somado, funil com a maior queda em destaque e o tempo entre os passos, funil por página de entrada, até qual campo do formulário as pessoas chegaram e onde pararam |
+| **Conversão** | Metas com taxa e valor somado, funil com a maior queda em destaque e o tempo entre os passos, funil por página de entrada e o formulário: onde as pessoas param, a recusa mais comum de cada campo, a comparação com o período anterior e o que corrigir |
 | **Qualidade** | LCP, INP e CLS em p75 por página e por aparelho × rede, tempo de carga, erros de JavaScript e arquivos que não carregaram |
 | **Mapa de calor** | Onde as pessoas clicam em cada página, por aparelho, inclusive fora de botões, sobre a página do site |
 | **CRM** | O CRM avisa o que a visita virou (proposta, contrato) e com que valor; entra como meta da visita, por fonte e campanha |
@@ -288,7 +288,9 @@ Use sempre o `?.`. Se um bloqueador de anúncios impedir o script de carregar, o
 **Esconder uma área.** Cliques e campos de formulário dentro de um elemento com `data-telemetry-mask` não são registrados.
 
 **Formulários.** Sem configurar nada, o painel mostra até qual campo as visitas chegaram, quantas vezes a validação do
-navegador recusou cada um (`required`, `type="email"`…) e em qual campo parou quem não converteu. Vai só o **nome** do
+navegador recusou cada um (`required`, `type="email"`…) e por qual motivo, e em qual campo parou quem não converteu.
+Com 30 visitas ou mais num campo, ele sugere o que corrigir (ex.: "29,8% de quem chega em telefone para ali; a recusa
+mais comum é fora do formato pedido: mostre o formato esperado") e compara com o período anterior. Vai só o **nome** do
 campo (`data-tel`, `name` ou `id`), nunca o que foi digitado. Validação feita só em JavaScript (com `novalidate`) não aparece
 como erro: registre com `Telemetria.evento('erro no formulario', { campo: 'email' })`.
 
@@ -408,7 +410,7 @@ Toda tabela tem **Exportar CSV**, que abre certo no Excel.
 | **Aberturas × Visitas (Páginas)** | Aberturas conta cada carregamento (recarregar conta de novo); Visitas conta visitas diferentes. O funil conta visitas. |
 | **Partes da página: alcance** | Em quantas aberturas a pessoa chegou a ver aquela parte. |
 | **Funil** | Quantas visitas chegaram a cada passo, em % do início e do passo anterior, e a mediana do tempo desde o passo anterior. A maior queda fica em destaque. O **funil por página de entrada** repete o mesmo funil para cada página por onde as visitas entraram. |
-| **Formulário** | Chegaram = visitas que entraram no campo; Erros = recusas da validação do navegador; Pararam aqui = último campo alcançado por quem não converteu. |
+| **Formulário** | Chegaram = visitas que entraram no campo; Erros = recusas da validação do navegador; Pararam aqui = último campo alcançado por quem não converteu; Antes = o mesmo no período anterior (só com 30 ou mais nos dois); Recusa mais comum = o motivo (campo em branco, formato…), nunca o valor. As sugestões listam até 3 campos com 30 visitas ou mais e 10% ou mais parando neles. |
 | **Rede** | Qualidade estimada da conexão (`4g` = boa, mesmo no wi-fi; `3g`/`2g` = lenta). Só Chrome, Edge e Android informam; os outros aparecem como "—". |
 | **Ninguém clicou** | Botões e links que apareceram de fato na tela (pelo menos metade visível) e não tiveram nenhum clique. Botão de rodapé que ninguém alcançou não entra. |
 | **Erros no site** | Erros de JavaScript e imagens/scripts que não carregaram, com quantas vezes aconteceram. |
@@ -448,7 +450,7 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 
 O JSON traz `resumo`, `anterior`, `pessoas` (null se a identificação opcional estiver desligada), `por_dia`, `fontes`, `campanhas`, `dispositivos`, `paginas`, `vitals`,
 `secoes`, `cliques`, `nunca_clicados`, `funil`, `entradas_funil`, `goals`, `eventos`, `erros`, `entradas`, `funil_por_entrada`,
-`tempo_etapas`, `campos`, `por_aparelho`, `localidade` (fuso e idioma), `valor_por_fonte`, `mapa_calor` (células de cliques),
+`tempo_etapas`, `campos`, `campos_anterior`, `campos_erros` (motivo das recusas por campo), `por_aparelho`, `localidade` (fuso e idioma), `valor_por_fonte`, `mapa_calor` (células de cliques),
 `alturas`, `eventos_props`, `config` (modo do projeto) e `site`.
 
 ---

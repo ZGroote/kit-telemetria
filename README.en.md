@@ -46,7 +46,7 @@ Data stays in **your** [Supabase](https://supabase.com) database on the free pla
 | **Audience** | Visits, unique daily visitors, pages viewed, active time, visits that left after the first page, devices, browsers, and network quality |
 | **Acquisition** | Source and medium (search, social, paid, email, AI, referral, direct), `utm` campaigns, conversion by source and by landing page |
 | **Content** | Pages with time, scroll depth, and exits; reach of each page section; most clicked (with the destination domain of links) and "Ninguém clicou" (nobody clicked) |
-| **Conversion** | Goals with conversion rate and total value, funnel with the biggest drop-off highlighted and the time between steps, funnel by landing page, how far into a form people got and where they stopped |
+| **Conversion** | Goals with conversion rate and total value, funnel with the biggest drop-off highlighted and the time between steps, funnel by landing page, and forms: where people stop, the most common validation failure per field, a comparison with the previous period, and what to fix |
 | **Quality** | LCP, INP, and CLS at p75 per page and per device × network, load time, JavaScript errors, and failed assets |
 | **Heatmap** | Where people click on each page, by device, including outside buttons, overlaid on the website page |
 | **CRM** | Your CRM reports what a visit turned into (proposal, contract) and its value; it counts as a goal of that visit, by source and campaign |

@@ -117,6 +117,8 @@ await ins('diag000002', 'pvdiag0003', 'etapa', '/agendar', { nome: 'horario', or
 await ins('diag000002', 'pvdiag0003', 'campo', '/agendar', { campo: 'nome', acao: 'foco' }, { quando: seg(50) });
 await ins('diag000002', 'pvdiag0003', 'campo', '/agendar', { campo: 'email', acao: 'foco' }, { quando: seg(55) });
 await ins('diag000002', 'pvdiag0003', 'clique', '/agendar', { alvo: 'WhatsApp', tag: 'a', destino: 'wa.me' }, { quando: seg(56) });
+// a mesma visita antiga (período anterior) chegou ao campo "nome": vem em campos_anterior, para comparar
+await ins('antiga0001', 'pvantigo01', 'campo', '/', { campo: 'nome', acao: 'foco' }, { quando: new Date(Date.now() - 40 * 864e5).toISOString() });
 const d = await rel();
 assert.deepEqual(d.entradas.find((x) => x.entrada === '/agendar'), { entrada: '/agendar', sessoes: 1, conversoes: 1 });
 const fe = (entrada, etapa) => d.funil_por_entrada.find((x) => x.entrada === entrada && x.etapa === etapa)?.sessoes;
@@ -128,6 +130,9 @@ assert.equal(+te.enviou.mediana_s, 40, 'pelo relógio do navegador, não pela ch
 const ca = Object.fromEntries(d.campos.map((x) => [x.campo, x]));
 assert.deepEqual([ca.nome.chegaram, ca.email.chegaram, ca.email.erros], [2, 2, 1]);
 assert.equal(ca.email.pararam, 1, 'd2 parou no email; d1 converteu e não conta'); assert.equal(ca.nome.pararam, 0);
+assert.deepEqual(d.campos_erros, [{ caminho: '/agendar', campo: 'email', erro: 'typeMismatch', n: 1 }], 'o tipo da recusa, nunca o valor');
+assert.deepEqual(d.campos_anterior.map((x) => [x.caminho, x.campo, x.chegaram]), [['/', 'nome', 1]], 'formulário do período anterior');
+assert.ok(!d.campos.some((x) => x.caminho === '/'), 'o campo antigo não entra no período atual');
 const ap = d.por_aparelho.find((x) => x.dispositivo === 'celular' && x.rede === '4g');
 assert.deepEqual([ap.sessoes, ap.conversoes, +ap.lcp_p75_ms], [1, 1, 1000]);
 const sec = d.secoes.find((x) => x.secao === 'horarios');
@@ -163,7 +168,7 @@ await Promise.all([porteiro('teste', '9.9.9.9', 'A'), porteiro('teste', '9.9.9.8
 assert.equal((await um('select count(*)::int n from sais')).n, 1);
 
 // ninguém de fora executa as funções
-for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado']) {
+for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado', 'campos_erros']) {
   const { rows } = await db.query(`select has_function_privilege('anon', p.oid, 'execute') ok from pg_proc p where proname = $1`, [f]);
   assert.equal(rows[0].ok, false, `anon não pode executar ${f}`);
 }

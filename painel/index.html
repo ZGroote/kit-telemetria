@@ -52,6 +52,8 @@ tr.queda td{color:var(--ruim);font-weight:600}
 #abas{display:flex;gap:6px;overflow-x:auto;max-width:1100px;margin:0 auto;padding:12px 16px 0}
 #abas a{padding:6px 12px;border:1px solid var(--linha);border-radius:8px;background:var(--card);color:var(--tx);text-decoration:none;white-space:nowrap}
 #abas a[aria-current=page]{background:var(--cor);border-color:var(--cor);color:var(--bg);font-weight:600}
+.sugestoes{margin:0 0 12px;padding-inline-start:20px}
+.sugestoes li{margin-bottom:4px}
 .mais{display:inline-block;margin-top:8px;color:var(--cor);font-size:14px}
 #entrar{max-width:420px;margin:60px auto;padding:0 16px;display:grid;gap:10px}
 #relatorio{display:contents}
@@ -258,6 +260,23 @@ async function iniciar() {
   carregar();
 }
 
+// Motivos da validação do navegador (validity) em português, com o que costuma resolver.
+const RECUSAS = {
+  valueMissing: ['campo obrigatório em branco', 'deixe claro que ele é obrigatório, ou deixe de exigir'],
+  typeMismatch: ['formato inválido', 'mostre um exemplo no rótulo, como nome@exemplo.com'],
+  patternMismatch: ['fora do formato pedido', 'mostre o formato esperado ou aceite variações (com e sem traço, espaço ou parênteses)'],
+  tooShort: ['texto curto demais', 'diga no rótulo o tamanho mínimo'],
+  tooLong: ['texto longo demais', 'diga no rótulo o tamanho máximo'],
+  rangeUnderflow: ['valor abaixo do mínimo', 'mostre o mínimo aceito'],
+  rangeOverflow: ['valor acima do máximo', 'mostre o máximo aceito'],
+  stepMismatch: ['valor fora dos intervalos aceitos', 'mostre os valores aceitos'],
+  badInput: ['valor que o navegador não entendeu', 'confira o tipo do campo (número, data…)'],
+  customError: ['recusa da validação do site', 'confira se a mensagem mostrada explica o que corrigir']
+};
+const recusaNome = (k) => Object.hasOwn(RECUSAS, k) ? RECUSAS[k][0] : String(k);
+const recusaDica = (k) => Object.hasOwn(RECUSAS, k) ? RECUSAS[k][1] : 'confira a mensagem que o site mostra';
+const BASE = 30;   // abaixo disso o número é pista: sem sugestão nem comparação com o período anterior
+
 // Abas do relatório. Link direto: painel/#conversao (o filtro e o período valem para todas).
 const ABAS = [['essencial', 'Essencial'], ['origem', 'Origem e público'], ['conteudo', 'Conteúdo'],
   ['conversao', 'Conversão'], ['qualidade', 'Qualidade'], ['mapa', 'Mapa de calor']];
@@ -311,6 +330,22 @@ async function carregar() {
   const pseudo = cfg.identificar !== 'off';
   const valorFonte = (f) => L('valor_por_fonte').find((x) => x.fonte === f.fonte && x.meio === f.meio)?.valor;
 
+  // Formulário acionável: abandono por campo, a recusa mais comum e a comparação com o período anterior.
+  const recusa = (c) => L('campos_erros').find((x) => x.caminho === c.caminho && x.campo === c.campo);   // vem do mais comum
+  const abandono = (c) => N(c.chegaram) ? 100 * (N(c.pararam) || 0) / N(c.chegaram) : null;
+  const comparar = (c) => {
+    const b = L('campos_anterior').find((x) => x.caminho === c.caminho && x.campo === c.campo);
+    if (!b || !(N(c.chegaram) >= BASE) || !(N(b.chegaram) >= BASE)) return '—';
+    const d = abandono(c) - abandono(b), igual = Math.abs(d) < 0.5;
+    return h('span', { className: igual ? '' : d > 0 ? 'ruim' : 'bom' },
+      `${pctCurto(b.pararam, b.chegaram)} ${igual ? '=' : (d > 0 ? '▲ ' : '▼ ') + num(Math.abs(d)) + ' p.p.'}`);
+  };
+  const sugestoes = L('campos').filter((c) => N(c.chegaram) >= BASE && abandono(c) >= 10)
+    .sort((x, y) => abandono(y) - abandono(x)).slice(0, 3).map((c) => {
+      const e = recusa(c);
+      return `${pctCurto(c.pararam, c.chegaram)} de quem chega em "${c.campo}" (${c.caminho}) para ali` +
+        (e ? `; a recusa mais comum é ${recusaNome(e.erro)} (${num(e.n, 0)} vezes): ${recusaDica(e.erro)}.` : '.');
+    });
   const metas = () => bloco('Metas', 'Objetivos do site: quantas visitas cumpriram cada um.',
     L('goals').length
       ? h('div', { className: 'cards' }, L('goals').map((g) => card(g.nome, num(g.sessoes, 0),
@@ -390,9 +425,12 @@ async function carregar() {
       funil.length < 2 ? '' : bloco('Funil por página de entrada', 'O mesmo funil separado pela página por onde a visita entrou: % das visitas que entraram por ali e chegaram em cada passo.',
         tabela(entradasFunil, [['Entrou por', (en) => en], ...funil.map((f, i) => [f.etapa,
           (en) => i ? pct(celFunil(en, f.etapa), celFunil(en, funil[0].etapa)) : num(celFunil(en, f.etapa), 0), 1])])),
-      bloco('Formulário', 'Até qual campo as visitas chegaram (só o nome do campo, nunca o que foi digitado). Erros = recusas da validação do navegador. Pararam aqui = último campo de quem não converteu.',
+      bloco('Formulário', `Até qual campo as visitas chegaram (só o nome do campo, nunca o que foi digitado). Pararam aqui = último campo de quem não converteu. Recusa = motivo da validação do navegador. Antes = "pararam aqui" no período anterior, só com ${BASE} ou mais em cada período (p.p. = pontos percentuais).`,
+        sugestoes.length ? h('ul', { className: 'sugestoes' }, sugestoes.map((t) => h('li', null, t)))
+          : L('campos').length ? h('p', { className: 'vazio' }, `Sem sugestão ainda: elas aparecem quando ${BASE} visitas chegam a um campo e 10% ou mais param nele.`) : '',
         tabela(L('campos'), [['Página', (c) => c.caminho], ['Campo', (c) => c.campo], ['Chegaram', (c) => num(c.chegaram, 0), 1],
-          ['Erros', (c) => num(c.erros, 0), 1], ['Pararam aqui', (c) => pct(c.pararam, c.chegaram), 1]])),
+          ['Pararam aqui', (c) => pct(c.pararam, c.chegaram), 1], ['Antes', comparar, 1], ['Erros', (c) => num(c.erros, 0), 1],
+          ['Recusa mais comum', (c) => { const e = recusa(c); return e ? `${recusaNome(e.erro)} (${pct(e.n, c.erros)})` : '—'; }]])),
       bloco('Como chegaram ao funil', 'Visitas que entraram no funil: por qual página entraram no site, de onde vieram e quantas foram até o último passo.',
         tabela(L('entradas_funil'), [['Entrou por', (x) => x.entrada], ['Veio de', (x) => x.origem], ['Visitas', (x) => num(x.sessoes, 0), 1],
           ['Chegaram ao fim', (x) => pct(x.chegaram_ao_fim, x.sessoes), 1]]))],
@@ -535,6 +573,12 @@ function gerarDemo() {
       { nome: 'newsletter_inscricao', campo: 'local', valor: 'rodapé', vezes: 96, sessoes: 96 }],
     campos: [{ caminho: '/carrinho', campo: 'cep', chegaram: 610, erros: 45, pararam: 60 }, { caminho: '/carrinho', campo: 'email', chegaram: 580, erros: 120, pararam: 90 },
       { caminho: '/carrinho', campo: 'telefone', chegaram: 470, erros: 12, pararam: 140 }, { caminho: '/carrinho', campo: 'cartao', chegaram: 300, erros: 85, pararam: 160 }],
+    campos_anterior: [{ caminho: '/carrinho', campo: 'cep', chegaram: 560, erros: 40, pararam: 55 }, { caminho: '/carrinho', campo: 'email', chegaram: 540, erros: 90, pararam: 70 },
+      { caminho: '/carrinho', campo: 'telefone', chegaram: 430, erros: 10, pararam: 95 }, { caminho: '/carrinho', campo: 'cartao', chegaram: 280, erros: 80, pararam: 150 }],
+    campos_erros: [{ caminho: '/carrinho', campo: 'cartao', erro: 'patternMismatch', n: 60 }, { caminho: '/carrinho', campo: 'cartao', erro: 'valueMissing', n: 25 },
+      { caminho: '/carrinho', campo: 'cep', erro: 'patternMismatch', n: 40 }, { caminho: '/carrinho', campo: 'cep', erro: 'tooShort', n: 5 },
+      { caminho: '/carrinho', campo: 'email', erro: 'typeMismatch', n: 100 }, { caminho: '/carrinho', campo: 'email', erro: 'valueMissing', n: 20 },
+      { caminho: '/carrinho', campo: 'telefone', erro: 'patternMismatch', n: 12 }],
     cliques: [{ caminho: '/', alvo: 'Ver produtos', cliques: 2100, sessoes: 1800 }, { caminho: '/produtos/camiseta-basica', alvo: 'Comprar', cliques: 1250, sessoes: 1100 },
       { caminho: '/', alvo: 'WhatsApp', destino: 'wa.me', cliques: 760, sessoes: 640 }, { caminho: '/carrinho', alvo: 'Finalizar compra', cliques: 560, sessoes: 520 }],
     nunca_clicados: [{ caminho: '/', alvo: 'Blog' }, { caminho: '/produtos', alvo: 'Ordenar por avaliação' }],

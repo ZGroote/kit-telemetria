@@ -158,6 +158,25 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.equal(await pg.evaluate(() => document.documentElement.scrollWidth), 390, 'sem rolagem para o lado');
   await c.close();
 }
+// 8) formulário acionável: sugestão e comparação só com base mínima; recusa em português; tipo estranho não quebra
+{
+  const form = (pg) => pg.locator('section', { has: pg.locator('h2', { hasText: /^Formulário$/ }) });
+  const t = await abrir(); await entrar(t.pg); await aba(t.pg, 'Conversão');
+  const sug = await form(t.pg).locator('.sugestoes li').allTextContents();
+  assert.equal(sug.length, 3, 'as 3 piores');
+  assert.match(sug[0], /"cartao".*fora do formato pedido \(60 vezes\)/);
+  assert.ok((await form(t.pg).textContent()).includes('▲ 7,7 p.p.'), 'telefone piorou em relação ao período anterior');
+  await t.c.close();
+  const salvo = { campos: REL.campos, erros: REL.campos_erros };
+  REL.campos = REL.campos.map((c) => ({ ...c, chegaram: 20, pararam: 10 }));
+  REL.campos_erros = [...REL.campos_erros, { caminho: '/carrinho', campo: 'cep', erro: '__proto__', n: 999 }];
+  const t2 = await abrir(); await entrar(t2.pg); await aba(t2.pg, 'Conversão');
+  const txt = await form(t2.pg).textContent();
+  assert.equal(await form(t2.pg).locator('.sugestoes li').count(), 0, 'base pequena: sem sugestão');
+  assert.ok(txt.includes('Sem sugestão ainda') && !/[▲▼]/.test(txt), 'base pequena: sem comparação');
+  Object.assign(REL, { campos: salvo.campos, campos_erros: salvo.erros });
+  await t2.c.close();
+}
 
 await navegador.close();
 console.log('ok — painel confere');

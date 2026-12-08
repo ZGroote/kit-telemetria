@@ -6,6 +6,9 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 ## Não lançado
 
 ### Adicionado
+- Formulário acionável (aba Conversão): recusa mais comum de cada campo em português, "pararam aqui" comparado ao
+  período anterior e até 3 sugestões do que corrigir, só com 30 visitas ou mais no campo. Migração
+  `20261208000000_formulario.sql` (só banco: as funções e o script do site não mudam); troque `painel/index.html`.
 - Painel em abas (README seção 6): abre na **Essencial** (números principais, as 5 maiores fontes com valor e metas);
   Origem e público, Conteúdo, Conversão, Qualidade e Mapa de calor guardam o resto, sem nada removido. Cada aba tem
   link próprio (`#conversao`…) e só é montada quando aberta. Só troque `painel/index.html`.
