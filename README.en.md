@@ -13,7 +13,7 @@ Data stays in **your** [Supabase](https://supabase.com) database on the free pla
 ![Free Supabase](https://img.shields.io/badge/cost-free%20Supabase%20tier-3ecf8e)
 ![1-line script](https://img.shields.io/badge/site-1%20script%20line-orange)
 
-![Dashboard with visits, visitors, duration, conversions, returning users, and speed](docs/painel.png)
+![Essential tab of the dashboard: visits, visitors, duration, conversions, returning users, and top sources](docs/painel.png)
 
 > **Want to preview before installing?** Open the [live demo](https://zgroote.github.io/kit-telemetria/):
 > the entire dashboard runs with mock data, with no server and nothing to download.
@@ -31,7 +31,7 @@ Data stays in **your** [Supabase](https://supabase.com) database on the free pla
 
 <table>
   <tr>
-    <td width="68%"><img src="docs/painel-origem.png" alt="Sources, campaigns, and pages with speed per page"></td>
+    <td width="68%"><img src="docs/painel-origem.png" alt="Sources with value, campaigns, and landing pages"></td>
     <td rowspan="2"><img src="docs/painel-celular.png" alt="Mobile dashboard"></td>
   </tr>
   <tr>

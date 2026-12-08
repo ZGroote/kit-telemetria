@@ -15,7 +15,7 @@ Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratu
 ![Supabase grátis](https://img.shields.io/badge/custo-plano%20gr%C3%A1tis%20do%20Supabase-3ecf8e)
 ![Script de 1 linha](https://img.shields.io/badge/site-1%20linha%20de%20script-orange)
 
-![Painel com visitas, visitantes, tempo, conversões, quem volta e velocidade](docs/painel.png)
+![Aba Essencial do painel: visitas, visitantes, tempo, conversões, quem volta e principais fontes](docs/painel.png)
 
 > **Quer ver antes de instalar?** Abra a [demonstração ao vivo](https://zgroote.github.io/kit-telemetria/):
 > o painel inteiro funciona com dados fictícios, sem servidor e sem baixar nada.
@@ -40,7 +40,7 @@ Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratu
 
 <table>
   <tr>
-    <td width="68%"><img src="docs/painel-origem.png" alt="Fontes, campanhas e páginas com velocidade por página"></td>
+    <td width="68%"><img src="docs/painel-origem.png" alt="Fontes com valor, campanhas e páginas de entrada"></td>
     <td rowspan="2"><img src="docs/painel-celular.png" alt="Painel no celular"></td>
   </tr>
   <tr>
