@@ -6,6 +6,9 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 ## Não lançado
 
 ### Adicionado
+- Painel em abas (README seção 6): abre na **Essencial** (números principais, as 5 maiores fontes com valor e metas);
+  Origem e público, Conteúdo, Conversão, Qualidade e Mapa de calor guardam o resto, sem nada removido. Cada aba tem
+  link próprio (`#conversao`…) e só é montada quando aberta. Só troque `painel/index.html`.
 - Página de transparência (`sdk/transparencia.js`, README seção 7): diz a quem visita o que o site mede, por quantos
   dias guarda e o modo atual, lido da configuração real; botões de não medir e de revogar. Publique `coletar` de novo:
   a leitura pública da configuração passa a trazer `guardar_dias`.

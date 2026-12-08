@@ -49,6 +49,10 @@ tr.queda td{color:var(--ruim);font-weight:600}
 .mapa canvas{position:absolute;top:0;left:0}
 #demo{background:var(--cor);color:var(--bg);padding:6px 16px;font-size:13px;text-align:center}
 #demo a{color:inherit;font-weight:600}
+#abas{display:flex;gap:6px;overflow-x:auto;max-width:1100px;margin:0 auto;padding:12px 16px 0}
+#abas a{padding:6px 12px;border:1px solid var(--linha);border-radius:8px;background:var(--card);color:var(--tx);text-decoration:none;white-space:nowrap}
+#abas a[aria-current=page]{background:var(--cor);border-color:var(--cor);color:var(--bg);font-weight:600}
+.mais{display:inline-block;margin-top:8px;color:var(--cor);font-size:14px}
 #entrar{max-width:420px;margin:60px auto;padding:0 16px;display:grid;gap:10px}
 #relatorio{display:contents}
 #configuracoes form{display:grid;gap:14px;margin-top:12px}
@@ -87,6 +91,7 @@ button:disabled{opacity:.65;cursor:default}
   <button id="atualizar">Atualizar</button>
 </header>
 <div id="demo" hidden>Modo demonstração: dados inventados de um site fictício (exemplo.com.br). <a href="https://github.com/ZGroote/kit-telemetria#começo-rápido" target="_blank" rel="noopener">Instale no seu site em 15 minutos</a></div>
+<nav id="abas" aria-label="Partes do painel" hidden></nav>
 <form id="entrar" hidden>
   <p id="entrar-texto">Cole a chave do relatório (fica salva só neste navegador).</p>
   <input id="servidor" placeholder="https://SEU-ID.supabase.co" aria-label="Endereço do projeto Supabase" autocomplete="url" hidden>
@@ -198,6 +203,7 @@ function mostrarEntrar(aviso) {
   fecharConfig();
   botaoConfig.disabled = true;
   seq++;
+  desenhar = null; $('abas').hidden = true;
   relatorio.replaceChildren();
 }
 $('entrar').onsubmit = (e) => {
@@ -252,6 +258,14 @@ async function iniciar() {
   carregar();
 }
 
+// Abas do relatório. Link direto: painel/#conversao (o filtro e o período valem para todas).
+const ABAS = [['essencial', 'Essencial'], ['origem', 'Origem e público'], ['conteudo', 'Conteúdo'],
+  ['conversao', 'Conversão'], ['qualidade', 'Qualidade'], ['mapa', 'Mapa de calor']];
+const abaAtual = () => ABAS.some(([id]) => '#' + id === location.hash) ? location.hash.slice(1) : 'essencial';
+$('abas').append(...ABAS.map(([id, nome]) => h('a', { href: '#' + id }, nome)));
+let desenhar = null;   // redesenha a aba atual com o último relatório, sem buscar de novo
+addEventListener('hashchange', () => desenhar?.());
+
 let seq = 0;
 async function carregar() {
   const projeto = $('projeto').value, per = periodo(), n = ++seq;
@@ -262,6 +276,7 @@ async function carregar() {
   if (!per) return relatorio.replaceChildren(h('p', { className: 'vazio' }, 'Escolha as duas datas (o início não pode ser depois do fim).'));
   let qs = `?projeto=${encodeURIComponent(projeto)}&${per}`;
   for (const f of FILTROS) if ($('f-' + f).value) qs += `&${f}=${encodeURIComponent($('f-' + f).value)}`;
+  desenhar = null;   // até chegar o novo relatório, trocar de aba não mostra o antigo
   relatorio.replaceChildren(h('p', { className: 'vazio' }, 'Carregando…'));
   let r;
   try { r = await pedir(qs); }
@@ -296,116 +311,122 @@ async function carregar() {
   const pseudo = cfg.identificar !== 'off';
   const valorFonte = (f) => L('valor_por_fonte').find((x) => x.fonte === f.fonte && x.meio === f.meio)?.valor;
 
-  relatorio.replaceChildren(
-    h('p', { className: 'modo' + (pseudo ? ' pseudo' : '') }, h('strong', null, 'Modo: '),
-      pseudo ? `reconhece quem volta (${cfg.identificar === 'id' ? 'código no navegador' : 'impressão do aparelho'}), só de quem consentiu. "Quem volta" é só dessas pessoas, não de todo o público.`
-        : 'anônimo: sem cookie e sem IP; a mesma pessoa em dias diferentes conta de novo.',
-      desligado.length ? ` Desligado: ${desligado.join(', ')}.` : ''),
-    h('div', { className: 'cards' },
-      card('Visitas (sessões)', num(s.sessoes, 0), variacao(s.sessoes, a.sessoes)),
-      card('Visitantes únicos', num(s.visitantes, 0), variacao(s.visitantes, a.visitantes)),
-      card('Páginas abertas', num(s.visualizacoes, 0), variacao(s.visualizacoes, a.visualizacoes)),
-      card('Tempo por visita', seg(s.tempo_medio_sessao_s), variacao(s.tempo_medio_sessao_s, a.tempo_medio_sessao_s, false, seg)),
-      card('Saíram na 1ª página', pctCurto(s.sairam_na_primeira_pagina, s.sessoes), h('small', null, `${num(s.sairam_na_primeira_pagina, 0)} de ${num(s.sessoes, 0)}`), variacao(sai(s), sai(a), true, (x) => num(x) + '%')),
-      card('Conversões', num(s.conversoes, 0), h('small', null, `taxa ${pct(s.conversoes, s.sessoes)}`), variacao(s.conversoes, a.conversoes))),
-    h('p', { className: 'dica' }, 'Visita = uma aba aberta no site (sessão). Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo); "—" = sem dado (coletado antes da versão 2). Variação: comparada ao período anterior de mesma duração. Porcentagens vêm com o n: "~" = menos de 30 na base, trate como pista.'),
-    // só aparece com "Reconhecer quem volta" ligado nas configurações e gente que consentiu
-    !r.pessoas ? '' : bloco('Quem volta', 'Só visitas de quem aceitou ser reconhecido (Configurações → Reconhecer quem volta + Telemetria.consentir()).', null,
+  const metas = () => bloco('Metas', 'Objetivos do site: quantas visitas cumpriram cada um.',
+    L('goals').length
+      ? h('div', { className: 'cards' }, L('goals').map((g) => card(g.nome, num(g.sessoes, 0),
+          h('small', null, `${num(g.vezes, 0)} vezes · ${pct(g.sessoes, s.sessoes)} das visitas`), N(g.valor) != null && h('small', null, 'valor somado: ' + num(g.valor, 2)))))
+      : h('p', { className: 'vazio' }, 'Nenhuma meta registrada ainda.'));
+  // Abas: cada uma só é montada quando aberta (e guardada até o próximo carregamento).
+  const abas = {
+    essencial: () => [
       h('div', { className: 'cards' },
-        card('Pessoas reconhecidas', num(r.pessoas.pessoas, 0)),
-        card('Voltaram', num(r.pessoas.voltaram, 0), h('small', null, `${pct(r.pessoas.voltaram, r.pessoas.pessoas)} das reconhecidas`)),
-        card('Visitas reconhecidas', num(r.pessoas.visitas_reconhecidas, 0), h('small', null, `${pct(r.pessoas.visitas_reconhecidas, s.sessoes)} das visitas`)))),
-
-    bloco('Velocidade (Web Vitals)', `p75: 75% das visitas ficam neste valor ou melhor${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} amostras` : ''}. LCP: bom até 2,5 s. INP: bom até 200 ms. CLS: bom até 0,1.`,
-      h('div', { className: 'cards' },
-        vit('LCP (conteúdo principal aparece)', v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000),
-        vit('INP (resposta ao toque/clique)', v.inp_p75_ms, ms(v.inp_p75_ms), 200, 500),
-        vit('CLS (a página "pula")', v.cls_p75, num(v.cls_p75, 3), 0.1, 0.25))),
-
-    bloco('Metas', 'Objetivos do site: quantas visitas cumpriram cada um.',
-      L('goals').length
-        ? h('div', { className: 'cards' }, L('goals').map((g) => card(g.nome, num(g.sessoes, 0),
-            h('small', null, `${num(g.vezes, 0)} vezes · ${pct(g.sessoes, s.sessoes)} das visitas`), N(g.valor) != null && h('small', null, 'valor somado: ' + num(g.valor, 2)))))
-        : h('p', { className: 'vazio' }, 'Nenhuma meta registrada ainda.')),
-
-    bloco('Visitas por dia', null, tabela(L('por_dia'), [['Dia', (d) => diaBR(d.dia)], ['', (d) => barra(d.sessoes, maxDia)],
-      ['Visitas', (d) => num(d.sessoes, 0), 1], ['Visitantes', (d) => num(d.visitantes, 0), 1]])),
-
-    h('div', { className: 'duas' },
-      bloco('Fontes', 'De onde vêm as visitas. Clique numa fonte para filtrar o painel por ela. Valor = soma do valor das metas, inclusive as que o CRM informou (proposta, contrato).',
-        tabela(L('fontes'), [['Fonte', (f) => linkFiltro('fonte', f.fonte)], ['Meio', (f) => f.meio], ['', (f) => barra(f.sessoes, maxFonte)],
-          ['Visitas', (f) => num(f.sessoes, 0), 1], ['Visitantes', (f) => num(f.visitantes, 0), 1], ['Conversões', (f) => num(f.conversoes, 0), 1],
-          ['Taxa', (f) => pct(f.conversoes, f.sessoes), 1], ['Valor', (f) => num(valorFonte(f), 2), 1]])),
-      bloco('Campanhas', 'Links com utm_campaign.',
-        tabela(L('campanhas'), [['Campanha', (c) => c.campanha], ['Fonte', (c) => c.fonte], ['Visitas', (c) => num(c.sessoes, 0), 1],
-          ['Conversões', (c) => num(c.conversoes, 0), 1], ['Taxa', (c) => pct(c.conversoes, c.sessoes), 1]]))),
-
-    h('div', { className: 'duas' },
+        card('Visitas (sessões)', num(s.sessoes, 0), variacao(s.sessoes, a.sessoes)),
+        card('Visitantes únicos', num(s.visitantes, 0), variacao(s.visitantes, a.visitantes)),
+        card('Páginas abertas', num(s.visualizacoes, 0), variacao(s.visualizacoes, a.visualizacoes)),
+        card('Tempo por visita', seg(s.tempo_medio_sessao_s), variacao(s.tempo_medio_sessao_s, a.tempo_medio_sessao_s, false, seg)),
+        card('Saíram na 1ª página', pctCurto(s.sairam_na_primeira_pagina, s.sessoes), h('small', null, `${num(s.sairam_na_primeira_pagina, 0)} de ${num(s.sessoes, 0)}`), variacao(sai(s), sai(a), true, (x) => num(x) + '%')),
+        card('Conversões', num(s.conversoes, 0), h('small', null, `taxa ${pct(s.conversoes, s.sessoes)}`), variacao(s.conversoes, a.conversoes))),
+      h('p', { className: 'dica' }, 'Visita = uma aba aberta no site (sessão). Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo); "—" = sem dado (coletado antes da versão 2). Variação: comparada ao período anterior de mesma duração. Porcentagens vêm com o n: "~" = menos de 30 na base, trate como pista.'),
+      // só aparece com "Reconhecer quem volta" ligado nas configurações e gente que consentiu
+      !r.pessoas ? '' : bloco('Quem volta', 'Só visitas de quem aceitou ser reconhecido (Configurações → Reconhecer quem volta + Telemetria.consentir()).', null,
+        h('div', { className: 'cards' },
+          card('Pessoas reconhecidas', num(r.pessoas.pessoas, 0)),
+          card('Voltaram', num(r.pessoas.voltaram, 0), h('small', null, `${pct(r.pessoas.voltaram, r.pessoas.pessoas)} das reconhecidas`)),
+          card('Visitas reconhecidas', num(r.pessoas.visitas_reconhecidas, 0), h('small', null, `${pct(r.pessoas.visitas_reconhecidas, s.sessoes)} das visitas`)))),
+      bloco('Principais fontes', 'As 5 fontes com mais visitas. Clique numa fonte para filtrar o painel por ela. Valor = soma do valor das metas, inclusive as que o CRM informou.',
+        tabela([...L('fontes')].sort((x, y) => N(y.sessoes) - N(x.sessoes)).slice(0, 5), [['Fonte', (f) => linkFiltro('fonte', f.fonte)], ['Meio', (f) => f.meio],
+          ['Visitas', (f) => num(f.sessoes, 0), 1], ['Conversões', (f) => num(f.conversoes, 0), 1], ['Taxa', (f) => pct(f.conversoes, f.sessoes), 1],
+          ['Valor', (f) => num(valorFonte(f), 2), 1]]),
+        L('fontes').length > 5 && h('a', { className: 'mais', href: '#origem' }, `Todas as ${L('fontes').length} fontes e as campanhas →`)),
+      metas()],
+    origem: () => [
+      bloco('Visitas por dia', null, tabela(L('por_dia'), [['Dia', (d) => diaBR(d.dia)], ['', (d) => barra(d.sessoes, maxDia)],
+        ['Visitas', (d) => num(d.sessoes, 0), 1], ['Visitantes', (d) => num(d.visitantes, 0), 1]])),
+      h('div', { className: 'duas' },
+        bloco('Fontes', 'De onde vêm as visitas. Clique numa fonte para filtrar o painel por ela. Valor = soma do valor das metas, inclusive as que o CRM informou (proposta, contrato).',
+          tabela(L('fontes'), [['Fonte', (f) => linkFiltro('fonte', f.fonte)], ['Meio', (f) => f.meio], ['', (f) => barra(f.sessoes, maxFonte)],
+            ['Visitas', (f) => num(f.sessoes, 0), 1], ['Visitantes', (f) => num(f.visitantes, 0), 1], ['Conversões', (f) => num(f.conversoes, 0), 1],
+            ['Taxa', (f) => pct(f.conversoes, f.sessoes), 1], ['Valor', (f) => num(valorFonte(f), 2), 1]])),
+        bloco('Campanhas', 'Links com utm_campaign.',
+          tabela(L('campanhas'), [['Campanha', (c) => c.campanha], ['Fonte', (c) => c.fonte], ['Visitas', (c) => num(c.sessoes, 0), 1],
+            ['Conversões', (c) => num(c.conversoes, 0), 1], ['Taxa', (c) => pct(c.conversoes, c.sessoes), 1]]))),
       bloco('Páginas de entrada', 'Por qual página as visitas entraram no site e quantas converteram.',
         tabela(L('entradas'), [['Entrou por', (x) => x.entrada], ['Visitas', (x) => num(x.sessoes, 0), 1],
           ['Conversões', (x) => num(x.conversoes, 0), 1], ['Taxa', (x) => pct(x.conversoes, x.sessoes), 1]])),
+      h('div', { className: 'duas' },
+        bloco('Aparelhos', null,
+          tabela(L('dispositivos'), [['Tipo', (d) => d.dispositivo], ['Sistema', (d) => d.sistema], ['Navegador', (d) => d.navegador], ['Visitas', (d) => num(d.sessoes, 0), 1]])),
+        bloco('Fuso e idioma', 'Do navegador, sem IP: dá a região aproximada (um fuso do Brasil cobre vários estados).',
+          tabela(L('localidade'), [['Fuso', (x) => x.fuso], ['Idioma', (x) => x.idioma], ['Visitas', (x) => num(x.sessoes, 0), 1], ['Conversões', (x) => pct(x.conversoes, x.sessoes), 1]])))],
+    conteudo: () => [
+      bloco('Páginas', 'Aberturas = vezes que a página abriu (recarregar conta de novo); Visitas = visitas diferentes que a abriram (é o que o funil conta). Saída = foi a última página da visita. Velocidade em p75 (75% das visitas ficam no valor ou melhor): LCP bom até 2,5 s, INP bom até 200 ms, CLS bom até 0,1.',
+        tabela(L('paginas'), [
+          ['Página', (p) => linkFiltro('caminho', p.caminho)], ['Aberturas', (p) => num(p.visualizacoes, 0), 1], ['Visitas', (p) => num(p.sessoes, 0), 1], ['Tempo médio', (p) => seg(p.tempo_medio_s), 1],
+          ['Rolou até', (p) => N(p.rolagem_media) == null ? '—' : num(p.rolagem_media, 0) + '%', 1], ['Saídas', (p) => pct(p.saidas, p.visualizacoes), 1],
+          ['LCP', (p) => colorir(N(p.lcp_p75_ms), ms(p.lcp_p75_ms), 2500, 4000), 1],
+          ['INP', (p) => colorir(N(p.inp_p75_ms), ms(p.inp_p75_ms), 200, 500), 1],
+          ['CLS', (p) => colorir(N(p.cls_p75), num(p.cls_p75, 3), 0.1, 0.25), 1],
+          ['Carregou em', (p) => ms(p.carga_p75_ms), 1]])),
+      bloco('Partes da página', 'Alcance = em quantas aberturas a pessoa chegou a ver essa parte. Tempo = quanto ficou nela, entre quem chegou.',
+        tabela(L('secoes'), [['Página', (x) => x.caminho], ['Parte', (x) => x.secao], ['', (x) => barra(x.alcance, 100)],
+          ['Alcance', (x) => N(x.aberturas) ? pct(x.viram, x.aberturas) : num(x.alcance, 0) + '%', 1], ['Tempo', (x) => seg(x.tempo_medio_s), 1]])),
+      h('div', { className: 'duas' },
+        bloco('Mais clicados', null, tabela(L('cliques'), [['Página', (c) => c.caminho], ['Botão/link', (c) => c.alvo], ['Vai para', (c) => c.destino || '—'], ['Cliques', (c) => num(c.cliques, 0), 1], ['Visitas', (c) => num(c.sessoes, 0), 1]])),
+        bloco('Ninguém clicou', 'Botões e links que apareceram na tela e não tiveram nenhum clique no período.',
+          tabela(L('nunca_clicados'), [['Página', (c) => c.caminho], ['Botão/link', (c) => c.alvo]]))),
+      h('div', { className: 'duas' },
+        bloco('Acontecimentos', 'O que o site registrou com Telemetria.evento(nome).', tabela(L('eventos'), [['O quê', (e) => e.nome], ['Vezes', (e) => num(e.vezes, 0), 1], ['Visitas', (e) => num(e.sessoes, 0), 1]])),
+        bloco('Detalhes dos acontecimentos', 'Os campos (props) mandados em Telemetria.evento(nome, props), um valor por linha.',
+          tabela(L('eventos_props'), [['O quê', (e) => e.nome], ['Campo', (e) => e.campo], ['Valor', (e) => e.valor], ['Vezes', (e) => num(e.vezes, 0), 1], ['Visitas', (e) => num(e.sessoes, 0), 1]])))],
+    conversao: () => [
+      metas(),
+      bloco('Funil', 'Das visitas ao site, quantas chegaram em cada passo. A maior queda (em vermelho) é onde as pessoas desistem.',
+        tabela(funil, [['Passo', (f) => funil.indexOf(f) === pior ? `${f.etapa} (maior queda)` : f.etapa], ['', (f) => barra(f.sessoes, topoFunil)],
+          ['Visitas', (f) => num(f.sessoes, 0), 1], ['% do início', (f) => pct(f.sessoes, topoFunil), 1],
+          ['% da etapa anterior', (f) => funil.indexOf(f) ? pct(f.sessoes, funil[funil.indexOf(f) - 1].sessoes) : '—', 1],
+          ['Tempo desde o passo anterior', (f) => { const t = L('tempo_etapas').find((x) => x.etapa === f.etapa);
+            return t ? `${seg(t.mediana_s)} (n ${num(t.n, 0)})` : '—'; }, 1]],
+          (f) => funil.indexOf(f) === pior ? 'queda' : '')),
+      funil.length < 2 ? '' : bloco('Funil por página de entrada', 'O mesmo funil separado pela página por onde a visita entrou: % das visitas que entraram por ali e chegaram em cada passo.',
+        tabela(entradasFunil, [['Entrou por', (en) => en], ...funil.map((f, i) => [f.etapa,
+          (en) => i ? pct(celFunil(en, f.etapa), celFunil(en, funil[0].etapa)) : num(celFunil(en, f.etapa), 0), 1])])),
+      bloco('Formulário', 'Até qual campo as visitas chegaram (só o nome do campo, nunca o que foi digitado). Erros = recusas da validação do navegador. Pararam aqui = último campo de quem não converteu.',
+        tabela(L('campos'), [['Página', (c) => c.caminho], ['Campo', (c) => c.campo], ['Chegaram', (c) => num(c.chegaram, 0), 1],
+          ['Erros', (c) => num(c.erros, 0), 1], ['Pararam aqui', (c) => pct(c.pararam, c.chegaram), 1]])),
+      bloco('Como chegaram ao funil', 'Visitas que entraram no funil: por qual página entraram no site, de onde vieram e quantas foram até o último passo.',
+        tabela(L('entradas_funil'), [['Entrou por', (x) => x.entrada], ['Veio de', (x) => x.origem], ['Visitas', (x) => num(x.sessoes, 0), 1],
+          ['Chegaram ao fim', (x) => pct(x.chegaram_ao_fim, x.sessoes), 1]]))],
+    qualidade: () => [
+      bloco('Velocidade (Web Vitals)', `p75: 75% das visitas ficam neste valor ou melhor${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} amostras` : ''}. LCP: bom até 2,5 s. INP: bom até 200 ms. CLS: bom até 0,1.`,
+        h('div', { className: 'cards' },
+          vit('LCP (conteúdo principal aparece)', v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000),
+          vit('INP (resposta ao toque/clique)', v.inp_p75_ms, ms(v.inp_p75_ms), 200, 500),
+          vit('CLS (a página "pula")', v.cls_p75, num(v.cls_p75, 3), 0.1, 0.25))),
       bloco('Aparelho e rede', 'Rede = qualidade estimada da conexão (4g = boa, mesmo no wi-fi); "—" = navegador que não informa (Safari, Firefox). Velocidade em p75.',
         tabela(L('por_aparelho'), [['Aparelho', (x) => x.dispositivo], ['Rede', (x) => x.rede], ['Visitas', (x) => num(x.sessoes, 0), 1],
           ['Conversões', (x) => pct(x.conversoes, x.sessoes), 1], ['LCP', (x) => colorir(N(x.lcp_p75_ms), ms(x.lcp_p75_ms), 2500, 4000), 1],
-          ['INP', (x) => colorir(N(x.inp_p75_ms), ms(x.inp_p75_ms), 200, 500), 1], ['CLS', (x) => colorir(N(x.cls_p75), num(x.cls_p75, 3), 0.1, 0.25), 1]]))),
-
-    bloco('Páginas', 'Aberturas = vezes que a página abriu (recarregar conta de novo); Visitas = visitas diferentes que a abriram (é o que o funil conta). Saída = foi a última página da visita. Velocidade em p75 (75% das visitas ficam no valor ou melhor): LCP bom até 2,5 s, INP bom até 200 ms, CLS bom até 0,1.',
-      tabela(L('paginas'), [
-        ['Página', (p) => linkFiltro('caminho', p.caminho)], ['Aberturas', (p) => num(p.visualizacoes, 0), 1], ['Visitas', (p) => num(p.sessoes, 0), 1], ['Tempo médio', (p) => seg(p.tempo_medio_s), 1],
-        ['Rolou até', (p) => N(p.rolagem_media) == null ? '—' : num(p.rolagem_media, 0) + '%', 1], ['Saídas', (p) => pct(p.saidas, p.visualizacoes), 1],
-        ['LCP', (p) => colorir(N(p.lcp_p75_ms), ms(p.lcp_p75_ms), 2500, 4000), 1],
-        ['INP', (p) => colorir(N(p.inp_p75_ms), ms(p.inp_p75_ms), 200, 500), 1],
-        ['CLS', (p) => colorir(N(p.cls_p75), num(p.cls_p75, 3), 0.1, 0.25), 1],
-        ['Carregou em', (p) => ms(p.carga_p75_ms), 1]])),
-
-    bloco('Partes da página', 'Alcance = em quantas aberturas a pessoa chegou a ver essa parte. Tempo = quanto ficou nela, entre quem chegou.',
-      tabela(L('secoes'), [['Página', (x) => x.caminho], ['Parte', (x) => x.secao], ['', (x) => barra(x.alcance, 100)],
-        ['Alcance', (x) => N(x.aberturas) ? pct(x.viram, x.aberturas) : num(x.alcance, 0) + '%', 1], ['Tempo', (x) => seg(x.tempo_medio_s), 1]])),
-
-    bloco('Funil', 'Das visitas ao site, quantas chegaram em cada passo. A maior queda (em vermelho) é onde as pessoas desistem.',
-      tabela(funil, [['Passo', (f) => funil.indexOf(f) === pior ? `${f.etapa} (maior queda)` : f.etapa], ['', (f) => barra(f.sessoes, topoFunil)],
-        ['Visitas', (f) => num(f.sessoes, 0), 1], ['% do início', (f) => pct(f.sessoes, topoFunil), 1],
-        ['% da etapa anterior', (f) => funil.indexOf(f) ? pct(f.sessoes, funil[funil.indexOf(f) - 1].sessoes) : '—', 1],
-        ['Tempo desde o passo anterior', (f) => { const t = L('tempo_etapas').find((x) => x.etapa === f.etapa);
-          return t ? `${seg(t.mediana_s)} (n ${num(t.n, 0)})` : '—'; }, 1]],
-        (f) => funil.indexOf(f) === pior ? 'queda' : '')),
-
-    funil.length < 2 ? '' : bloco('Funil por página de entrada', 'O mesmo funil separado pela página por onde a visita entrou: % das visitas que entraram por ali e chegaram em cada passo.',
-      tabela(entradasFunil, [['Entrou por', (en) => en], ...funil.map((f, i) => [f.etapa,
-        (en) => i ? pct(celFunil(en, f.etapa), celFunil(en, funil[0].etapa)) : num(celFunil(en, f.etapa), 0), 1])])),
-
-    bloco('Formulário', 'Até qual campo as visitas chegaram (só o nome do campo, nunca o que foi digitado). Erros = recusas da validação do navegador. Pararam aqui = último campo de quem não converteu.',
-      tabela(L('campos'), [['Página', (c) => c.caminho], ['Campo', (c) => c.campo], ['Chegaram', (c) => num(c.chegaram, 0), 1],
-        ['Erros', (c) => num(c.erros, 0), 1], ['Pararam aqui', (c) => pct(c.pararam, c.chegaram), 1]])),
-
-    bloco('Como chegaram ao funil', 'Visitas que entraram no funil: por qual página entraram no site, de onde vieram e quantas foram até o último passo.',
-      tabela(L('entradas_funil'), [['Entrou por', (x) => x.entrada], ['Veio de', (x) => x.origem], ['Visitas', (x) => num(x.sessoes, 0), 1],
-        ['Chegaram ao fim', (x) => pct(x.chegaram_ao_fim, x.sessoes), 1]])),
-
-    h('div', { className: 'duas' },
-      bloco('Mais clicados', null, tabela(L('cliques'), [['Página', (c) => c.caminho], ['Botão/link', (c) => c.alvo], ['Vai para', (c) => c.destino || '—'], ['Cliques', (c) => num(c.cliques, 0), 1], ['Visitas', (c) => num(c.sessoes, 0), 1]])),
-      bloco('Ninguém clicou', 'Botões e links que apareceram na tela e não tiveram nenhum clique no período.',
-        tabela(L('nunca_clicados'), [['Página', (c) => c.caminho], ['Botão/link', (c) => c.alvo]]))),
-
-    bloco('Mapa de calor', 'Onde as pessoas clicam (inclusive fora de botões). Mais vermelho = mais cliques. O fundo é a página como está hoje: se ela mudou, os pontos podem não bater.',
-      mapaCalor(r)),
-
-    h('div', { className: 'duas' },
-      bloco('Acontecimentos', 'O que o site registrou com Telemetria.evento(nome).', tabela(L('eventos'), [['O quê', (e) => e.nome], ['Vezes', (e) => num(e.vezes, 0), 1], ['Visitas', (e) => num(e.sessoes, 0), 1]])),
-      bloco('Detalhes dos acontecimentos', 'Os campos (props) mandados em Telemetria.evento(nome, props), um valor por linha.',
-        tabela(L('eventos_props'), [['O quê', (e) => e.nome], ['Campo', (e) => e.campo], ['Valor', (e) => e.valor], ['Vezes', (e) => num(e.vezes, 0), 1], ['Visitas', (e) => num(e.sessoes, 0), 1]]))),
-
-    h('div', { className: 'duas' },
-      bloco('Aparelhos', null,
-        tabela(L('dispositivos'), [['Tipo', (d) => d.dispositivo], ['Sistema', (d) => d.sistema], ['Navegador', (d) => d.navegador], ['Visitas', (d) => num(d.sessoes, 0), 1]])),
-      bloco('Fuso e idioma', 'Do navegador, sem IP: dá a região aproximada (um fuso do Brasil cobre vários estados).',
-        tabela(L('localidade'), [['Fuso', (x) => x.fuso], ['Idioma', (x) => x.idioma], ['Visitas', (x) => num(x.sessoes, 0), 1], ['Conversões', (x) => pct(x.conversoes, x.sessoes), 1]]))),
-
-    // largura total: 5 colunas e mensagens longas não cabem em meia tela
-    bloco('Erros no site', 'Erros de JavaScript e arquivos que não carregaram.',
-      tabela(L('erros'), [['Página', (e) => e.caminho], ['Erro', (e) => e.mensagem], ['Onde', (e) => e.fonte], ['Vezes', (e) => num(e.vezes, 0), 1],
-        ['Último', (e) => e.ultimo && !isNaN(new Date(e.ultimo)) ? new Date(e.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—']]))
-  );
+          ['INP', (x) => colorir(N(x.inp_p75_ms), ms(x.inp_p75_ms), 200, 500), 1], ['CLS', (x) => colorir(N(x.cls_p75), num(x.cls_p75, 3), 0.1, 0.25), 1]])),
+      // largura total: 5 colunas e mensagens longas não cabem em meia tela
+      bloco('Erros no site', 'Erros de JavaScript e arquivos que não carregaram.',
+        tabela(L('erros'), [['Página', (e) => e.caminho], ['Erro', (e) => e.mensagem], ['Onde', (e) => e.fonte], ['Vezes', (e) => num(e.vezes, 0), 1],
+          ['Último', (e) => e.ultimo && !isNaN(new Date(e.ultimo)) ? new Date(e.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—']]))],
+    mapa: () => [
+      bloco('Mapa de calor', 'Onde as pessoas clicam (inclusive fora de botões). Mais vermelho = mais cliques. O fundo é a página como está hoje: se ela mudou, os pontos podem não bater.',
+        mapaCalor(r))]
+  };
+  const feitas = {};
+  desenhar = () => {
+    const aba = abaAtual();
+    for (const link of $('abas').children) link.setAttribute('aria-current', link.hash === '#' + aba ? 'page' : 'false');
+    $('abas').hidden = false;
+    relatorio.replaceChildren(
+      h('p', { className: 'modo' + (pseudo ? ' pseudo' : '') }, h('strong', null, 'Modo: '),
+        pseudo ? `reconhece quem volta (${cfg.identificar === 'id' ? 'código no navegador' : 'impressão do aparelho'}), só de quem consentiu. "Quem volta" é só dessas pessoas, não de todo o público.`
+          : 'anônimo: sem cookie e sem IP; a mesma pessoa em dias diferentes conta de novo.',
+        desligado.length ? ` Desligado: ${desligado.join(', ')}.` : ''),
+      ...(feitas[aba] ??= abas[aba]().flat()));
+  };
+  desenhar();
 }
 
 // Mapa de calor: escolhe página × aparelho; fundo = a página de hoje do site (se o endereço for conhecido).

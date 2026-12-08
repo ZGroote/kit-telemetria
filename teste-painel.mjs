@@ -41,6 +41,9 @@ const entrar = async (pg, servidor = 'abc123', chave = 'k1') => {
   await pg.waitForTimeout(400);
 };
 
+const aba = async (pg, nome) => { await pg.click(`#abas a:text-is("${nome}")`); await pg.waitForTimeout(100); };
+const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent));
+
 // 1) entrada: chave errada volta para a entrada com aviso; certa mostra o relatório
 {
   const t = await abrir();
@@ -58,8 +61,10 @@ const entrar = async (pg, servidor = 'abc123', chave = 'k1') => {
 {
   const t = await abrir();
   await entrar(t.pg);
+  await aba(t.pg, 'Conteúdo');
   assert.equal(await t.pg.evaluate(() => window.__xss), undefined, 'caminho malicioso executou');
   assert.ok((await t.pg.textContent('main')).includes('<img src=x'), 'aparece como texto');
+  await aba(t.pg, 'Origem e público');
   const [baixado] = await Promise.all([t.pg.waitForEvent('download'),
     t.pg.locator('section, div').filter({ has: t.pg.locator('h2', { hasText: /^Fontes$/ }) }).last().getByText('Exportar CSV').click()]);
   const csv = readFileSync(await baixado.path(), 'utf8');
@@ -73,6 +78,7 @@ const entrar = async (pg, servidor = 'abc123', chave = 'k1') => {
 {
   const t = await abrir();
   await entrar(t.pg);
+  await aba(t.pg, 'Origem e público');
   await t.pg.click('button.link:text-is("instagram")'); await t.pg.waitForTimeout(300);
   assert.equal(t.ultimo().params.fonte, 'instagram');
   await t.pg.selectOption('#dias', 'p'); await t.pg.waitForTimeout(300);
@@ -106,6 +112,51 @@ const entrar = async (pg, servidor = 'abc123', chave = 'k1') => {
   await entrar(t.pg);
   assert.ok(await t.pg.isVisible('#entrar'));
   await t.c.close();
+}
+// 6) abas: Essencial abre primeiro; trocar de aba não busca de novo; link direto abre a aba certa
+{
+  const t = await abrir();
+  await entrar(t.pg);
+  const pedidos = t.pedidos.length;
+  let h2 = await titulos(t.pg);
+  assert.ok(h2.includes('Principais fontes') && h2.includes('Metas'), 'Essencial: fontes e metas');
+  assert.ok(!h2.includes('Funil') && !h2.includes('Páginas'), 'Essencial sem o resto');
+  assert.ok((await t.pg.textContent('main')).includes('Modo:'), 'modo à vista');
+  const linhasFontes = await t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Principais fontes$/ }) }).locator('tbody tr').count();
+  assert.ok(linhasFontes <= 5, 'só as 5 principais');
+  await aba(t.pg, 'Conversão');
+  h2 = await titulos(t.pg);
+  assert.ok(h2.includes('Funil') && h2.includes('Formulário') && h2.includes('Metas'));
+  assert.ok(t.pg.url().endsWith('#conversao'));
+  assert.equal(await t.pg.getAttribute('#abas a:text-is("Conversão")', 'aria-current'), 'page');
+  assert.ok((await t.pg.textContent('main')).includes('Modo:'), 'modo à vista em toda aba');
+  await aba(t.pg, 'Qualidade');
+  assert.ok((await titulos(t.pg)).includes('Velocidade (Web Vitals)'));
+  await aba(t.pg, 'Mapa de calor');
+  assert.ok((await titulos(t.pg)).includes('Mapa de calor'));
+  assert.equal(t.pedidos.length, pedidos, 'trocar de aba não busca o relatório de novo');
+  // todas as seções de antes continuam em alguma aba
+  const todas = new Set();
+  for (const [, nome] of await t.pg.$$eval('#abas a', (as) => as.map((x) => [x.hash, x.textContent]))) {
+    await aba(t.pg, nome); for (const x of await titulos(t.pg)) todas.add(x);
+  }
+  for (const x of ['Visitas por dia', 'Fontes', 'Campanhas', 'Páginas de entrada', 'Aparelho e rede', 'Páginas', 'Partes da página', 'Funil',
+    'Funil por página de entrada', 'Formulário', 'Como chegaram ao funil', 'Mais clicados', 'Ninguém clicou', 'Mapa de calor', 'Acontecimentos',
+    'Detalhes dos acontecimentos', 'Aparelhos', 'Fuso e idioma', 'Erros no site', 'Velocidade (Web Vitals)', 'Metas']) assert.ok(todas.has(x), 'sumiu: ' + x);
+  // link direto
+  await t.pg.goto(PAINEL + '#qualidade'); await t.pg.waitForTimeout(400);
+  assert.ok((await titulos(t.pg)).includes('Velocidade (Web Vitals)'), 'link direto para a aba');
+  await t.c.close();
+}
+// 7) celular: a Essencial cabe sem rolagem infinita (números, 5 fontes e metas)
+{
+  const c = await navegador.newContext({ viewport: { width: 390, height: 844 } });
+  const pg = await c.newPage();
+  await pg.goto(PAINEL + '?demo'); await pg.waitForTimeout(300);
+  const altura = await pg.evaluate(() => document.documentElement.scrollHeight);
+  assert.ok(altura < 844 * 3.5, `Essencial no celular tem ${altura}px de altura`);
+  assert.equal(await pg.evaluate(() => document.documentElement.scrollWidth), 390, 'sem rolagem para o lado');
+  await c.close();
 }
 
 await navegador.close();

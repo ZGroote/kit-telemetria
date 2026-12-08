@@ -61,7 +61,7 @@ Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratu
 | **CRM** | O CRM avisa o que a visita virou (proposta, contrato) e com que valor; entra como meta da visita, por fonte e campanha |
 | **Modo à vista** | O painel diz em que modo o site está (anônimo ou reconhecendo quem consentiu) e o que está desligado; cada opção das Configurações tem etiqueta de risco |
 | **Transparência** | Texto para a página de privacidade do site, montado da configuração real: o que é medido, por quantos dias fica, o modo atual e botões para não ser medido e para revogar |
-| **Painel** | Comparação com o período anterior nos números principais, filtros por página, fonte e aparelho, período livre, CSV, tema claro e escuro, celular |
+| **Painel** | Abre na aba Essencial (visitas, fontes, conversões e valor) e guarda o resto em abas com link próprio; comparação com o período anterior nos números principais, filtros por página, fonte e aparelho, período livre, CSV, tema claro e escuro, celular |
 | **Configurações** | Por site, sem código: ligar e desligar cada coleta, domínios permitidos e por quantos dias guardar |
 | **Opcional** | Reconhecer quem volta (código no navegador ou impressão do aparelho), desligado por padrão e só com consentimento |
 
@@ -350,6 +350,20 @@ cookie (EDPB, Diretrizes 2/2023): exige o mesmo consentimento. Por isso o kit n�
    Os dois ficam salvos só naquele navegador.
 3. Escolha o site, o período (ou "Personalizado") e, se quiser, filtre por página, fonte ou aparelho.
    Clicar numa fonte ou página da tabela também filtra.
+
+O relatório abre na aba **Essencial**: visitas, visitantes, tempo, saída na 1ª página e conversões comparados ao
+período anterior, as 5 fontes com mais visitas (com o valor que trouxeram) e as metas. O resto fica nas outras abas,
+com o mesmo período e os mesmos filtros:
+
+| Aba | O que tem |
+|---|---|
+| Origem e público | visitas por dia, todas as fontes, campanhas, páginas de entrada, aparelhos, fuso e idioma |
+| Conteúdo | páginas, partes da página, mais clicados, "ninguém clicou" e acontecimentos |
+| Conversão | metas, funil, funil por página de entrada, formulário e como chegaram ao funil |
+| Qualidade | velocidade (LCP, INP, CLS), aparelho × rede e erros no site |
+| Mapa de calor | cliques sobre a página, por aparelho |
+
+Cada aba tem link próprio para mandar a alguém: `painel/index.html#conversao`, `#qualidade` e assim por diante.
 
 ### Configurações (botão no topo do painel)
 
