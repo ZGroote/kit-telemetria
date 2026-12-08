@@ -2,6 +2,8 @@
 # - "testes": regras, banco (Postgres em memória, PGlite) e o script num navegador de verdade.
 # - "ponta-a-ponta": sobe um Supabase local (Docker) com as migrações e as duas funções, roda o teste.mjs inteiro
 #   e um teste de carga.
+# - "servidor": a versão para VPS (servidor/): as mesmas funções num Deno só, com Postgres comum. Roda o teste.mjs
+#   direto no servidor e depois pelo compose inteiro (Postgres + funções + Caddy com HTTPS), como numa VPS.
 # Versões fixas: dependências no package-lock.json, Deno e Supabase CLI abaixo.
 name: testes
 on: [push, pull_request]
@@ -72,3 +74,52 @@ jobs:
         run: TEL_URL=http://127.0.0.1:54321 node teste-carga.mjs
       - if: failure()
         run: cat /tmp/funcoes.log
+
+  servidor:
+    runs-on: ubuntu-latest
+    services:
+      banco:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:ci@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.9.6
+      - name: Tipos do servidor (com as funções do Supabase por cima de um Postgres comum)
+        run: deno check --config servidor/deno.json --frozen servidor/main.ts
+      - name: Servidor direto (IP pela conexão)
+        run: |
+          echo "ci-$(openssl rand -hex 16)" > /tmp/chave
+          RELATORIO_CHAVE=$(cat /tmp/chave) nohup deno run --config servidor/deno.json --frozen --allow-net --allow-env --allow-read servidor/main.ts > /tmp/servidor.log 2>&1 &
+          for i in $(seq 60); do
+            curl -sf "http://127.0.0.1:8000/functions/v1/coletar?projeto=teste" > /dev/null && exit 0
+            sleep 2
+          done
+          cat /tmp/servidor.log; exit 1
+      - name: teste.mjs no servidor direto
+        run: TEL_URL=http://127.0.0.1:8000 TEL_CHAVE=$(cat /tmp/chave) TEL_SERVIDOR=1 node teste.mjs
+      - name: Carga no servidor direto
+        run: TEL_URL=http://127.0.0.1:8000 node teste-carga.mjs
+      - name: Compose completo, como numa VPS (Caddy com HTTPS em localhost)
+        working-directory: servidor
+        run: |
+          printf 'DOMINIO=localhost\nSENHA_BANCO=ci-%s\nRELATORIO_CHAVE=%s\n' "$(openssl rand -hex 8)" "$(cat /tmp/chave)" > .env
+          docker compose up -d --build
+          for i in $(seq 90); do
+            curl -skf "https://localhost/functions/v1/coletar?projeto=teste" > /dev/null && break
+            sleep 2
+          done
+          curl -skf https://localhost/painel/ | grep -q '<title>'
+      - name: teste.mjs pelo Caddy (IP pelo X-Real-IP que ele reescreve)
+        run: NODE_TLS_REJECT_UNAUTHORIZED=0 TEL_URL=https://localhost TEL_CHAVE=$(cat /tmp/chave) TEL_SERVIDOR=1 node teste.mjs
+      - if: failure()
+        run: cat /tmp/servidor.log; cd servidor && docker compose logs --no-color | tail -100

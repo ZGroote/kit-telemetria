@@ -119,6 +119,7 @@ O passo a passo completo, com os comandos e um caminho só pelo navegador (sem t
 | `painel/index.html` | Painel visual para ler os números. Abre direto no navegador. |
 | `teste.mjs` | Teste automático que confere tudo de ponta a ponta no seu Supabase. |
 | `instalar.mjs` | Instalação automática do servidor (seção 3C). |
+| `servidor/` | A opção sem Supabase: as mesmas funções e migrações num servidor seu (VPS), com Postgres e HTTPS automático (seção 3D). |
 | `teste-*.mjs` | Testes sem servidor: o script em Chrome, Firefox, Safari (WebKit) e celulares simulados, com orçamento de desempenho; o painel; a página de transparência; o banco num Postgres em memória; as regras da coleta, incluindo as de privacidade; e o instalador em simulação. Como rodar: `AGENTS.md`. |
 | `package.json`, `package-lock.json`, `deno.lock` | Versões fixas das dependências dos testes e das funções (o script do site não tem dependências). |
 | `.github/workflows/` | Rodam todos os testes a cada mudança, inclusive o `teste.mjs` contra um Supabase local, e publicam a demonstração do painel no GitHub Pages. |
@@ -139,12 +140,15 @@ Nada, no plano gratuito do Supabase. Os limites que importam (confira os valores
 | Banco de dados | 500 MB | ~2 KB por página vista (estimativa; cresce com cliques e metas) → ~200 mil páginas vistas **guardadas ao mesmo tempo**. O kit apaga sozinho o que passou do prazo (seção 9). |
 | Pausa por inatividade | projeto grátis com pouca atividade no banco por 7 dias é pausado | cada visita gravada conta como atividade; se o site ficar uma semana sem visitas, abra o projeto no painel do Supabase e clique em *Resume project* (nada é perdido) |
 
+Passou desses limites, ou prefere os dados numa máquina sua? O mesmo kit roda numa VPS (Oracle Cloud na camada
+grátis, Hetzner, DigitalOcean…), sem pausa e sem limite de chamadas: seção **3D**.
+
 ---
 
 ## 3. Montar o servidor (uma vez, ~15 minutos)
 
 Você vai precisar de: uma conta grátis no Supabase e o [Node.js](https://nodejs.org) 18 ou mais novo (para o `npx` e os testes).
-Existe também um caminho só pelo navegador, sem instalar nada: veja **3B**.
+Existe também um caminho só pelo navegador, sem instalar nada: veja **3B**. Sem Supabase, num servidor seu: **3D**.
 
 ### 3A. Pelo terminal (recomendado)
 
@@ -217,6 +221,58 @@ novos, atualiza o cadastro. O `db push` só aplica as migrações que faltam no 
 - `--simular`: mostra o SQL e os comandos sem gravar arquivos nem chamar o Supabase.
 - `--testar`: no fim, roda o `teste.mjs` (passo 7) contra o projeto. Se a chave já existia, ela não fica guardada
   no kit: defina antes `TEL_CHAVE` com ela.
+
+### 3D. Num servidor seu (VPS), sem o Supabase
+
+Para quem não quer os limites do plano grátis (pausa depois de 7 dias sem visitas, 500 mil chamadas por mês, 500 MB)
+ou prefere os dados numa máquina própria: Oracle Cloud (camada grátis), Hetzner, DigitalOcean, Contabo, Magalu Cloud…
+A pasta `servidor/` roda **as mesmas** funções e migrações do Supabase num Postgres comum, com HTTPS automático (Caddy).
+Os endereços são os mesmos (`/functions/v1/coletar` e `/functions/v1/relatorio`): o script do site, o painel, a
+página de transparência e a API funcionam igual. Só o endereço do servidor muda.
+
+Você vai precisar de: uma VPS Linux com 1 GB de RAM ou mais, Docker com o `docker compose`, e um domínio ou
+subdomínio (ex.: `telemetria.meusite.com.br`) com um registro **A** apontando para o IP da VPS.
+
+1. **Suba o servidor** (na VPS):
+   ```
+   git clone https://github.com/ZGroote/kit-telemetria.git
+   cd kit-telemetria/servidor
+   cp .env.exemplo .env
+   nano .env                     # domínio, senha do banco e chave do relatório (gere com: openssl rand -hex 24)
+   docker compose up -d --build
+   ```
+   Na primeira vez, o servidor aplica todas as migrações e o Caddy pede o certificado HTTPS. Confira no navegador:
+   `https://SEU-DOMINIO/functions/v1/coletar?projeto=teste` responde com a configuração em JSON.
+2. **Cadastre o site** (o mesmo SQL da seção 4, pelo `psql` da própria VPS):
+   ```
+   docker compose exec banco psql -U postgres -c "insert into projetos (id, nome, origens) values ('loja', 'Minha loja', array['https://minhaloja.com.br']);"
+   ```
+3. **No site**, `data-endpoint="https://SEU-DOMINIO/functions/v1/coletar"` (seção 5).
+4. **Painel:** abra `https://SEU-DOMINIO/painel/` (ou o `painel/index.html` do seu computador) e, em "Endereço do
+   projeto", ponha `https://SEU-DOMINIO`, com a chave do relatório.
+5. **Teste** (opcional, de qualquer computador com Node.js, na pasta do kit):
+   `TEL_URL=https://SEU-DOMINIO TEL_CHAVE=SUA-CHAVE TEL_SERVIDOR=1 node teste.mjs`. O `TEL_SERVIDOR=1` confere
+   também que nenhum cabeçalho inventado por quem chama muda o IP usado no visitante do dia.
+
+**Atualizar:** `git pull && docker compose up -d --build`. As migrações novas rodam sozinhas ao subir e as funções
+novas vão no build: das etiquetas do CHANGELOG, só sobra o **[JS]** (trocar o script dos sites e o painel local).
+
+**Backup** (fica com você): `docker compose exec banco pg_dump -U postgres postgres > backup-$(date +%F).sql`.
+Guarde a cópia fora da VPS; um `cron` diário resolve.
+
+**Oracle Cloud, camada grátis:** crie uma instância (Ampere/ARM ou AMD) com Ubuntu. Libere a entrada TCP 80 e 443 na
+*Security List* da rede (VCN) **e** no firewall da própria máquina, que nas imagens da Oracle vem fechado:
+`sudo iptables -I INPUT 6 -p tcp -m multiport --dports 80,443 -j ACCEPT && sudo netfilter-persistent save`.
+As três imagens usadas (Postgres, Deno e Caddy) têm versão ARM.
+
+**Cuidados:**
+- **Cloudflare na frente:** deixe o registro como "DNS only" (nuvem cinza). Com o proxy ligado, todo visitante chega
+  com o IP da Cloudflare, e o limite por IP e o visitante do dia deixam de funcionar direito.
+- Só o Caddy fica exposto (portas 80 e 443); o banco e as funções ficam na rede interna do Docker. O IP de quem
+  visita vem só do Caddy, que reescreve o cabeçalho `X-Real-IP`; o que o visitante mandar nos cabeçalhos é descartado.
+- Sem limite de chamadas: o banco cresce até o disco da VPS (a limpeza da seção 9 continua valendo). Limites de envio
+  por minuto: `LIMITE_VISITANTE` e `LIMITE_IP` no `.env`.
+- O que no Supabase vinha pronto agora é seu: atualizações do sistema da VPS, SSH com chave e os backups.
 
 ---
 
@@ -553,7 +609,7 @@ jurídico do site.
 
 **Limite de envios.** Para ninguém encher o banco de lixo, a coleta aceita por minuto até 200 eventos por visitante
 e 1.000 por IP (várias pessoas de celular podem dividir o mesmo IP). Para mudar:
-`npx supabase secrets set LIMITE_VISITANTE=300 LIMITE_IP=2000`.
+`npx supabase secrets set LIMITE_VISITANTE=300 LIMITE_IP=2000` (numa VPS: no `servidor/.env`).
 
 **Trocar a chave do painel:** rode de novo o `secrets set RELATORIO_CHAVE=...` (ou mude em Edge Functions → Secrets).
 O painel vai pedir a chave nova.

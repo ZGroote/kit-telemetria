@@ -1,3 +1,4 @@
 .segredos/
 supabase/.temp/
 node_modules/
+servidor/.env

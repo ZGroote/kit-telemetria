@@ -1,0 +1,19 @@
+# HTTPS automático (Let's Encrypt) para o domínio do .env. O DNS do domínio precisa apontar para a VPS.
+{$DOMINIO} {
+	encode gzip
+
+	# O painel, para abrir de qualquer lugar: https://SEU-DOMINIO/painel/
+	redir /painel /painel/
+	handle /painel/* {
+		root * /srv
+		file_server
+	}
+
+	# coletar e relatorio. O X-Real-IP é sempre reescrito aqui com o IP de quem conectou:
+	# o que o visitante mandar nesse cabeçalho é descartado.
+	handle {
+		reverse_proxy funcoes:8000 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+}

@@ -15,6 +15,10 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
 
 ### Adicionado
+- Opção sem Supabase, num servidor seu (`servidor/`, README seção 3D): as mesmas funções e migrações num Postgres
+  comum, com HTTPS automático (Caddy), via `docker compose`. Sem pausa nem limite de chamadas do plano grátis; script,
+  painel, transparência e API funcionam igual. O CI roda o `teste.mjs` inteiro e a carga no servidor direto e pelo
+  compose completo. Nada muda para quem usa o Supabase.
 - [funções] [JS script, painel e transparencia.js] Privacidade máxima (modo estrito), nas Configurações: não envia
   fuso horário nem qualidade da rede, guarda só a língua do navegador e trava "Reconhecer quem volta" em Desligado.
   O script nem envia, o servidor descarta se chegar, e o modo à vista e a página de transparência dizem que está ligado.

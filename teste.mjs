@@ -1,6 +1,7 @@
 // Teste de ponta a ponta contra o Supabase de verdade (projeto "teste").
 // Uso: TEL_URL=https://SEU-PROJETO.supabase.co TEL_CHAVE=<chave do relatório> node teste.mjs
 //      (ou contra o Supabase local: TEL_URL=http://127.0.0.1:54321; é o que o CI faz)
+//      Servidor próprio (servidor/): some TEL_SERVIDOR=1, que confere também o IP vindo só da conexão ou do Caddy.
 // Usa só o projeto "teste" (criado pela migração). Leva ~1 minuto: espera a coleta reler as configurações.
 import assert from 'node:assert/strict';
 
@@ -99,6 +100,14 @@ if (!/\/\/(localhost|127\.0\.0\.1)[:/]/.test(BASE)) {
   // o cf-connecting-ip (o que a coleta usa) a própria Cloudflare recusa quando vem do cliente
   assert.equal(await coletar(id('sessaoj'), [], { extra: { 'cf-connecting-ip': '10.0.0.3' } }), 403, 'Cloudflare barra IP inventado');
   assert.equal((await pedir(`dias=1&caminho=${encodeURIComponent(c('/ip'))}`)).resumo.visitantes, 1, 'IP falso foi ignorado');
+}
+
+// Servidor próprio (servidor/, TEL_SERVIDOR=1): o IP vem da conexão; nenhum cabeçalho inventado cria visitante novo.
+if (process.env.TEL_SERVIDOR) {
+  const uaIp = CHROME + ' ipvps' + run;
+  for (const [i, extra] of [{ 'x-forwarded-for': '10.0.0.1' }, { 'x-real-ip': '10.0.0.2' }, { 'cf-connecting-ip': '10.0.0.3' }].entries())
+    assert.equal(await coletar(id('sessaov' + i), [v2(id('pvv' + i), c('/ipvps'), {})], { ua: uaIp, extra }), 204);
+  assert.equal((await pedir(`dias=1&caminho=${encodeURIComponent(c('/ipvps'))}`)).resumo.visitantes, 1, 'IP falso foi ignorado');
 }
 
 // identificação desligada (padrão): o servidor ignora "pessoa"

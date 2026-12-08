@@ -30,6 +30,7 @@ painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio �
 | `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e banner de consentimento. | |
 | `teste-regras.mjs`, `teste-instalar.mjs`, `teste-sql.mjs`, `teste-sdk.mjs`, `teste-painel.mjs`, `teste-transparencia.mjs` | Testes sem servidor (rodam no CI). | |
 | `teste.mjs` | Teste de ponta a ponta contra um Supabase de verdade (precisa de `TEL_URL` e `TEL_CHAVE`). | |
+| `servidor/` | Opção sem Supabase (VPS): `main.ts` roda as mesmas `coletar` e `relatorio`; `supabase-pg.ts` faz o papel do supabase-js num Postgres comum (o `deno.json` troca o import); `migrar.ts` aplica as migrações ao subir; `compose.yml` com Postgres e Caddy. | Função nova usando outra parte do supabase-js? Implemente em `supabase-pg.ts`. Mudou a versão do supabase-js nas funções? Mude a chave do `deno.json` junto. |
 | `instalar.mjs` | Instalação automática do servidor (cadastra o site, migrações, chave e funções). `--simular` só mostra; `--testar` roda o `teste.mjs` no fim. | |
 
 ### Tabelas

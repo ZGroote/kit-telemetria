@@ -1,0 +1,52 @@
+# Telemetria num servidor seu (VPS): Postgres + as funções coletar e relatorio + HTTPS automático (Caddy).
+# Passo a passo: README, seção 3D.   Subir/atualizar: docker compose -f servidor/compose.yml up -d --build
+# Só o Caddy fica exposto (80 e 443); o banco e as funções ficam na rede interna do Docker.
+services:
+  banco:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${SENHA_BANCO:?defina SENHA_BANCO em servidor/.env}
+    volumes:
+      - dados:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 30
+
+  funcoes:
+    build:
+      context: ..
+      dockerfile: servidor/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      banco:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://postgres:${SENHA_BANCO}@banco:5432/postgres
+      RELATORIO_CHAVE: ${RELATORIO_CHAVE:?defina RELATORIO_CHAVE em servidor/.env}
+      RESULTADO_CHAVE: ${RESULTADO_CHAVE:-}
+      CONFIAR_PROXY: "1"   # o IP vem do X-Real-IP que o Caddy escreve
+      LIMITE_VISITANTE: ${LIMITE_VISITANTE:-200}
+      LIMITE_IP: ${LIMITE_IP:-1000}
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [funcoes]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMINIO: ${DOMINIO:?defina DOMINIO em servidor/.env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../painel:/srv/painel:ro
+      - caddy_dados:/data
+      - caddy_config:/config
+
+volumes:
+  dados:
+  caddy_dados:
+  caddy_config:

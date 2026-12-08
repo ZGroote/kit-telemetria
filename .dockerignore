@@ -1,0 +1,6 @@
+# Contexto do docker build (servidor/Dockerfile): só supabase/ e servidor/ entram na imagem.
+*
+!supabase/
+!servidor/
+supabase/.temp/
+servidor/.env
