@@ -10,14 +10,14 @@ const COLETA = 'https://coleta.teste/functions/v1/coletar';
 const TUDO = { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off', guardar_dias: 400 };
 const navegador = await chromium.launch();
 
-async function abrir(config, { status = 200, contato = 'mailto:dpo@site.teste', guardado = {} } = {}) {
-  const c = await navegador.newContext();
+async function abrir(config, { status = 200, contato = 'mailto:dpo@site.teste', guardado = {}, locale = 'pt-BR', lang = '', idioma = '' } = {}) {
+  const c = await navegador.newContext({ locale });
   await c.addInitScript((g) => { for (const [k, v] of Object.entries(g)) localStorage.setItem(k, v); }, guardado);
   await c.route('https://site.teste/**', (r) => r.request().url().endsWith('/transparencia.js')
     ? r.fulfill({ contentType: 'text/javascript; charset=utf-8', body: JS })
-    : r.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><body><h1>Privacidade</h1>
+    : r.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html${lang ? ` lang="${lang}"` : ''}><body><h1>Privacidade</h1>
 <div id="telemetria-transparencia"></div>
-<script src="/transparencia.js" data-projeto="teste" data-endpoint="${COLETA}" data-contato="${contato}"></script></body></html>` }));
+<script src="/transparencia.js" data-projeto="teste" data-endpoint="${COLETA}" data-contato="${contato}"${idioma ? ` data-idioma="${idioma}"` : ''}></script></body></html>` }));
   await c.route(COLETA + '**', (r) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(config), headers: { 'access-control-allow-origin': '*' } }));
   const pg = await c.newPage();
   await pg.goto('https://site.teste/privacidade');
@@ -75,6 +75,24 @@ async function abrir(config, { status = 200, contato = 'mailto:dpo@site.teste', 
   assert.equal(await pg.evaluate(() => window.__xss), undefined);
   assert.equal(await pg.locator('#telemetria-transparencia img, #telemetria-transparencia b').count(), 0);
   await c.close();
+}
+// 7. Idioma: navegador em inglês lê em inglês (com a mesma regra: desligado não aparece); data-idioma fixa;
+//    navegador em outra língua segue o lang da página; sem nada que sirva, português.
+{
+  const { c, pg, texto } = await abrir({ ...TUDO, cliques: false, guardar_dias: 1 }, { locale: 'en-US' });
+  const t = await texto();
+  for (const trecho of ['How we measure visits', 'We do not store your IP address', 'kept for 1 day ', 'Anonymous across days']) assert.ok(t.includes(trecho), trecho);
+  assert.ok(!t.includes('Where people click') && !t.includes('Como medimos'), 'inglês sem o que está desligado e sem português');
+  assert.equal(await pg.getAttribute('#telemetria-transparencia', 'lang'), 'en');
+  await pg.click('text=Do not measure my visits');
+  assert.equal(await pg.evaluate(() => localStorage.getItem('telemetria-off')), '1');
+  await c.close();
+  for (const [opcoes, esperado] of [[{ locale: 'pt-BR', idioma: 'en' }, 'How we measure'], [{ locale: 'en-US', idioma: 'pt' }, 'Como medimos'],
+    [{ locale: 'es-ES', lang: 'en' }, 'How we measure'], [{ locale: 'es-ES', lang: 'es' }, 'Como medimos']]) {
+    const t2 = await abrir(TUDO, opcoes);
+    assert.ok((await t2.texto()).includes(esperado), JSON.stringify(opcoes) + ' → ' + esperado);
+    await t2.c.close();
+  }
 }
 await navegador.close();
 console.log('ok — transparência confere');

@@ -15,6 +15,8 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
 
 ### Adicionado
+- [JS transparencia.js] Página de transparência em inglês: o idioma segue o navegador de quem visita (depois o `lang`
+  da página; sem nenhum dos dois, português); `data-idioma="pt"` ou `"en"` fixa um deles.
 - [JS painel] Aviso do "direto": com mais de 70% das visitas como "direto" e nenhuma campanha, as abas Essencial e Origem
   explicam que é link sem etiqueta (não defeito), com o n, um exemplo de link com `utm` e o `?telemetria=off`.
 - Instalador: rodar de novo com os mesmos dados reaproveita o cadastro do site em vez de criar outra migração; diz o

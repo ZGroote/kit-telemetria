@@ -525,6 +525,11 @@ dados ficam (Guardar dados por), mostra o modo atual (anônimo ou reconhecendo q
 reconhecido" (o mesmo que `Telemetria.revogar()`). `data-contato` é opcional: o e-mail ou link do encarregado.
 Se a coleta estiver fora do ar, aparece só o que vale em qualquer configuração. Exemplo em `examples/transparencia/`.
 
+**Idioma.** O texto sai em português ou em inglês, conforme o navegador de quem visita; se o navegador estiver em outra
+língua, vale o `lang` da página e, sem nenhum dos dois, português. Para fixar um idioma (por exemplo, numa página de
+privacidade só em inglês), use `data-idioma="en"` ou `data-idioma="pt"`. O texto em inglês diz o mesmo que o português,
+com as mesmas regras: só o que está ligado aparece.
+
 A página ajuda a cumprir a LGPD, mas não substitui a política de privacidade: revise o texto com quem cuida do
 jurídico do site.
 
