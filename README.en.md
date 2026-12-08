@@ -15,8 +15,9 @@ Data stays in **your** [Supabase](https://supabase.com) database on the free pla
 
 ![Dashboard with visits, visitors, duration, conversions, returning users, and speed](docs/painel.png)
 
-> **Want to preview before installing?** Download the repository and open `painel/index.html?demo` in your browser:
-> the entire dashboard runs with mock data, without any server.
+> **Want to preview before installing?** Open the [live demo](https://zgroote.github.io/kit-telemetria/):
+> the entire dashboard runs with mock data, with no server and nothing to download.
+> Offline, the same works with `painel/index.html?demo` from the downloaded repository.
 
 ## Why use it
 

@@ -17,8 +17,9 @@ Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratu
 
 ![Painel com visitas, visitantes, tempo, conversões, quem volta e velocidade](docs/painel.png)
 
-> **Quer ver antes de instalar?** Baixe o repositório e abra `painel/index.html?demo` no navegador:
-> o painel inteiro funciona com dados fictícios, sem servidor nenhum.
+> **Quer ver antes de instalar?** Abra a [demonstração ao vivo](https://zgroote.github.io/kit-telemetria/):
+> o painel inteiro funciona com dados fictícios, sem servidor e sem baixar nada.
+> Sem internet, o mesmo vale para `painel/index.html?demo` aberto do repositório baixado.
 
 ## Por que usar
 
@@ -115,7 +116,7 @@ O passo a passo completo, com os comandos e um caminho só pelo navegador (sem t
 | `instalar.mjs` | Instalação automática do servidor (seção 3C). |
 | `teste-*.mjs` | Testes sem servidor: o script em Chrome, Firefox, Safari (WebKit) e celulares simulados, com orçamento de desempenho; o painel; o banco num Postgres em memória; as regras da coleta, incluindo as de privacidade; e o instalador em simulação. Como rodar: `AGENTS.md`. |
 | `package.json`, `package-lock.json`, `deno.lock` | Versões fixas das dependências dos testes e das funções (o script do site não tem dependências). |
-| `.github/workflows/` | Rodam todos os testes a cada mudança, inclusive o `teste.mjs` contra um Supabase local. |
+| `.github/workflows/` | Rodam todos os testes a cada mudança, inclusive o `teste.mjs` contra um Supabase local, e publicam a demonstração do painel no GitHub Pages. |
 | `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e um banner de consentimento. |
 | `AGENTS.md` | Mapa do código, regras de privacidade e como estender (para agentes de IA e para quem for contribuir). |
 | `CHANGELOG.md` | O que mudou em cada versão. |

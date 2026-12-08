@@ -1,0 +1,35 @@
+# Publica a demonstração do painel no GitHub Pages: só o painel/index.html, que com ?demo inventa os dados
+# no navegador. Nenhuma chave, nenhum servidor e nenhum dado real vão para o site.
+name: demo
+on:
+  push:
+    branches: [main]
+    paths: [painel/index.html, .github/workflows/demo.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.publicar.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Monta o site (a raiz abre o painel já em modo demonstração)
+        run: |
+          mkdir -p _site/painel
+          cp painel/index.html _site/painel/index.html
+          cat > _site/index.html <<'FIM'
+          <!doctype html><meta charset="utf-8"><title>Demonstração do painel de telemetria</title>
+          <meta http-equiv="refresh" content="0; url=painel/?demo">
+          <a href="painel/?demo">Abrir a demonstração do painel</a>
+          FIM
+      - uses: actions/upload-pages-artifact@v5
+      - id: publicar
+        uses: actions/deploy-pages@v5

@@ -48,6 +48,7 @@ tr.queda td{color:var(--ruim);font-weight:600}
 .mapa iframe{position:absolute;top:0;left:0;border:0;transform-origin:0 0;pointer-events:none;opacity:.55}
 .mapa canvas{position:absolute;top:0;left:0}
 #demo{background:var(--cor);color:var(--bg);padding:6px 16px;font-size:13px;text-align:center}
+#demo a{color:inherit;font-weight:600}
 #entrar{max-width:420px;margin:60px auto;padding:0 16px;display:grid;gap:10px}
 #relatorio{display:contents}
 #configuracoes form{display:grid;gap:14px;margin-top:12px}
@@ -85,7 +86,7 @@ button:disabled{opacity:.65;cursor:default}
   <select id="f-disp" aria-label="Dispositivo"><option value="">Todos os aparelhos</option></select>
   <button id="atualizar">Atualizar</button>
 </header>
-<div id="demo" hidden>Modo demonstração: dados inventados de um site fictício (exemplo.com.br).</div>
+<div id="demo" hidden>Modo demonstração: dados inventados de um site fictício (exemplo.com.br). <a href="https://github.com/ZGroote/kit-telemetria#começo-rápido" target="_blank" rel="noopener">Instale no seu site em 15 minutos</a></div>
 <form id="entrar" hidden>
   <p id="entrar-texto">Cole a chave do relatório (fica salva só neste navegador).</p>
   <input id="servidor" placeholder="https://SEU-ID.supabase.co" aria-label="Endereço do projeto Supabase" autocomplete="url" hidden>
