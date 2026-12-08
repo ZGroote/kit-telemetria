@@ -30,7 +30,7 @@ painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio �
 | `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e banner de consentimento. | |
 | `teste-regras.mjs`, `teste-instalar.mjs`, `teste-sql.mjs`, `teste-sdk.mjs`, `teste-painel.mjs`, `teste-transparencia.mjs` | Testes sem servidor (rodam no CI). | |
 | `teste.mjs` | Teste de ponta a ponta contra um Supabase de verdade (precisa de `TEL_URL` e `TEL_CHAVE`). | |
-| `instalar.mjs` | Instalação automática do servidor (cadastra o site, migrações, chave e funções). `--simular` só mostra. | |
+| `instalar.mjs` | Instalação automática do servidor (cadastra o site, migrações, chave e funções). `--simular` só mostra; `--testar` roda o `teste.mjs` no fim. | |
 
 ### Tabelas
 
@@ -144,7 +144,7 @@ Só os passos 1, 3, 5 e 6 acima. Campo de velocidade ou de tempo também entra e
 ## Ao terminar uma mudança
 
 - Rode os testes acima.
-- Anote em `CHANGELOG.md` (seção "Não lançado").
+- Anote em `CHANGELOG.md` (seção "Não lançado"), com a etiqueta do que a mudança pede de quem já usa: [migração], [funções] e/ou [JS] (sem etiqueta = nada a fazer).
 - Mudou instalação, privacidade ou o que é coletado? Atualize o `README.md` (e o `README.en.md`, se for da parte de apresentação).
 - Mudou o visual do painel? Refaça os prints de `docs/` a partir de `painel/index.html?demo`.
 - Mudou um campo do JSON do relatório? Atualize a tabela de `docs/api.md` (o `teste-sql.mjs` roda o SQL de lá).

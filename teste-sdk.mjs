@@ -206,7 +206,8 @@ for (const caso of [{ url: 'https://site.teste/?telemetria=off' }, { ua: 'Mozill
 }
 
 const kb = gzipSync(SDK).length / 1024;
-assert.ok(kb < 8, `telemetria.js tem ${kb.toFixed(1)} KB compactado (limite 8 KB)`);
+assert.ok(kb < 8, `telemetria.js tem ${kb.toFixed(1)} KB compactado (limite 8 KB)`);   // selo do README
+assert.ok(!/\bimport\b|\brequire\s*\(/.test(SDK), 'telemetria.js sem dependências (selo do README)');
 for (const nome of (process.env.NAVEGADORES || Object.keys(PERFIS).join(',')).split(',')) {
   const [tipo, p] = PERFIS[nome];
   [navegador, perfil, nomePerfil] = [await tipo.launch(), p, nome];

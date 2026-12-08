@@ -14,6 +14,9 @@ Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratu
 ![Sem guardar IP](https://img.shields.io/badge/IP-n%C3%A3o%20%C3%A9%20gravado-brightgreen)
 ![Supabase grátis](https://img.shields.io/badge/custo-plano%20gr%C3%A1tis%20do%20Supabase-3ecf8e)
 ![Script de 1 linha](https://img.shields.io/badge/site-1%20linha%20de%20script-orange)
+[![Script até 8 KB compactado](https://img.shields.io/badge/script-at%C3%A9%208%20KB%20gzip-brightgreen)](teste-sdk.mjs)
+[![Roda em até 50 ms](https://img.shields.io/badge/execu%C3%A7%C3%A3o-at%C3%A9%2050%20ms-brightgreen)](teste-sdk.mjs)
+[![Script sem dependências](https://img.shields.io/badge/depend%C3%AAncias-0-brightgreen)](teste-sdk.mjs)
 
 ![Aba Essencial do painel: visitas, visitantes, tempo, conversões, quem volta e principais fontes](docs/painel.png)
 
@@ -205,10 +208,15 @@ Abra o terminal **dentro desta pasta** e siga:
 Crie o projeto no Supabase (passo 1 da seção 3A). Com Node.js 23.6 ou mais novo, rode
 `node instalar.mjs` na pasta do kit e informe o ID do projeto, o site e as origens.
 O instalador cadastra o site, aplica as migrações, cria a chave do relatório se necessário,
-publica as duas funções e mostra a tag do site e o endereço para o painel.
+publica as duas funções, diz o que fez e termina com tudo pronto para copiar: a tag do site, o endereço do painel
+e o comando do teste de ponta a ponta.
 
-É seguro rodar de novo com os mesmos dados. O cadastro é atualizado e a chave existente é mantida.
-Use `node instalar.mjs --simular` para ver o SQL e os comandos sem gravar arquivos nem chamar o Supabase.
+É seguro rodar de novo. Com os mesmos dados, ele reaproveita o cadastro do site (não cria migração nova); com dados
+novos, atualiza o cadastro. O `db push` só aplica as migrações que faltam no banco e a chave existente é mantida.
+
+- `--simular`: mostra o SQL e os comandos sem gravar arquivos nem chamar o Supabase.
+- `--testar`: no fim, roda o `teste.mjs` (passo 7) contra o projeto. Se a chave já existia, ela não fica guardada
+  no kit: defina antes `TEL_CHAVE` com ela.
 
 ---
 
@@ -550,7 +558,8 @@ delete from projetos where id = 'loja';
 
 ### Atualizar para uma versão nova do kit
 
-Cada versão roda por cima da anterior sem perder dados:
+Cada versão roda por cima da anterior sem perder dados. No [CHANGELOG](CHANGELOG.md), cada versão diz o que pede:
+**[migração]**, **[funções]** e/ou **[JS]**. Faça só os passos que aparecem:
 1. rode `npx supabase db push` (ou cole no SQL Editor, em ordem, só as migrações que você ainda não rodou);
 2. publique as duas funções de novo (passo 5);
 3. troque o `telemetria.js` dos sites e o `index.html` do painel pelos novos (se você tinha trocado `SEU-PROJETO`

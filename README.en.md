@@ -12,6 +12,9 @@ Data stays in **your** [Supabase](https://supabase.com) database on the free pla
 ![No IP stored](https://img.shields.io/badge/IP-not%20stored-brightgreen)
 ![Free Supabase](https://img.shields.io/badge/cost-free%20Supabase%20tier-3ecf8e)
 ![1-line script](https://img.shields.io/badge/site-1%20script%20line-orange)
+[![Script up to 8 KB gzipped](https://img.shields.io/badge/script-%E2%89%A4%208%20KB%20gzip-brightgreen)](teste-sdk.mjs)
+[![Runs in up to 50 ms](https://img.shields.io/badge/runs%20in-%E2%89%A4%2050%20ms-brightgreen)](teste-sdk.mjs)
+[![No dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](teste-sdk.mjs)
 
 ![Essential tab of the dashboard: visits, visitors, duration, conversions, returning users, and top sources](docs/painel.png)
 
@@ -80,7 +83,7 @@ The full documentation and operational manual (step-by-step setup, privacy, main
 
 All commands, file paths, SQL scripts, and API payloads are identical across languages.
 
-- `instalar.mjs`: automatic server setup with `node instalar.mjs` (Node.js 23.6+). It registers the site, applies the migrations, creates the dashboard key if needed, deploys both functions, and prints the site tag. Safe to re-run; `--simular` shows what it would do without changing anything. See section 3C of the manual.
+- `instalar.mjs`: automatic server setup with `node instalar.mjs` (Node.js 23.6+). It registers the site, applies the migrations, creates the dashboard key if needed, deploys both functions, and ends with everything ready to copy: the site tag, the dashboard address, and the end-to-end test command. Safe to re-run (same data reuses the site registration); `--testar` runs the end-to-end test at the end; `--simular` shows what it would do without changing anything. See section 3C of the manual.
 - `teste-*.mjs`: serverless tests: the script in Chrome, Firefox, Safari (WebKit), and simulated phones with a performance budget; the dashboard; the transparency page; the database in in-memory Postgres; the collection rules, including privacy; and the installer in dry-run. How to run them: [AGENTS.md](AGENTS.md).
 - `sdk/transparencia.js`: a plain-language transparency section for the site's privacy page (in Portuguese), built from the project's real settings: what is measured, retention days, current mode, and opt-out/revoke buttons. See section 7 of the manual.
 - [examples/](examples/): installation on plain HTML, WordPress, Next.js, React, Vue, and a consent banner.

@@ -1,7 +1,7 @@
 import { createInterface } from 'node:readline';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { ORIGEM_VALIDA } from './supabase/functions/_shared/regras.ts';
 
 const raiz = new URL('.', import.meta.url);
@@ -16,9 +16,10 @@ async function entrada(args) {
     dominios: 'Origens separadas por vírgula (vazio aceita qualquer origem)'
   };
   const valores = {};
-  let simular = false;
+  let simular = false, testar = false;
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--simular') { simular = true; continue; }
+    if (args[i] === '--testar') { testar = true; continue; }
     const campo = args[i].slice(2);
     if (!args[i].startsWith('--') || !Object.hasOwn(perguntas, campo)) {
       throw new Error('Argumento desconhecido: ' + args[i]);
@@ -44,7 +45,7 @@ async function entrada(args) {
       rl.close();
     }
   }
-  return { ...valores, simular };
+  return { ...valores, simular, testar };
 }
 
 function sqlTexto(valor) {
@@ -87,7 +88,7 @@ function rodar(passo, args, { listar = false, vincular = false } = {}) {
 }
 
 async function instalar() {
-  const { projeto, site, nome, dominios, simular } = await entrada(process.argv.slice(2));
+  const { projeto, site, nome, dominios, simular, testar } = await entrada(process.argv.slice(2));
   if (!/^[a-z0-9][a-z0-9-]{1,62}$/i.test(projeto)) throw new Error('ID do projeto Supabase inválido.');
   if (!/^[a-z0-9-]{2,40}$/.test(site)) throw new Error('ID do site inválido. Use de 2 a 40 letras minúsculas, números ou hífens.');
   if (!nome || nome.includes('\0')) throw new Error('Nome do site inválido.');
@@ -95,10 +96,15 @@ async function instalar() {
   const invalida = origens.find((origem) => !ORIGEM_VALIDA.test(origem));
   if (invalida !== undefined) throw new Error('Origem inválida: ' + (invalida || '(vazia)'));
 
-  const arquivo = nomeMigracao(site);
   const sql = 'insert into public.projetos (id, nome, origens)\n'
     + 'values (' + [sqlTexto(site), sqlTexto(nome), 'array[' + origens.map(sqlTexto).join(', ') + ']::text[]'].join(', ') + ')\n'
     + 'on conflict (id) do update set nome = excluded.nome, origens = excluded.origens;\n';
+  // Rodar de novo com os mesmos dados reaproveita o cadastro em vez de empilhar migrações iguais.
+  const anterior = readdirSync(migracoes).filter((n) => new RegExp('^\\d{14}_site_' + site + '\\.sql$').test(n)).sort().at(-1);
+  const igual = anterior !== undefined && readFileSync(new URL(anterior, migracoes), 'utf8').replace(/\r\n/g, '\n') === sql;
+  const arquivo = igual ? anterior : nomeMigracao(site);
+  const feito = [igual ? 'cadastro do site: sem mudança, reaproveitado (' + arquivo + ')'
+    : 'cadastro do site: ' + (anterior ? 'atualizado' : 'novo') + ' (supabase/migrations/' + arquivo + ')'];
   const link = ['link', '--project-ref', projeto];
   const push = ['db', 'push'];
   const listar = ['secrets', 'list', '-o', 'json'];
@@ -107,7 +113,8 @@ async function instalar() {
   let chave = '';
   if (simular) {
     const mostrar = (args, nota = '') => console.log(['npx', cli, ...args].join(' ') + nota);
-    console.log('Simulação da migração supabase/migrations/' + arquivo + '\n' + sql);
+    console.log(igual ? 'Simulação: o cadastro do site não mudou; reaproveita supabase/migrations/' + arquivo + ' (nenhuma migração nova)'
+      : 'Simulação da migração supabase/migrations/' + arquivo + '\n' + sql);
     mostrar(['init'], ' (se ainda não existir supabase/config.toml)');
     mostrar(link);
     mostrar(['login'], ' (se faltar login)');
@@ -118,10 +125,12 @@ async function instalar() {
     mostrar(deploy('coletar'));
     mostrar(deploy('relatorio'));
   } else {
-    try {
-      writeFileSync(new URL(arquivo, migracoes), sql, { flag: 'wx' });
-    } catch (e) {
-      throw new Error('gravar a migração ' + arquivo + ' — ' + e.message);
+    if (!igual) {
+      try {
+        writeFileSync(new URL(arquivo, migracoes), sql, { flag: 'wx' });
+      } catch (e) {
+        throw new Error('gravar a migração ' + arquivo + ' — ' + e.message);
+      }
     }
     if (!existsSync(new URL('supabase/config.toml', raiz))) await rodar('preparar a pasta do Supabase', ['init']);
     if (await rodar('vincular o projeto', link, { vincular: true }) === null) {
@@ -147,13 +156,39 @@ async function instalar() {
     } finally {
       if (chave) console.log('Nova chave do relatório (guarde em local seguro): ' + chave);
     }
-    if (!chave) console.log('A chave atual do relatório foi mantida.');
+    feito.push('migrações: o db push aplicou só as que faltavam no banco',
+      'chave do relatório: ' + (chave ? 'criada (acima)' : 'mantida a que já existia'),
+      'funções coletar e relatorio: publicadas com a versão desta pasta');
+    console.log('\nO que foi feito:\n' + feito.map((f) => '- ' + f).join('\n'));
   }
 
   const servidor = 'https://' + projeto + '.supabase.co';
-  console.log('\nTag para o site:\n<script src="telemetria.js" data-projeto="' + site
+  const chaveTeste = chave || 'SUA-CHAVE';
+  console.log('\n' + (simular ? 'No fim da instalação de verdade, para copiar:' : 'Pronto. Para copiar:'));
+  console.log('\n1. Tag para o site (copie também o sdk/telemetria.js para o site):\n<script src="telemetria.js" data-projeto="' + site
     + '" data-endpoint="' + servidor + '/functions/v1/coletar"></script>');
-  console.log('Endereço do projeto para a entrada do painel: ' + servidor);
+  console.log('\n2. Painel: abra ' + new URL('painel/index.html', raiz).href
+    + '\n   Endereço do projeto para a entrada do painel: ' + servidor + '\n   Chave: a do relatório.');
+  if (!testar) {
+    console.log('\n3. Teste de ponta a ponta (opcional, cerca de 1 minuto; ou rode o instalador com --testar):'
+      + '\n   TEL_URL=' + servidor + ' TEL_CHAVE=' + chaveTeste + ' node teste.mjs'
+      + '\n   No PowerShell: $env:TEL_URL="' + servidor + '"; $env:TEL_CHAVE="' + chaveTeste + '"; node teste.mjs');
+  } else if (simular) {
+    console.log('\n3. Teste de ponta a ponta: node teste.mjs (com TEL_URL=' + servidor + ' e a chave do relatório)');
+  } else if (!(chave || process.env.TEL_CHAVE)) {
+    console.error('\n3. Para o teste, a chave existente não fica guardada aqui: rode de novo com TEL_CHAVE definido, ou'
+      + '\n   TEL_URL=' + servidor + ' TEL_CHAVE=SUA-CHAVE node teste.mjs');
+    process.exitCode = 1;
+  } else {
+    console.log('\n3. Teste de ponta a ponta (cerca de 1 minuto; grava só no projeto "teste"):');
+    const codigo = await new Promise((resolve) => spawn(process.execPath, ['teste.mjs'], {
+      cwd: raiz, stdio: 'inherit', env: { ...process.env, TEL_URL: servidor, TEL_CHAVE: chave || process.env.TEL_CHAVE }
+    }).on('close', resolve).on('error', () => resolve(1)));
+    if (codigo !== 0) {
+      console.error('O teste falhou (veja acima). A instalação terminou; veja a seção 10 do README (Problemas comuns).');
+      process.exitCode = 1;
+    }
+  }
 }
 
 try {

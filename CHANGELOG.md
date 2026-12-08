@@ -1,21 +1,35 @@
 # Histórico de mudanças
 
-Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Ao atualizar, rode as migrações novas
-(em ordem), publique as duas funções de novo e troque `telemetria.js` e `painel/index.html` (README, seção 9).
+Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Cada mudança diz o que pede de quem
+já usa o kit (passo a passo: README, seção 9, "Atualizar para uma versão nova do kit"):
+
+- **[migração]** rode as migrações novas (`npx supabase db push`, ou cole no SQL Editor só as que faltam, em ordem);
+- **[funções]** publique `coletar` e `relatorio` de novo;
+- **[JS]** troque o `telemetria.js` dos sites e/ou o `painel/index.html` (a etiqueta diz qual).
+
+Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 
 ## Não lançado
 
+**Para atualizar a partir da 2.1:** [migração] `20261205000000_diagnostico.sql` até `20261208000000_formulario.sql`
+· [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
+
 ### Adicionado
+- Instalador: rodar de novo com os mesmos dados reaproveita o cadastro do site em vez de criar outra migração; diz o
+  que fez; termina com a tag, o endereço do painel e o comando do teste prontos para copiar; `--testar` roda o
+  `teste.mjs` no fim.
+- Etiquetas neste histórico ([migração], [funções], [JS]) e selos de tamanho, tempo de execução e dependências do
+  script no README, garantidos pelo `teste-sdk.mjs`.
 - Guia `docs/api.md`: cada campo do JSON do relatório, receitas para Google Planilhas (Apps Script) e Excel
   (Power Query) e um usuário do banco só-leitura para Metabase e Looker Studio, que pede o relatório pronto e não lê
   as tabelas. O `teste-sql.mjs` roda o SQL do guia.
-- Formulário acionável (aba Conversão): recusa mais comum de cada campo em português, "pararam aqui" comparado ao
+- [migração] [JS painel] Formulário acionável (aba Conversão): recusa mais comum de cada campo em português, "pararam aqui" comparado ao
   período anterior e até 3 sugestões do que corrigir, só com 30 visitas ou mais no campo. Migração
   `20261208000000_formulario.sql` (só banco: as funções e o script do site não mudam); troque `painel/index.html`.
-- Painel em abas (README seção 6): abre na **Essencial** (números principais, as 5 maiores fontes com valor e metas);
+- [JS painel] Painel em abas (README seção 6): abre na **Essencial** (números principais, as 5 maiores fontes com valor e metas);
   Origem e público, Conteúdo, Conversão, Qualidade e Mapa de calor guardam o resto, sem nada removido. Cada aba tem
   link próprio (`#conversao`…) e só é montada quando aberta. Só troque `painel/index.html`.
-- Página de transparência (`sdk/transparencia.js`, README seção 7): diz a quem visita o que o site mede, por quantos
+- [funções] Página de transparência (`sdk/transparencia.js`, README seção 7): diz a quem visita o que o site mede, por quantos
   dias guarda e o modo atual, lido da configuração real; botões de não medir e de revogar. Publique `coletar` de novo:
   a leitura pública da configuração passa a trazer `guardar_dias`.
 - Demonstração ao vivo do painel em https://zgroote.github.io/kit-telemetria/ (`.github/workflows/demo.yml`,
@@ -32,44 +46,50 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 - Testes das regras de privacidade: IP nunca no banco, texto digitado nunca sai do navegador, painel sem `innerHTML`.
 - Versões fixas: `package-lock.json`, `deno.lock`, Deno e Supabase CLI no workflow.
 
-- Diagnóstico de conversão (migração `20261205000000_diagnostico.sql`, publique `coletar` e `relatorio` de novo):
+- [migração] [funções] [JS script e painel] Diagnóstico de conversão (migração `20261205000000_diagnostico.sql`, publique `coletar` e `relatorio` de novo):
   - Formulário: tipo de evento `campo` com o nome do campo alcançado e o erro da validação do navegador (nunca o valor);
     o painel mostra até onde as visitas chegaram, erros e em qual campo parou quem não converteu.
   - Funil: mediana do tempo desde o passo anterior e funil separado por página de entrada.
   - Páginas de entrada com conversão; aparelho × qualidade da rede com conversão e LCP/INP/CLS.
   - Cliques em link para fora mostram o domínio de destino (`wa.me`, `instagram.com`; `tel`/`mailto` sem o número).
-- Ligação com o CRM: `Telemetria.visita()` dá o código da visita para o formulário; o CRM avisa o que ela virou
+- [migração] [funções] [JS script e painel] Ligação com o CRM: `Telemetria.visita()` dá o código da visita para o formulário; o CRM avisa o que ela virou
   (`POST relatorio?resultado=1`, segredo novo `RESULTADO_CHAVE`) e o resultado entra como meta da visita, com valor.
   Fontes ganham a coluna Valor. Migração `20261206000000_crm_mapa.sql`.
-- Mapa de calor: todo clique leva a posição na página (fora de botão vira "(fora de botão)"); o painel desenha por
+- [migração] [funções] [JS script e painel] Mapa de calor: todo clique leva a posição na página (fora de botão vira "(fora de botão)"); o painel desenha por
   página e aparelho, sobre a página do site.
-- Fuso horário e idioma do navegador (região aproximada sem IP), por visitas e conversões.
-- Detalhes dos acontecimentos: as props de `Telemetria.evento` aparecem abertas no painel.
-- Modo à vista: o painel diz se o site está anônimo ou reconhecendo quem consentiu, e o que está desligado;
+- [migração] [funções] [JS script e painel] Fuso horário e idioma do navegador (região aproximada sem IP), por visitas e conversões.
+- [migração] [JS painel] Detalhes dos acontecimentos: as props de `Telemetria.evento` aparecem abertas no painel.
+- [JS painel] Modo à vista: o painel diz se o site está anônimo ou reconhecendo quem consentiu, e o que está desligado;
   cada opção das Configurações tem etiqueta de risco (anônimo, anônimo em 1 dia, pseudônimo · exige consentimento).
-- Painel: toda porcentagem vem com o n (`42,9% (3 de 7)`), com "~" quando a base tem menos de 30; coluna Visitas em Páginas
+- [JS painel] Painel: toda porcentagem vem com o n (`42,9% (3 de 7)`), com "~" quando a base tem menos de 30; coluna Visitas em Páginas
   (é o que o funil conta), ao lado de Aberturas.
 
 ### Corrigido
-- Tempo entre passos do funil usa o relógio do navegador (`etapa.seg`, migração `20261207000000_tempo_etapas.sql`):
+- [migração] [funções] [JS script] Tempo entre passos do funil usa o relógio do navegador (`etapa.seg`, migração `20261207000000_tempo_etapas.sql`):
   pelo horário de chegada ao servidor, passos enviados no mesmo lote davam 0 s.
-- Visitantes aparecia como 0 em dias e fontes só com dados da v1 (sem código de visitante); agora aparece "—".
+- [migração] [JS painel] Visitantes aparecia como 0 em dias e fontes só com dados da v1 (sem código de visitante); agora aparece "—".
   Fonte direto da v1 ganha meio "direto" em vez de "—".
 - Teste do painel dependia da data (o número da demonstração muda com os dias da semana).
-- Tipos em `regras.ts` que o `deno check` recusava (não afetava o funcionamento).
+- [funções] Tipos em `regras.ts` que o `deno check` recusava (não afetava o funcionamento).
 
 ## 2.1 — 2026-11-30
 
+**Para atualizar a partir da 2.0:** [JS] `telemetria.js` e `painel/index.html`.
+
 ### Adicionado
-- `data-endpoint` no `<script>`: o endereço do servidor não precisa mais ser editado no arquivo.
+- [JS script] `data-endpoint` no `<script>`: o endereço do servidor não precisa mais ser editado no arquivo.
   Sem ele (e sem trocar `SEU-PROJETO`), o script avisa no console e não envia nada.
-- O painel pergunta o endereço do projeto na entrada, junto com a chave (a menos que esteja fixo no arquivo).
+- [JS painel] O painel pergunta o endereço do projeto na entrada, junto com a chave (a menos que esteja fixo no arquivo).
 
 ### Mudado
-- O projeto `teste` criado pela migração só aceita `https://teste.invalid`, em vez de qualquer origem.
+- O projeto `teste` criado pela migração só aceita `https://teste.invalid`, em vez de qualquer origem. Vale para
+  instalações novas; numa existente, se quiser: `update projetos set origens = array['https://teste.invalid'] where id = 'teste';`
 - README conferido: p75, suporte dos navegadores a LCP/INP/CLS, pausa do Supabase, momento em que o sal é apagado, limite da lista de domínios e nota sobre ePrivacy.
 
 ## 2.0 — 2026-11-30
+
+**Para atualizar a partir da 1.0:** [migração] `20261201000000_v2.sql` · [funções] `coletar` e `relatorio`
+· [JS] `telemetria.js` e `painel/index.html`.
 
 ### Adicionado
 - Visitante do dia sem cookie: código calculado com IP + navegador + sal aleatório diário; o IP não é gravado.
