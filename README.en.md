@@ -51,6 +51,7 @@ Data stays in **your** [Supabase](https://supabase.com) database on the free pla
 | **Heatmap** | Where people click on each page, by device, including outside buttons, overlaid on the website page |
 | **CRM** | Your CRM reports what a visit turned into (proposal, contract) and its value; it counts as a goal of that visit, by source and campaign |
 | **Privacy mode at a glance** | The dashboard shows which mode the site runs in (anonymous, or recognizing those who consented) and what is turned off; every option in Settings has a risk label |
+| **Transparency** | A section for the site's privacy page (in Portuguese), built from the real settings: what is measured, how many days it is kept, the current mode, and buttons to opt out and to revoke |
 | **Dashboard** | Comparison with previous period for key metrics, filters by page, source, and device, custom date range, CSV export, light and dark themes, mobile-friendly |
 | **Settings** | Per site, without code: toggle each collector on/off, allowed domains, and retention period in days |
 | **Optional** | Returning visitor recognition (browser token or device fingerprinting), disabled by default and only with explicit consent |
@@ -80,7 +81,8 @@ The full documentation and operational manual (step-by-step setup, privacy, main
 All commands, file paths, SQL scripts, and API payloads are identical across languages.
 
 - `instalar.mjs`: automatic server setup with `node instalar.mjs` (Node.js 23.6+). It registers the site, applies the migrations, creates the dashboard key if needed, deploys both functions, and prints the site tag. Safe to re-run; `--simular` shows what it would do without changing anything. See section 3C of the manual.
-- `teste-*.mjs`: serverless tests: the script in Chrome, Firefox, Safari (WebKit), and simulated phones with a performance budget; the dashboard; the database in in-memory Postgres; the collection rules, including privacy; and the installer in dry-run. How to run them: [AGENTS.md](AGENTS.md).
+- `teste-*.mjs`: serverless tests: the script in Chrome, Firefox, Safari (WebKit), and simulated phones with a performance budget; the dashboard; the transparency page; the database in in-memory Postgres; the collection rules, including privacy; and the installer in dry-run. How to run them: [AGENTS.md](AGENTS.md).
+- `sdk/transparencia.js`: a plain-language transparency section for the site's privacy page (in Portuguese), built from the project's real settings: what is measured, retention days, current mode, and opt-out/revoke buttons. See section 7 of the manual.
 - [examples/](examples/): installation on plain HTML, WordPress, Next.js, React, Vue, and a consent banner.
 - [AGENTS.md](AGENTS.md): code map, privacy rules, and how to extend the kit (for coding agents and contributors).
 - [CHANGELOG.md](CHANGELOG.md): version history.

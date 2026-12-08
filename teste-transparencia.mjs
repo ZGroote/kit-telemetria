@@ -1,0 +1,80 @@
+// Teste da página de transparência (sdk/transparencia.js) num navegador de verdade, com a coleta simulada:
+// o texto segue a configuração real (nunca promete o que está desligado nem esconde o que está ligado).
+// Uso: npm ci && npx playwright install chromium && node teste-transparencia.mjs
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { chromium } from 'playwright';
+
+const JS = readFileSync(new URL('./sdk/transparencia.js', import.meta.url), 'utf8');
+const COLETA = 'https://coleta.teste/functions/v1/coletar';
+const TUDO = { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off', guardar_dias: 400 };
+const navegador = await chromium.launch();
+
+async function abrir(config, { status = 200, contato = 'mailto:dpo@site.teste', guardado = {} } = {}) {
+  const c = await navegador.newContext();
+  await c.addInitScript((g) => { for (const [k, v] of Object.entries(g)) localStorage.setItem(k, v); }, guardado);
+  await c.route('https://site.teste/**', (r) => r.request().url().endsWith('/transparencia.js')
+    ? r.fulfill({ contentType: 'text/javascript; charset=utf-8', body: JS })
+    : r.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><body><h1>Privacidade</h1>
+<div id="telemetria-transparencia"></div>
+<script src="/transparencia.js" data-projeto="teste" data-endpoint="${COLETA}" data-contato="${contato}"></script></body></html>` }));
+  await c.route(COLETA + '**', (r) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(config), headers: { 'access-control-allow-origin': '*' } }));
+  const pg = await c.newPage();
+  await pg.goto('https://site.teste/privacidade');
+  await pg.waitForSelector('#telemetria-transparencia h2');
+  const texto = () => pg.textContent('#telemetria-transparencia');
+  return { c, pg, texto };
+}
+
+// 1. Tudo ligado, modo anônimo: lista tudo, retenção real, sem botão de reconhecimento.
+{
+  const { c, texto } = await abrir(TUDO);
+  const t = await texto();
+  for (const trecho of ['Onde as pessoas clicam', 'velocidade de carregamento', 'Erros do site', 'pedir um orçamento',
+    'visitante do dia', '400 dias', 'Anônimo entre dias', 'Não guardamos seu endereço IP', 'dpo@site.teste']) assert.ok(t.includes(trecho), trecho);
+  assert.ok(!t.includes('reconhecido.'), 'modo anônimo não fala em aceitar ser reconhecido');
+  await c.close();
+}
+// 2. Coletas desligadas somem do texto; retenção de 1 dia no singular.
+{
+  const { c, texto } = await abrir({ ...TUDO, cliques: false, metas: false, erros: false, visitante_dia: false, guardar_dias: 1 });
+  const t = await texto();
+  for (const fora of ['Onde as pessoas clicam', 'pedir um orçamento', 'Erros do site', 'visitante do dia', 'segredo sorteado']) assert.ok(!t.includes(fora), 'desligado aparece: ' + fora);
+  assert.ok(t.includes('por 1 dia '), 'singular');
+  await c.close();
+}
+// 3. Reconhecimento ligado e aceito: o botão apaga o aceite e o código, como Telemetria.revogar().
+{
+  const { c, pg, texto } = await abrir({ ...TUDO, identificar: 'id' }, { guardado: { 'tel-consentimento': 'id', 'tel-id': 'pabc' } });
+  assert.ok((await texto()).includes('Reconhecendo só quem aceitou'));
+  await pg.click('text=Deixar de ser reconhecido');
+  assert.deepEqual(await pg.evaluate(() => [localStorage.getItem('tel-consentimento'), localStorage.getItem('tel-id')]), [null, null]);
+  assert.ok((await texto()).includes('você não aceitou ser reconhecido'));
+  await c.close();
+}
+// 4. "Não medir minhas visitas" grava a mesma chave que ?telemetria=off; "Voltar a medir" apaga.
+{
+  const { c, pg } = await abrir(TUDO);
+  await pg.click('text=Não medir minhas visitas');
+  assert.equal(await pg.evaluate(() => localStorage.getItem('telemetria-off')), '1');
+  await pg.click('text=Voltar a medir');
+  assert.equal(await pg.evaluate(() => localStorage.getItem('telemetria-off')), null);
+  await c.close();
+}
+// 5. Coleta fora do ar: só o que vale em qualquer configuração, sem inventar retenção nem modo.
+{
+  const { c, texto } = await abrir({}, { status: 500 });
+  const t = await texto();
+  assert.ok(t.includes('Não foi possível consultar'));
+  assert.ok(!t.includes('dias') && !t.includes('Modo atual'));
+  await c.close();
+}
+// 6. Valor estranho vindo do servidor vira texto, nunca HTML.
+{
+  const { c, pg } = await abrir({ ...TUDO, guardar_dias: '<img src=x onerror="window.__xss=1">', identificar: '<b>x</b>' });
+  assert.equal(await pg.evaluate(() => window.__xss), undefined);
+  assert.equal(await pg.locator('#telemetria-transparencia img, #telemetria-transparencia b').count(), 0);
+  await c.close();
+}
+await navegador.close();
+console.log('ok — transparência confere');

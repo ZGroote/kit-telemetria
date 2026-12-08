@@ -21,13 +21,14 @@ painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio �
 | Arquivo | Papel | Pontos de entrada |
 |---|---|---|
 | `sdk/telemetria.js` | Script do site, JS ES5 sem dependências. Coleta, junta em lotes de até 60 eventos e envia com `sendBeacon`. | `abrirPagina`, `fecharPagina`, `por(tipo, dados)`, `enviar`, `permitido`, `window.Telemetria` |
+| `sdk/transparencia.js` | Seção de transparência para a página de privacidade do site: lê `GET ?projeto=` da coleta e escreve só o que está ligado, sem `innerHTML`. | `montar(config)` |
 | `supabase/functions/_shared/regras.ts` | Regras puras, sem I/O: campos aceitos por tipo, máscara de textos, robôs, origem da visita, configurações. | `TIPOS`, `limpar`, `texto`, `eRobo`, `origemDaVisita`, `lerConfig`, `permitidoPelaConfig` |
-| `supabase/functions/coletar/index.ts` | Recebe os lotes. Ordem das barreiras: tamanho → formato → robô → projeto/origem → limite (`porteiro`) → campos → configuração → insert. `GET ?projeto=` devolve a configuração. | `Deno.serve` |
+| `supabase/functions/coletar/index.ts` | Recebe os lotes. Ordem das barreiras: tamanho → formato → robô → projeto/origem → limite (`porteiro`) → campos → configuração → insert. `GET ?projeto=` devolve a configuração e `guardar_dias` (lidos pelo script e pela página de transparência). | `Deno.serve` |
 | `supabase/functions/relatorio/index.ts` | Relatório e configurações, protegido por `x-chave` (segredo `RELATORIO_CHAVE`). Resultados do CRM com `RESULTADO_CHAVE`. | `Deno.serve` |
 | `supabase/migrations/*.sql` | Esquema e relatório em SQL. Rodam em ordem de nome. | `porteiro()`, `eventos_filtrados()`, `relatorio_periodo()`, `relatorio_extra()`, `relatorio()`, `pessoas_periodo()`, `projetos_resumo()`, `registrar_resultado()` |
 | `painel/index.html` | Painel em um arquivo (HTML + CSS + JS). Modo demonstração com `?demo`. | `h()`, `bloco()`, `tabela()`, `carregar()`, `gerarDemo()`, listas `coleta` e `modos` |
 | `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e banner de consentimento. | |
-| `teste-regras.mjs`, `teste-instalar.mjs`, `teste-sql.mjs`, `teste-sdk.mjs`, `teste-painel.mjs` | Testes sem servidor (rodam no CI). | |
+| `teste-regras.mjs`, `teste-instalar.mjs`, `teste-sql.mjs`, `teste-sdk.mjs`, `teste-painel.mjs`, `teste-transparencia.mjs` | Testes sem servidor (rodam no CI). | |
 | `teste.mjs` | Teste de ponta a ponta contra um Supabase de verdade (precisa de `TEL_URL` e `TEL_CHAVE`). | |
 | `instalar.mjs` | Instalação automática do servidor (cadastra o site, migrações, chave e funções). `--simular` só mostra. | |
 
@@ -80,7 +81,7 @@ A documentação não garante nada sozinha: as regras acima são conferidas a ca
 | 4. Só campos conhecidos | `teste-regras.mjs` (`limpar`) e `teste.mjs` |
 | 5. Sem URL com parâmetros | `teste-sdk.mjs` (cenário 1: o valor do `fbclid` não sai do navegador) |
 | 6. Nada digitado sai do navegador | `teste-sdk.mjs` (cenários 9 e 9b) |
-| 7. Painel sem `innerHTML` | CI: `grep` em `painel/index.html` e `sdk/telemetria.js`; `teste-painel.mjs` abre o painel com um caminho malicioso e confere que não executa |
+| 7. Painel sem `innerHTML` | CI: `grep` em `painel/index.html`, `sdk/telemetria.js` e `sdk/transparencia.js`; `teste-painel.mjs` abre o painel com um caminho malicioso e confere que não executa |
 | 8. Desligado = não coletado | `teste-sdk.mjs` (cenário 5), `teste-regras.mjs` e `teste.mjs` |
 | Funções SQL fechadas para a chave pública | `teste-sql.mjs` |
 
@@ -101,6 +102,8 @@ deno check --node-modules-dir=none supabase/functions/coletar/index.ts supabase/
   inclui o orçamento de desempenho (até 8 KB compactado, até 50 ms para rodar, nenhuma tarefa longa durante o uso).
 - `teste-painel.mjs`: o painel com a função `relatorio` simulada: entrada, números, filtros, período, CSV
   (BOM, `;` e fórmulas neutralizadas), texto malicioso e Configurações.
+- `teste-transparencia.mjs`: a página de transparência com a coleta simulada: só o que está ligado aparece,
+  retenção real, botões de não medir e de revogar, coleta fora do ar e valores estranhos tratados como texto.
 - `teste-carga.mjs`: 300 envios, 30 ao mesmo tempo, contra o Supabase local no CI (mede p50/p95 e exige zero erros).
   Não rode contra produção.
 - `teste.mjs`: ponta a ponta, com as funções e o banco de verdade. O CI roda contra um Supabase local (Docker);

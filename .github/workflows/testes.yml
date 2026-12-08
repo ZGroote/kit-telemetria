@@ -35,8 +35,10 @@ jobs:
         run: node teste-sdk.mjs
       - name: Painel
         run: node teste-painel.mjs
+      - name: Página de transparência
+        run: node teste-transparencia.mjs
       - name: Painel monta a tela sem HTML vindo de fora (innerHTML e afins)
-        run: "! grep -nE '\\.(inner|outer)HTML|insertAdjacentHTML|document\\.write' painel/index.html sdk/telemetria.js"
+        run: "! grep -nE '\\.(inner|outer)HTML|insertAdjacentHTML|document\\.write' painel/index.html sdk/telemetria.js sdk/transparencia.js"
       - name: Nenhuma chave no repositório
         run: |
           ! grep -rnIE "eyJhbGciOi[A-Za-z0-9_-]{20,}|sb_secret_|service_role\"?\s*[:=]\s*\"?ey" --exclude-dir=.git --exclude-dir=.github --exclude-dir=node_modules --exclude=teste-regras.mjs .

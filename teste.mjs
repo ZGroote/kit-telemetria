@@ -127,7 +127,9 @@ try {
   assert.deepEqual(salvo.origens, [OK]);
   assert.equal(salvo.config.cliques, false); assert.equal(salvo.config.identificar, 'id');
   await new Promise((r) => setTimeout(r, 61_000));   // a coleta relê as configurações a cada minuto
-  assert.equal((await (await fetch(`${BASE}/coletar?projeto=teste`)).json()).cliques, false, 'script do site recebe a config');
+  const publica = await (await fetch(`${BASE}/coletar?projeto=teste`)).json();
+  assert.equal(publica.cliques, false, 'script do site recebe a config');
+  assert.equal(typeof publica.guardar_dias, 'number', 'página de transparência recebe por quantos dias os dados ficam');
   const S = id('sessaoc'), pv = id('pvcfg1'), cam = c('/config');
   assert.equal(await coletar(S, [], { origem: 'https://golpe.invalid' }), 403, 'origem não cadastrada');
   assert.equal(await coletar(S, [v2(pv, cam, {}),

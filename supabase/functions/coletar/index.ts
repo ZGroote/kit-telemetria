@@ -16,12 +16,12 @@ const LIMITE_IP = Number(Deno.env.get('LIMITE_IP') ?? 1000);
 const ID = /^[a-z0-9]{8,40}$/;
 
 // origens e configurações de cada projeto, relidas do banco no máximo 1x por minuto
-let cache = { t: 0, projetos: new Map<string, { origens: string[]; config: Config }>() };
+let cache = { t: 0, projetos: new Map<string, { origens: string[]; config: Config; guardar_dias: number }>() };
 async function projetoDe(projeto: string) {
   if (Date.now() - cache.t > 60_000) {
-    const { data, error } = await db.from('projetos').select('id, origens, config');
+    const { data, error } = await db.from('projetos').select('id, origens, config, guardar_dias');
     if (error) throw error;
-    cache = { t: Date.now(), projetos: new Map(data.map((p) => [p.id, { origens: p.origens, config: lerConfig(p.config) }])) };
+    cache = { t: Date.now(), projetos: new Map(data.map((p) => [p.id, { origens: p.origens, config: lerConfig(p.config), guardar_dias: p.guardar_dias }])) };
   }
   return cache.projetos.get(projeto);
 }
@@ -35,12 +35,13 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: { ...cors, 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'content-type' } });
   }
-  // GET ?projeto=ID: o script do site pergunta o que está ligado (não é segredo; cache de 5 min)
+  // GET ?projeto=ID: o script do site e a página de transparência perguntam o que está ligado e por quantos dias
+  // os dados ficam (não é segredo; cache de 5 min)
   if (req.method === 'GET') {
     try {
       const proj = await projetoDe(new URL(req.url).searchParams.get('projeto') ?? '');
       if (!proj) return resp(404);
-      return new Response(JSON.stringify(proj.config), {
+      return new Response(JSON.stringify({ ...proj.config, guardar_dias: proj.guardar_dias }), {
         headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' },
       });
     } catch (err) {

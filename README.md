@@ -60,6 +60,7 @@ Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratu
 | **Mapa de calor** | Onde as pessoas clicam em cada página, por aparelho, inclusive fora de botões, sobre a página do site |
 | **CRM** | O CRM avisa o que a visita virou (proposta, contrato) e com que valor; entra como meta da visita, por fonte e campanha |
 | **Modo à vista** | O painel diz em que modo o site está (anônimo ou reconhecendo quem consentiu) e o que está desligado; cada opção das Configurações tem etiqueta de risco |
+| **Transparência** | Texto para a página de privacidade do site, montado da configuração real: o que é medido, por quantos dias fica, o modo atual e botões para não ser medido e para revogar |
 | **Painel** | Comparação com o período anterior nos números principais, filtros por página, fonte e aparelho, período livre, CSV, tema claro e escuro, celular |
 | **Configurações** | Por site, sem código: ligar e desligar cada coleta, domínios permitidos e por quantos dias guardar |
 | **Opcional** | Reconhecer quem volta (código no navegador ou impressão do aparelho), desligado por padrão e só com consentimento |
@@ -107,6 +108,7 @@ O passo a passo completo, com os comandos e um caminho só pelo navegador (sem t
 | Arquivo | Para quê |
 |---|---|
 | `sdk/telemetria.js` | O script que vai no site. Coleta e envia os dados. |
+| `sdk/transparencia.js` | Escreve na página de privacidade do site o que é medido, lido da configuração real (seção 7). |
 | `supabase/migrations/` | Cria as tabelas e o relatório no banco (rode todos, na ordem dos nomes). |
 | `supabase/functions/coletar/` | Recebe os dados do site (pública, mas só aceita sites cadastrados). |
 | `supabase/functions/relatorio/` | Entrega o relatório pronto (protegida por uma chave). |
@@ -114,7 +116,7 @@ O passo a passo completo, com os comandos e um caminho só pelo navegador (sem t
 | `painel/index.html` | Painel visual para ler os números. Abre direto no navegador. |
 | `teste.mjs` | Teste automático que confere tudo de ponta a ponta no seu Supabase. |
 | `instalar.mjs` | Instalação automática do servidor (seção 3C). |
-| `teste-*.mjs` | Testes sem servidor: o script em Chrome, Firefox, Safari (WebKit) e celulares simulados, com orçamento de desempenho; o painel; o banco num Postgres em memória; as regras da coleta, incluindo as de privacidade; e o instalador em simulação. Como rodar: `AGENTS.md`. |
+| `teste-*.mjs` | Testes sem servidor: o script em Chrome, Firefox, Safari (WebKit) e celulares simulados, com orçamento de desempenho; o painel; a página de transparência; o banco num Postgres em memória; as regras da coleta, incluindo as de privacidade; e o instalador em simulação. Como rodar: `AGENTS.md`. |
 | `package.json`, `package-lock.json`, `deno.lock` | Versões fixas das dependências dos testes e das funções (o script do site não tem dependências). |
 | `.github/workflows/` | Rodam todos os testes a cada mudança, inclusive o `teste.mjs` contra um Supabase local, e publicam a demonstração do painel no GitHub Pages. |
 | `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e um banner de consentimento. |
@@ -455,7 +457,8 @@ administra o banco, consegue recalcular o código de um dia passado ou ligar a m
 (A exceção seria uma cópia de segurança do banco feita no meio do dia, se você tiver backups ligados.)
 Enquanto o dia não acaba, porém, esse código é um **dado pseudonimizado** e a LGPD ainda o trata como dado pessoal.
 Por isso:
-- cite na política de privacidade do site que você mede o uso sem cookies e sem identificar quem visita, com um código que muda todo dia;
+- cite na política de privacidade do site que você mede o uso sem cookies e sem identificar quem visita, com um código que muda todo dia
+  (a [página de transparência](#página-de-transparência), abaixo, escreve esse texto a partir da configuração real);
 - não cruze esses dados com outras bases.
 - na União Europeia, guardar o número da visita na aba (`sessionStorage`) também entra na regra de cookies (ePrivacy).
   Medição de audiência costuma ser dispensada de consentimento quando cumpre certas condições (a CNIL, da França,
@@ -471,6 +474,27 @@ para as suas tabelas.
 
 **Não instale** em áreas logadas ou páginas com dados de clientes (painéis, CRM, área do cliente).
 O texto dos botões clicados é gravado e pode conter informação pessoal.
+
+### Página de transparência
+
+Para quem visita o site saber, em linguagem simples, o que é medido. Copie `sdk/transparencia.js` para o site e ponha
+na página de privacidade (no mesmo domínio do `telemetria.js`):
+
+```html
+<div id="telemetria-transparencia"></div>
+<script src="transparencia.js" data-projeto="meu-site"
+        data-endpoint="https://SEU-ID.supabase.co/functions/v1/coletar"
+        data-contato="mailto:privacidade@seusite.com.br"></script>
+```
+
+O texto é montado na hora a partir das Configurações do projeto: lista só as coletas ligadas, diz por quantos dias os
+dados ficam (Guardar dados por), mostra o modo atual (anônimo ou reconhecendo quem aceitou) e traz os botões
+"Não medir minhas visitas" (o mesmo que `?telemetria=off`) e, com "Reconhecer quem volta" ligado, "Deixar de ser
+reconhecido" (o mesmo que `Telemetria.revogar()`). `data-contato` é opcional: o e-mail ou link do encarregado.
+Se a coleta estiver fora do ar, aparece só o que vale em qualquer configuração. Exemplo em `examples/transparencia/`.
+
+A página ajuda a cumprir a LGPD, mas não substitui a política de privacidade: revise o texto com quem cuida do
+jurídico do site.
 
 ---
 

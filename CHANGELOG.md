@@ -6,6 +6,9 @@ Formato inspirado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/)
 ## Não lançado
 
 ### Adicionado
+- Página de transparência (`sdk/transparencia.js`, README seção 7): diz a quem visita o que o site mede, por quantos
+  dias guarda e o modo atual, lido da configuração real; botões de não medir e de revogar. Publique `coletar` de novo:
+  a leitura pública da configuração passa a trazer `guardar_dias`.
 - Demonstração ao vivo do painel em https://zgroote.github.io/kit-telemetria/ (`.github/workflows/demo.yml`,
   publica só o `painel/index.html` a cada mudança nele); a faixa do modo demonstração leva ao começo rápido.
 - `AGENTS.md`: mapa do código, regras de privacidade que não podem quebrar e como estender.
