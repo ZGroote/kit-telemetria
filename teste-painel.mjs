@@ -178,5 +178,29 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await t2.c.close();
 }
 
+// 9) aviso do "direto": só com mais de 70% direto e nenhuma campanha; some com campanha ou com o filtro de fonte ligado
+{
+  const salvo = { fontes: REL.fontes, campanhas: REL.campanhas, resumo: REL.resumo, filtros: REL.filtros };
+  Object.assign(REL, { fontes: [{ fonte: 'direto', meio: 'direto', sessoes: 28, visitantes: 25, conversoes: 1 },
+    { fonte: 'instagram', meio: 'social', sessoes: 5, visitantes: 5, conversoes: 0 }], campanhas: [], resumo: { ...REL.resumo, sessoes: 33 } });
+  const aviso = async (pg) => (await pg.locator('main .aviso').allTextContents()).join(' | ');
+  const t = await abrir(); await entrar(t.pg);
+  const txt = await aviso(t.pg);
+  assert.match(txt, /84,8% \(28 de 33\) das visitas chegaram como "direto"/, 'aviso na Essencial, com o n');
+  assert.ok(txt.includes('utm_source=whatsapp'), 'mostra como etiquetar');
+  await aba(t.pg, 'Origem e público');
+  assert.match(await aviso(t.pg), /chegaram como "direto"/, 'aviso também na aba Origem');
+  await t.c.close();
+  for (const [mudanca, motivo] of [[{ campanhas: [{ campanha: 'bf', fonte: 'instagram', sessoes: 5, conversoes: 0 }] }, 'com campanha'],
+    [{ filtros: { ...REL.filtros, fonte: 'direto' } }, 'com filtro de fonte'],
+    [{ fontes: [{ fonte: 'direto', meio: 'direto', sessoes: 20 }, { fonte: 'google', meio: 'busca', sessoes: 13 }] }, 'com 70% ou menos']]) {
+    const antes = { ...REL }; Object.assign(REL, mudanca);
+    const t2 = await abrir(); await entrar(t2.pg);
+    assert.equal(await t2.pg.locator('main .aviso').count(), 0, 'sem aviso ' + motivo);
+    await t2.c.close(); Object.assign(REL, antes);
+  }
+  Object.assign(REL, salvo);
+}
+
 await navegador.close();
 console.log('ok — painel confere');

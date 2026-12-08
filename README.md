@@ -311,6 +311,11 @@ O kit descobre sozinho, nesta ordem:
 4. **Navegador de dentro do app**: quem toca no link da bio do Instagram (ou num link no Facebook/TikTok) abre o site no navegador do próprio app, que quase nunca informa o site anterior. O kit reconhece esse navegador.
 5. Nada disso: **direto**.
 
+**"Direto" alto não é defeito.** Link mandado no WhatsApp, por e-mail, num QR code de evento ou digitado chega sem
+origem. Num site sem campanha, é normal "direto" dominar. Quando passa de 70% das visitas e nenhum link tem campanha, o
+painel avisa nas abas Essencial e Origem e mostra como etiquetar. A regra é simples: **todo link que você divulga
+ganha `utm_source`** (bio, WhatsApp, e-mail, QR code, assinatura).
+
 Para campanhas, ainda vale etiquetar o link (o painel mostra a coluna Campanhas):
 ```
 https://minhaloja.com.br/?utm_source=instagram&utm_campaign=black-friday

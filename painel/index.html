@@ -39,6 +39,8 @@ tr.queda td{color:var(--ruim);font-weight:600}
 .ruim{color:var(--ruim)}.bom{color:var(--bom)}.med{color:var(--med)}
 .duas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px}
 .vazio{color:var(--mut);font-size:14px}
+.aviso{margin:0 0 12px;padding:8px 12px;border-inline-start:3px solid var(--med);font-size:14px}
+.aviso code{font-size:.9em;white-space:normal;overflow-wrap:anywhere}
 .modo{margin:0 0 12px;padding:8px 12px;border-radius:8px;border-inline-start:3px solid var(--bom);background:var(--card);font-size:14px}
 .modo.pseudo{border-color:var(--med)}
 .risco{display:inline-block;margin-inline-start:6px;padding:0 6px;border-radius:6px;font-size:11px;font-weight:600;border:1px solid currentColor;color:var(--bom)}
@@ -346,6 +348,15 @@ async function carregar() {
       return `${pctCurto(c.pararam, c.chegaram)} de quem chega em "${c.campo}" (${c.caminho}) para ali` +
         (e ? `; a recusa mais comum é ${recusaNome(e.erro)} (${num(e.n, 0)} vezes): ${recusaDica(e.erro)}.` : '.');
     });
+  // "Direto" dominando sem nenhuma campanha quase sempre é link sem etiqueta, não defeito: explica em vez de deixar parecer quebrado.
+  const direto = L('fontes').filter((f) => f.fonte === 'direto').reduce((t, f) => t + (N(f.sessoes) || 0), 0);
+  const avisoDireto = () => r.filtros?.fonte || L('campanhas').length || !(N(s.sessoes) > 0) || direto / N(s.sessoes) <= 0.7 ? '' :
+    h('p', { className: 'aviso', role: 'note' },
+      `${pct(direto, s.sessoes)} das visitas chegaram como "direto" e nenhum link tem campanha. Não é defeito: sem link etiquetado, ` +
+      'a origem não tem como aparecer (WhatsApp, e-mail, QR code, link digitado ou salvo chegam assim). Etiquete cada link que você divulga, como ',
+      h('code', null, `${r.site || 'https://seusite.com.br'}/?utm_source=whatsapp&utm_campaign=lista`),
+      ', e abra o site uma vez com ', h('code', null, '?telemetria=off'), ' em cada aparelho seu para não contar as suas visitas. ',
+      h('a', { href: 'https://github.com/ZGroote/kit-telemetria#de-onde-veio-a-visita', target: '_blank', rel: 'noopener' }, 'Como etiquetar'));
   const metas = () => bloco('Metas', 'Objetivos do site: quantas visitas cumpriram cada um.',
     L('goals').length
       ? h('div', { className: 'cards' }, L('goals').map((g) => card(g.nome, num(g.sessoes, 0),
@@ -369,7 +380,7 @@ async function carregar() {
           card('Voltaram', num(r.pessoas.voltaram, 0), h('small', null, `${pct(r.pessoas.voltaram, r.pessoas.pessoas)} das reconhecidas`)),
           card('Visitas reconhecidas', num(r.pessoas.visitas_reconhecidas, 0), h('small', null, `${pct(r.pessoas.visitas_reconhecidas, s.sessoes)} das visitas`)))),
       bloco('Principais fontes', 'As 5 fontes com mais visitas. Clique numa fonte para filtrar o painel por ela. Valor = soma do valor das metas, inclusive as que o CRM informou.',
-        tabela([...L('fontes')].sort((x, y) => N(y.sessoes) - N(x.sessoes)).slice(0, 5), [['Fonte', (f) => linkFiltro('fonte', f.fonte)], ['Meio', (f) => f.meio],
+        avisoDireto(), tabela([...L('fontes')].sort((x, y) => N(y.sessoes) - N(x.sessoes)).slice(0, 5), [['Fonte', (f) => linkFiltro('fonte', f.fonte)], ['Meio', (f) => f.meio],
           ['Visitas', (f) => num(f.sessoes, 0), 1], ['Conversões', (f) => num(f.conversoes, 0), 1], ['Taxa', (f) => pct(f.conversoes, f.sessoes), 1],
           ['Valor', (f) => num(valorFonte(f), 2), 1]]),
         L('fontes').length > 5 && h('a', { className: 'mais', href: '#origem' }, `Todas as ${L('fontes').length} fontes e as campanhas →`)),
@@ -378,7 +389,7 @@ async function carregar() {
       bloco('Visitas por dia', null, tabela(L('por_dia'), [['Dia', (d) => diaBR(d.dia)], ['', (d) => barra(d.sessoes, maxDia)],
         ['Visitas', (d) => num(d.sessoes, 0), 1], ['Visitantes', (d) => num(d.visitantes, 0), 1]])),
       bloco('Fontes', 'De onde vêm as visitas. Clique numa fonte para filtrar o painel por ela. Valor = soma do valor das metas, inclusive as que o CRM informou (proposta, contrato).',
-        tabela(L('fontes'), [['Fonte', (f) => linkFiltro('fonte', f.fonte)], ['Meio', (f) => f.meio], ['', (f) => barra(f.sessoes, maxFonte)],
+        avisoDireto(), tabela(L('fontes'), [['Fonte', (f) => linkFiltro('fonte', f.fonte)], ['Meio', (f) => f.meio], ['', (f) => barra(f.sessoes, maxFonte)],
           ['Visitas', (f) => num(f.sessoes, 0), 1], ['Visitantes', (f) => num(f.visitantes, 0), 1], ['Conversões', (f) => num(f.conversoes, 0), 1],
           ['Taxa', (f) => pct(f.conversoes, f.sessoes), 1], ['Valor', (f) => num(valorFonte(f), 2), 1]])),
       h('div', { className: 'duas' },
