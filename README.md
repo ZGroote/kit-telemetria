@@ -60,7 +60,7 @@ Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratu
 | **Conteúdo** | Páginas com tempo, rolagem e saídas; alcance de cada parte da página; mais clicados (com o domínio de destino dos links) e "ninguém clicou" |
 | **Conversão** | Metas com taxa e valor somado, funil com a maior queda em destaque e o tempo entre os passos, funil por página de entrada e o formulário: onde as pessoas param, a recusa mais comum de cada campo, a comparação com o período anterior e o que corrigir |
 | **Qualidade** | LCP, INP e CLS em p75 por página e por aparelho × rede, tempo de carga, erros de JavaScript e arquivos que não carregaram |
-| **Mapa de calor** | Onde as pessoas clicam em cada página, por aparelho, inclusive fora de botões, sobre a página do site |
+| **Mapa de calor** | Onde as pessoas clicam em cada página, por aparelho, inclusive fora de botões, sobre a página do site, que rola junto com o mapa |
 | **CRM** | O CRM avisa o que a visita virou (proposta, contrato) e com que valor; entra como meta da visita, por fonte e campanha |
 | **Modo à vista** | O painel diz em que modo o site está (anônimo, privacidade máxima ou reconhecendo quem consentiu) e o que está desligado; cada opção das Configurações tem etiqueta de risco |
 | **Transparência** | Texto para a página de privacidade do site, montado da configuração real: o que é medido, por quantos dias fica, o modo atual e botões para não ser medido e para revogar |

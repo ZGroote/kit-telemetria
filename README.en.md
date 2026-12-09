@@ -51,7 +51,7 @@ Data stays in **your** [Supabase](https://supabase.com) database on the free pla
 | **Content** | Pages with time, scroll depth, and exits; reach of each page section; most clicked (with the destination domain of links) and "Ninguém clicou" (nobody clicked) |
 | **Conversion** | Goals with conversion rate and total value, funnel with the biggest drop-off highlighted and the time between steps, funnel by landing page, and forms: where people stop, the most common validation failure per field, a comparison with the previous period, and what to fix |
 | **Quality** | LCP, INP, and CLS at p75 per page and per device × network, load time, JavaScript errors, and failed assets |
-| **Heatmap** | Where people click on each page, by device, including outside buttons, overlaid on the website page |
+| **Heatmap** | Where people click on each page, by device, including outside buttons, overlaid on the website page, which scrolls along with the map |
 | **CRM** | Your CRM reports what a visit turned into (proposal, contract) and its value; it counts as a goal of that visit, by source and campaign |
 | **Privacy mode at a glance** | The dashboard shows which mode the site runs in (anonymous, maximum privacy, or recognizing those who consented) and what is turned off; every option in Settings has a risk label |
 | **Transparency** | A section for the site's privacy page (in Portuguese), built from the real settings: what is measured, how many days it is kept, the current mode, and buttons to opt out and to revoke |
