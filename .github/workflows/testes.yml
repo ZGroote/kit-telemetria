@@ -31,6 +31,8 @@ jobs:
         run: node teste-regras.mjs
       - name: Instalador (simulação)
         run: node teste-instalar.mjs
+      - name: Gerador de links curtos
+        run: node teste-links.mjs
       - name: Banco e relatório
         run: node teste-sql.mjs
       - name: Script nos navegadores (Chromium, Firefox, WebKit, Android, iPhone) e desempenho
