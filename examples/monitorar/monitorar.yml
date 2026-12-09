@@ -1,0 +1,27 @@
+# Vigia o sistema de telemetria a cada 6 horas. Se algo parar, a execução falha e o GitHub manda e-mail a você.
+# Instalação (no repositório do painel ou em qualquer outro seu):
+#   1. copie este arquivo para .github/workflows/monitorar.yml e o monitorar.mjs para .github/monitorar.mjs;
+#   2. em Settings → Secrets and variables → Actions → New repository secret, crie TEL_URL (https://SEU-ID.supabase.co)
+#      e TEL_CHAVE (a chave do relatório); se quiser o aviso também no Slack/Discord/n8n, TEL_WEBHOOK;
+#   3. em Actions → monitorar → Run workflow, rode uma vez para conferir.
+# Repositório público: o GitHub desliga tarefas agendadas depois de 60 dias sem commit (ele avisa por e-mail antes).
+name: monitorar
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  monitorar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: .github
+      - run: node .github/monitorar.mjs
+        env:
+          TEL_URL: ${{ secrets.TEL_URL }}
+          TEL_CHAVE: ${{ secrets.TEL_CHAVE }}
+          TEL_WEBHOOK: ${{ secrets.TEL_WEBHOOK }}

@@ -15,6 +15,9 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
 
 ### Adicionado
+- [exemplo] Monitor do próprio sistema (`examples/monitorar/`; README, "Monitorar o próprio sistema"): tarefa do GitHub
+  Actions que confere de fora, a cada 6 horas, se a coleta e o relatório respondem e se algum site que costuma ter
+  visitas ficou em silêncio; se algo falhar, o GitHub manda e-mail (e, opcional, uma mensagem no webhook).
 - [JS painel] Links de divulgação (aba Origem e público; README, "Links de divulgação"): escolha onde vai divulgar e a
   página de destino e receba o link completo com a origem (utm), pronto para copiar, e um link curto no próprio
   domínio (`seusite.com.br/ig`), baixado como uma página para a pasta do site, com a prévia (WhatsApp, Instagram)
@@ -88,6 +91,9 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
   (é o que o funil conta), ao lado de Aberturas.
 
 ### Corrigido
+- [funções] Alertas: o webhook não pode apontar para a própria máquina nem para o endereço de metadados da nuvem
+  (`169.254.169.254`), e o envio não segue redirecionamento (proteção contra SSRF, principalmente em servidor próprio).
+  Rede interna continua valendo (n8n no mesmo Docker). Um endereço desses já salvo deixa de receber.
 - [JS script e painel] Mapa de calor: o fundo esticava em site com topo de "tela cheia" (100vh), porque a página abria
   numa moldura da altura da página inteira. Agora abre numa tela do tamanho do aparelho (computador 1280×800, celular
   390×844) e rola junto com o mapa: o painel pede a rolagem ao `telemetria.js` da página (`?mapa`). Com o script

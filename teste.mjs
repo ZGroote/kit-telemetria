@@ -7,6 +7,7 @@
 // Usa só o projeto "teste" (criado pela migração). Leva ~1 minuto: espera a coleta reler as configurações.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { hostname } from 'node:os';
 
 const BASE = `${process.env.TEL_URL}/functions/v1`;
 const CHAVE = process.env.TEL_CHAVE;
@@ -133,6 +134,7 @@ assert.equal((await cfgReq({ origens: ['site-sem-protocolo.com'] })).status, 400
 assert.equal((await cfgReq({ guardar_dias: 0 })).status, 400, 'dias inválidos');
 assert.equal((await fetch(cfgUrl, { method: 'POST', headers: { 'x-chave': 'errada' }, body: '{}' })).status, 401);
 assert.equal((await cfgReq({ alertas: { webhook: 'hooks.sem-protocolo.com' } })).status, 400, 'webhook inválido');
+assert.equal((await cfgReq({ alertas: { webhook: 'http://169.254.169.254/latest/meta-data' } })).status, 400, 'webhook para os metadados da nuvem');
 assert.equal(typeof original.alertas, 'object', 'config devolve os alertas (só com a chave)');
 assert.equal(JSON.stringify(await (await fetch(`${BASE}/coletar?projeto=teste`)).json()).includes('webhook'), false, 'webhook nunca vai para a coleta pública');
 // webhook de mentira nesta máquina: guarda o que chegar
@@ -141,8 +143,9 @@ const ouvinte = process.env.TEL_ALERTAS && createServer(async (req, res) => {
   let b = ''; for await (const x of req) b += x;
   recebidos.push(JSON.parse(b)); res.end('ok');
 });
-const hostAlertas = process.env.TEL_ALERTAS === '1' ? '127.0.0.1' : process.env.TEL_ALERTAS;
-if (ouvinte) await new Promise((r) => ouvinte.listen(0, hostAlertas === '127.0.0.1' ? '127.0.0.1' : '0.0.0.0', r));
+// 127.0.0.1 é recusado (SSRF): o nome desta máquina chega no mesmo lugar
+const hostAlertas = process.env.TEL_ALERTAS === '1' ? hostname() : process.env.TEL_ALERTAS;
+if (ouvinte) await new Promise((r) => ouvinte.listen(0, '0.0.0.0', r));
 try {
   if (ouvinte) {
     assert.equal((await cfgReq({ alertas: { webhook: `http://${hostAlertas}:${ouvinte.address().port}/gancho`, painel: 'https://painel.invalid/' } })).status, 200);

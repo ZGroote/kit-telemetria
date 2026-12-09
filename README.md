@@ -573,10 +573,32 @@ O aviso é um `POST` com JSON. `text` (Slack, Google Chat) e `content` (Discord)
 - O **link** leva à aba certa do painel, no projeto certo, quando o painel está publicado num endereço (GitHub Pages,
   seu domínio): ele guarda o próprio endereço ao salvar. Aberto do computador (`file://`), o aviso vai sem link.
 - O endereço do webhook é um segredo (quem tem, posta no seu canal): fica só no banco, nunca vai para a coleta pública.
+- O servidor não aceita webhook para a própria máquina (`localhost`, `127.0.0.1`, `[::1]`) nem para o endereço de
+  metadados da nuvem (`169.254.169.254`, onde a VPS guarda credenciais), e não segue redirecionamento. Rede interna vale:
+  um n8n no mesmo Docker entra pelo nome do serviço (`http://n8n:5678/webhook/…`).
 - Mensagem de erro e página vêm do navegador de quem visita, e qualquer um pode inventar: no texto pronto, o kit
   tira menções (`@everyone`), links disfarçados e blocos de código. O original segue em `alertas`.
 - Privacidade: o aviso só leva números somados, páginas e mensagens de erro; nada de quem visitou.
 - Se o envio falhar (webhook fora do ar), o aviso não fica marcado e a verificação seguinte tenta de novo.
+
+### Monitorar o próprio sistema (opcional)
+
+Os alertas acima rodam dentro da coleta: se a coleta parar, eles param junto. Para saber disso, uma tarefa do
+GitHub Actions confere o sistema **de fora**, a cada 6 horas, de graça, sem servidor:
+
+- a coleta e o relatório respondem (pega função quebrada, projeto do Supabase pausado e chave trocada);
+- nenhum site que costuma ter visitas ficou em silêncio (pega script tirado do site por engano ou coleta recusando).
+  Só alarma quando a semana anterior prometia pelo menos 5 visitas na janela de 24 horas; site com pouca visita não
+  dispara à toa.
+
+Se algo falhar, a execução falha e **o GitHub manda e-mail** a você (e, se quiser, uma mensagem no seu webhook).
+
+**Ligar:** no repositório do painel (ou em qualquer outro seu), copie
+[`examples/monitorar/monitorar.yml`](examples/monitorar/monitorar.yml) para `.github/workflows/monitorar.yml` e
+[`monitorar.mjs`](examples/monitorar/monitorar.mjs) para `.github/monitorar.mjs`. Em **Settings → Secrets and
+variables → Actions**, crie `TEL_URL` (`https://SEU-ID.supabase.co`) e `TEL_CHAVE` (a chave do relatório); `TEL_WEBHOOK`
+é opcional. Depois, em **Actions → monitorar → Run workflow**, rode uma vez para conferir. Em repositório público, o
+GitHub desliga tarefas agendadas depois de 60 dias sem commit (e avisa antes por e-mail).
 
 ### Ler os dados por programa (API)
 

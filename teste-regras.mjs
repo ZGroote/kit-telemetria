@@ -82,6 +82,11 @@ for (const o of ['site.com', 'https://site.com/pagina', 'javascript:alert(1)', '
 // alertas: mensagem para Slack/Discord/n8n, link para a aba certa, e o texto vindo do visitante sem menção nem link disfarçado
 assert.ok(R.urlValida('https://hooks.slack.com/services/x') && R.urlValida('http://n8n:5678/webhook/y'));
 assert.ok(!R.urlValida('ftp://x') && !R.urlValida('hooks.slack.com') && !R.urlValida('https://x/' + 'a'.repeat(500)));
+// SSRF: a própria máquina e os metadados da nuvem, em qualquer grafia que o URL normaliza
+for (const u of ['http://localhost:5678/x', 'http://LOCALHOST./x', 'http://a.localhost/x', 'http://127.0.0.1/x', 'http://2130706433/x',
+  'http://0x7f.1/x', 'http://0.0.0.0/x', 'http://169.254.169.254/latest/meta-data', 'http://metadata.google.internal/x',
+  'http://[::1]/x', 'http://[::ffff:127.0.0.1]/x', 'http://[fe80::1]/x', 'http://[fd00:ec2::254]/x']) assert.ok(!R.urlValida(u), u);
+assert.ok(R.urlValida('http://192.168.0.10:5678/webhook/y') && R.urlValida('https://127.0.0.1.exemplo.com/x'));
 const m = R.mensagemAlertas('loja', [
   { regra: 'conversao', chave: 'site', dias: 7, de: 4.2, para: 2.1, n: 312, n_anterior: 298 },
   { regra: 'lcp', chave: '/precos', caminho: '/precos', dias: 7, de: 2100, para: 3400, n: 80 },
@@ -98,5 +103,18 @@ assert.match(linhas[3], /^• Erro novo de JavaScript em \/c: "everyone !channel
 assert.equal(m.alertas[2].mensagem.startsWith('@everyone'), true, 'os números e textos originais seguem em "alertas" (n8n, Make)');
 assert.equal(R.mensagemAlertas('loja', [{ regra: 'lcp', chave: '/', caminho: '/', dias: 14, de: null, para: 2600, n: 60 }]).alertas[0].link, null, 'sem painel salvo, sem link');
 assert.match(R.mensagemAlertas('loja', [{ regra: 'lcp', chave: '/', caminho: '/', dias: 14, de: null, para: 2600, n: 60 }]).text, /2,6 s \(LCP p75, bom até 2,5 s\)\. 60/, 'sem medição antes: não inventa');
+
+// monitor (examples/monitorar): silêncio só alarma em site que costuma ter visita
+{
+  const { silenciosos } = await import('./examples/monitorar/monitorar.mjs');
+  const agora = [{ id: 'loja', sessoes: 0 }, { id: 'blog', sessoes: 0 }, { id: 'teste', sessoes: 0 }, { id: 'ok', sessoes: 3 }];
+  const antes = [{ id: 'loja', nome: 'Loja', sessoes: 40 }, { id: 'blog', sessoes: 20 }, { id: 'teste', sessoes: 99 }, { id: 'ok', sessoes: 50 }];
+  assert.deepEqual(silenciosos(agora, antes, 24).map((p) => p.id), ['loja'], '40 por semana ≈ 5,7 por dia: zero é estranho; 20 não');
+  assert.deepEqual(silenciosos(agora, antes, 48).map((p) => p.id), ['loja', 'blog'], 'janela maior, mais sites contam');
+  const { spawnSync } = await import('node:child_process');
+  const r = spawnSync(process.execPath, ['examples/monitorar/monitorar.mjs'], { env: { ...process.env, TEL_URL: 'http://127.0.0.1:9', TEL_CHAVE: 'x', TEL_WEBHOOK: '' }, encoding: 'utf8' });
+  assert.equal(r.status, 1, 'servidor fora do ar: falha (e o GitHub avisa)');
+  assert.match(r.stdout, /::error::o servidor não respondeu/);
+}
 
 console.log('ok — regras conferem');

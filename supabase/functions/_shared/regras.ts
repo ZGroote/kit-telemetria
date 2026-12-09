@@ -201,8 +201,12 @@ export type Alerta = {
   regra: 'conversao' | 'lcp' | 'erro'; chave: string; dias: number; n: number;
   de?: number | null; para?: number | null; n_anterior?: number; caminho?: string; mensagem?: string; fonte?: string | null;
 };
+// Contra SSRF: nunca a própria máquina nem o endereço de metadados da nuvem (credenciais da VPS).
+// Rede interna continua valendo de propósito (n8n no mesmo docker: http://n8n:5678/...).
+// ponytail: olha o endereço escrito, não o DNS; nome que resolve para 127.0.0.1 passa. Só quem tem a chave salva o webhook.
+const INTERNO = /^(localhost|.+\.localhost|metadata\.google\.internal|0\.0\.0\.0|127(\.\d+){3}|169\.254(\.\d+){2}|\[(::1?|::ffff:.*|fe80:.*|fd00:ec2::254)\])\.?$/;
 export const urlValida = (u: string) => {
-  try { return u.length <= 500 && /^https?:$/.test(new URL(u).protocol); } catch { return false; }
+  try { const x = new URL(u); return u.length <= 500 && /^https?:$/.test(x.protocol) && !INTERNO.test(x.hostname); } catch { return false; }
 };
 const ABA_ALERTA = { conversao: 'conversao', lcp: 'qualidade', erro: 'qualidade' };
 // Mensagem e página do erro vêm do navegador de quem visita (qualquer um pode inventar): no texto, sem menção
@@ -228,8 +232,10 @@ export function mensagemAlertas(projeto: string, alertas: Alerta[], painel?: str
   return { text, content: text, allowed_mentions: { parse: [] }, projeto, alertas: itens };
 }
 export async function enviarAlertas(webhook: string, corpo: unknown) {
+  if (!urlValida(webhook)) return false;   // vale também para o que já estava salvo antes desta regra
   const r = await fetch(webhook, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(10_000),
+    redirect: 'error',   // um endereço público não pode redirecionar o envio para dentro da rede
   });
   await r.body?.cancel();
   return r.ok;

@@ -8,6 +8,7 @@ Copie o [SDK](../sdk/telemetria.js) para o local indicado em cada exemplo. Troqu
 - [React com Vite](react-vite/index.html) — acrescente a tag ao HTML existente e mantenha o caminho do módulo do seu projeto.
 - [Vue com Vite](vue/index.html) — acrescente a tag ao HTML existente e mantenha o caminho do módulo do seu projeto.
 - [Página de transparência](transparencia/index.html) — seção para a página de privacidade, gerada da configuração real do projeto. Copie `sdk/transparencia.js` para a mesma pasta.
+- [Monitor do sistema](monitorar/monitorar.yml) — tarefa do GitHub Actions que confere a coleta e o relatório a cada 6 horas e avisa por e-mail se algo parar. Veja "Monitorar o próprio sistema" na seção 6 do manual.
 - [Banner de consentimento](consentimento/banner.html) — use se ativar **Reconhecer quem volta** nas configurações do projeto. Descreva o modo escolhido no aviso do seu site, mantenha a opção de revogar acessível e use uma única tag do SDK por página. O exemplo esconde o aviso depois da escolha; no seu site, lembre a escolha para não mostrar de novo.
 
 Nas SPAs, mudanças no caminho via History API já são registradas. Rotas que mudam apenas o fragmento (`#`) não geram uma nova visualização.

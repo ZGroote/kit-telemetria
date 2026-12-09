@@ -96,7 +96,7 @@ Deno.serve(async (req) => {
         const webhook = typeof a.webhook === 'string' ? a.webhook.trim() : '';
         const painel = typeof a.painel === 'string' ? a.painel.trim() : '';
         if ((webhook && !urlValida(webhook)) || (painel && !urlValida(painel))) {
-          return json({ erro: 'endereço do webhook inválido: use https://… (até 500 caracteres)' }, 400);
+          return json({ erro: 'endereço do webhook inválido: use https://… (até 500 caracteres; nada de localhost nem 169.254…)' }, 400);
         }
         mudar.alertas = webhook ? (painel ? { webhook, painel } : { webhook }) : {};
       }
