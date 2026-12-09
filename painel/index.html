@@ -45,8 +45,8 @@ tr.queda td{color:var(--ruim);font-weight:600}
 .modo.pseudo{border-color:var(--med)}
 .risco{display:inline-block;margin-inline-start:6px;padding:0 6px;border-radius:6px;font-size:11px;font-weight:600;border:1px solid currentColor;color:var(--bom)}
 .risco.pseudo{color:var(--med)}
-.mapa-rolagem{max-height:640px;overflow:auto;border:1px solid var(--linha);border-radius:8px;margin-top:10px}
-.mapa{position:relative;overflow:hidden;background:var(--bg)}
+.mapa-rolagem{overflow:auto;width:fit-content;max-width:100%;border:1px solid var(--linha);border-radius:8px;margin-top:10px}
+.mapa{position:sticky;top:0;overflow:hidden;background:var(--bg)}
 .mapa iframe{position:absolute;top:0;left:0;border:0;transform-origin:0 0;pointer-events:none;opacity:.55}
 .mapa canvas{position:absolute;top:0;left:0}
 #demo{background:var(--cor);color:var(--bg);padding:6px 16px;font-size:13px;text-align:center}
@@ -475,7 +475,7 @@ async function carregar() {
         tabela(L('erros'), [['Página', (e) => e.caminho], ['Erro', (e) => e.mensagem], ['Onde', (e) => e.fonte], ['Vezes', (e) => num(e.vezes, 0), 1],
           ['Último', (e) => e.ultimo && !isNaN(new Date(e.ultimo)) ? new Date(e.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—']]))],
     mapa: () => [
-      bloco('Mapa de calor', 'Onde as pessoas clicam (inclusive fora de botões). Mais vermelho = mais cliques. O fundo é a página como está hoje: se ela mudou, os pontos podem não bater.',
+      bloco('Mapa de calor', 'Onde as pessoas clicam (inclusive fora de botões). Mais vermelho = mais cliques. Role o mapa para ver a página toda. O fundo é a página como está hoje: se ela mudou, os pontos podem não bater; se o fundo não rolar junto, atualize o telemetria.js do site.',
         mapaCalor(r))]
   };
   const feitas = {};
@@ -495,34 +495,48 @@ async function carregar() {
 }
 
 // Mapa de calor: escolhe página × aparelho; fundo = a página de hoje do site (se o endereço for conhecido).
-const LARGURA = { celular: 390, tablet: 820, computador: 1280 };
+const LARGURA = { celular: 390, tablet: 820, computador: 1280 }, ALTURA = { celular: 844, tablet: 1180, computador: 800 };   // tela típica de cada aparelho
 function mapaCalor(r) {
   const alts = [...(r.alturas || [])].sort((a, b) => N(b.cliques) - N(a.cliques)), celulas = r.mapa_calor || [];
   if (!alts.length) return h('p', { className: 'vazio' }, 'Nada ainda.');
   const sel = h('select', { title: 'Página e aparelho' }, alts.map((a, i) =>
     h('option', { value: i, textContent: `${a.caminho} · ${a.disp} (${num(a.cliques, 0)} cliques)` })));
   const rolagem = h('div', { className: 'mapa-rolagem' });
+  // O site abre numa moldura do tamanho de uma tela (topo de "tela cheia" fica do tamanho certo) e rola junto com o mapa:
+  // o painel pede a rolagem ao telemetria.js da página (?mapa; o telemetria=off não deixa contar a visita). Os pontos são redesenhados a cada rolagem.
   const desenhar = () => {
-    const a = alts[+sel.value], larg = LARGURA[a.disp] || 1280, W = Math.min(larg, 640), esc = W / larg;
-    const H = Math.max(200, Math.round((N(a.altura) || 2000) * esc));
-    const tela = h('canvas', { width: W, height: H }), caixa = h('div', { className: 'mapa', style: `width:${W}px;height:${H}px` });
+    const a = alts[+sel.value], larg = LARGURA[a.disp] || 1280, alto = ALTURA[a.disp] || 800, W = Math.min(larg, 640), esc = W / larg;
+    const pagina = Math.max(alto, N(a.altura) || 2000), V = Math.round(alto * esc);
+    const tela = h('canvas', { width: W, height: V }), caixa = h('div', { className: 'mapa', style: `width:${W}px;height:${V}px` });
+    let f = null;
     if (r.site) {
-      const f = h('iframe', { src: r.site + a.caminho + '?telemetria=off', loading: 'lazy', tabIndex: -1, title: 'Página do site, de fundo',
-        style: `width:${larg}px;height:${Math.round(H / esc)}px;transform:scale(${esc})` });
+      f = h('iframe', { src: r.site + a.caminho + '?telemetria=off&mapa', tabIndex: -1, title: 'Página do site, de fundo',
+        style: `width:${larg}px;height:${alto}px;transform:scale(${esc})` });
       f.setAttribute('sandbox', 'allow-scripts allow-same-origin');
       caixa.append(f);
     }
     else caixa.append(h('p', { className: 'vazio', style: 'position:absolute;margin:8px' }, 'Sem o endereço do site nos domínios permitidos: só os pontos.'));
     caixa.append(tela);
     const ctx = tela.getContext('2d'), daqui = celulas.filter((c) => c.caminho === a.caminho && c.disp === a.disp);
-    const max = Math.max(1, ...daqui.map((c) => N(c.n) || 0));
-    for (const c of daqui) {
-      const x = (N(c.x) / 100) * W, y = (N(c.y) + 10) * esc, raio = Math.max(10, 24 * esc), forca = 0.06 + 0.5 * Math.sqrt(N(c.n) / max);   // raiz: célula fraca ainda aparece
-      const g = ctx.createRadialGradient(x, y, 0, x, y, raio);
-      g.addColorStop(0, `rgba(230,40,20,${forca})`); g.addColorStop(1, 'rgba(230,40,20,0)');
-      ctx.fillStyle = g; ctx.fillRect(x - raio, y - raio, raio * 2, raio * 2);
-    }
-    rolagem.replaceChildren(caixa);
+    const max = Math.max(1, ...daqui.map((c) => N(c.n) || 0)), raio = Math.max(10, 24 * esc);
+    const pintar = () => {
+      const topo = rolagem.scrollTop / esc;
+      f?.contentWindow?.postMessage({ telMapa: Math.round(topo) }, '*');
+      ctx.clearRect(0, 0, W, V);
+      for (const c of daqui) {
+        const x = (N(c.x) / 100) * W, y = (N(c.y) + 10 - topo) * esc, forca = 0.06 + 0.5 * Math.sqrt(N(c.n) / max);   // raiz: célula fraca ainda aparece
+        if (y < -raio || y > V + raio) continue;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, raio);
+        g.addColorStop(0, `rgba(230,40,20,${forca})`); g.addColorStop(1, 'rgba(230,40,20,0)');
+        ctx.fillStyle = g; ctx.fillRect(x - raio, y - raio, raio * 2, raio * 2);
+      }
+    };
+    if (f) f.onload = pintar;
+    rolagem.onscroll = () => requestAnimationFrame(pintar);
+    rolagem.style.height = V + 'px';
+    rolagem.replaceChildren(h('div', { style: `height:${Math.round(pagina * esc)}px` }, caixa));   // a altura da página dá a barra de rolagem
+    rolagem.scrollTop = 0;
+    pintar();
   };
   sel.onchange = desenhar; desenhar();
   return [sel, rolagem];

@@ -447,11 +447,11 @@ com o mesmo período e os mesmos filtros:
 
 | Aba | O que tem |
 |---|---|
-| Origem e público | visitas por dia, todas as fontes, campanhas, páginas de entrada, aparelhos, fuso e idioma |
+| Origem e público | visitas por dia, todas as fontes, campanhas, páginas de entrada, aparelhos, fuso e idioma, e os links de divulgação com QR code |
 | Conteúdo | páginas, partes da página, mais clicados, "ninguém clicou" e acontecimentos |
 | Conversão | metas, funil, funil por página de entrada, formulário e como chegaram ao funil |
 | Qualidade | velocidade (LCP, INP, CLS), aparelho × rede e erros no site |
-| Mapa de calor | cliques sobre a página, por aparelho |
+| Mapa de calor | cliques sobre a página, por aparelho; role o mapa para ver a página toda (o fundo rola junto com o `telemetria.js` atual) |
 
 Cada aba tem link próprio para mandar a alguém: `painel/index.html#conversao`, `#qualidade` e assim por diante.
 

@@ -22,6 +22,8 @@
 
   // ?telemetria=off vale já nesta página, mesmo se o navegador bloquear o armazenamento
   var q = new URLSearchParams(location.search), modo = q.get('telemetria'), desligado = modo === 'off';
+  // mapa de calor do painel: ele rola a página
+  if (q.has('mapa')) addEventListener('message', function (e) { if ((e.data || 0).telMapa >= 0) scrollTo(0, e.data.telMapa); });
   try {
     if (modo === 'off') localStorage.setItem('telemetria-off', '1');
     if (modo === 'on') localStorage.removeItem('telemetria-off');

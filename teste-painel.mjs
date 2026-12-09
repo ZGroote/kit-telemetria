@@ -337,5 +337,32 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   REL.site = salvo;
 }
 
+// 11) mapa de calor: o site abre numa moldura do tamanho de uma tela (topo de tela cheia não estica), rola junto com o
+//     mapa pelo telemetria.js de verdade (?mapa) e não conta visita (?telemetria=off)
+{
+  const salvo = REL.site; REL.site = 'https://exemplo.com.br';
+  const t = await abrir();
+  const coletas = [];
+  await t.c.route('https://exemplo.com.br/**', (r) => {
+    const u = new URL(r.request().url());
+    if (u.pathname === '/telemetria.js') return r.fulfill({ contentType: 'text/javascript', body: readFileSync(new URL('./sdk/telemetria.js', import.meta.url)) });
+    if (u.pathname.includes('coletar')) { coletas.push(u.href); return r.fulfill({ status: 204 }); }
+    return r.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body style="margin:0"><div id="topo" style="height:100vh">topo</div><div style="height:2000px"></div>' +
+      '<script src="/telemetria.js" data-projeto="x" data-endpoint="https://exemplo.com.br/functions/v1/coletar"></script></body></html>' });
+  });
+  await entrar(t.pg); await aba(t.pg, 'Mapa de calor');
+  await t.pg.selectOption('main select', { label: REL.alturas.map((a, i) => [a, i]).filter(([a]) => a.disp === 'computador').map(([a]) => `${a.caminho} · ${a.disp} (${a.cliques.toLocaleString('pt-BR')} cliques)`)[0] });
+  await t.pg.waitForTimeout(800);
+  const quadro = () => t.pg.frames().find((f) => f.url().startsWith('https://exemplo.com.br/'));
+  assert.ok(quadro()?.url().includes('telemetria=off') && quadro().url().includes('mapa'));
+  assert.equal(await quadro().evaluate(() => [innerHeight, document.getElementById('topo').offsetHeight].join()), '800,800', 'tela do tamanho de um computador');
+  await t.pg.locator('.mapa-rolagem').evaluate((e) => { e.scrollTop = 150; });   // 150 px no painel = 300 px na página (escala 0,5)
+  await t.pg.waitForTimeout(300);
+  assert.equal(await quadro().evaluate(() => scrollY), 300, 'o fundo rola junto');
+  assert.equal(coletas.length, 0, 'o mapa não conta visita');
+  await t.c.close();
+  REL.site = salvo;
+}
+
 await navegador.close();
 console.log('ok — painel confere');

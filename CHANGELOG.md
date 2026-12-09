@@ -88,6 +88,10 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
   (é o que o funil conta), ao lado de Aberturas.
 
 ### Corrigido
+- [JS script e painel] Mapa de calor: o fundo esticava em site com topo de "tela cheia" (100vh), porque a página abria
+  numa moldura da altura da página inteira. Agora abre numa tela do tamanho do aparelho (computador 1280×800, celular
+  390×844) e rola junto com o mapa: o painel pede a rolagem ao `telemetria.js` da página (`?mapa`). Com o script
+  antigo no site, o fundo fica parado no topo e os pontos rolam.
 - [migração] [funções] [JS script] Tempo entre passos do funil usa o relógio do navegador (`etapa.seg`, migração `20261207000000_tempo_etapas.sql`):
   pelo horário de chegada ao servidor, passos enviados no mesmo lote davam 0 s.
 - [migração] [JS painel] Visitantes aparecia como 0 em dias e fontes só com dados da v1 (sem código de visitante); agora aparece "—".
