@@ -15,9 +15,11 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
 
 ### Adicionado
-- Gerador de links curtos (`links-curtos.mjs`; README, "Links curtos"): `seusite.com.br/ig` leva a uma página do
-  site com a origem (utm) embutida, para o painel saber de onde veio a visita sem divulgar um link enorme. Página
-  estática no próprio domínio, com a prévia (WhatsApp, Instagram) copiada da página de destino.
+- [JS painel] Links de divulgação (aba Origem e público; README, "Links de divulgação"): escolha onde vai divulgar e a
+  página de destino e receba o link completo com a origem (utm), pronto para copiar, e um link curto no próprio
+  domínio (`seusite.com.br/ig`), baixado como uma página para a pasta do site, com a prévia (WhatsApp, Instagram)
+  copiada da página de destino, e o QR code do link (PNG ou SVG para gráfica), gerado no próprio painel, sem serviço
+  de fora. O aviso de "direto" alto aponta para ele.
 - [migração] [funções] [JS painel] Alertas por webhook (Configurações → Alertas; README, "Alertas"): avisa no Slack,
   Discord, Google Chat ou num fluxo do n8n, Make ou Zapier quando a conversão cai, uma página fica lenta de forma
   sustentada (LCP p75 acima de 2,5 s) ou aparece erro de JavaScript novo. Guardas: 100 visitas e 7 dias por período

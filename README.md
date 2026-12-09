@@ -119,7 +119,6 @@ O passo a passo completo, com os comandos e um caminho só pelo navegador (sem t
 | `painel/index.html` | Painel visual para ler os números. Abre direto no navegador. |
 | `teste.mjs` | Teste automático que confere tudo de ponta a ponta no seu Supabase. |
 | `instalar.mjs` | Instalação automática do servidor (seção 3C). |
-| `links-curtos.mjs` | Gera links curtos de divulgação (`seusite.com.br/ig`) com a origem embutida (seção 5, "Links curtos"). |
 | `servidor/` | A opção sem Supabase: as mesmas funções e migrações num servidor seu (VPS), com Postgres e HTTPS automático (seção 3D). |
 | `teste-*.mjs` | Testes sem servidor: o script em Chrome, Firefox, Safari (WebKit) e celulares simulados, com orçamento de desempenho; o painel; a página de transparência; o banco num Postgres em memória; as regras da coleta, incluindo as de privacidade; e o instalador em simulação. Como rodar: `AGENTS.md`. |
 | `package.json`, `package-lock.json`, `deno.lock` | Versões fixas das dependências dos testes e das funções (o script do site não tem dependências). |
@@ -379,41 +378,24 @@ https://minhaloja.com.br/?utm_source=instagram&utm_campaign=black-friday
 https://minhaloja.com.br/?utm_source=whatsapp&utm_campaign=lista-vip
 ```
 
-### Links curtos: a origem embutida num link bonito
+### Links de divulgação: a origem embutida num link bonito
 
-Ninguém clica em `seusite.com.br/agendar?utm_source=instagram&utm_medium=social&utm_campaign=bio`. Um link curto
-resolve: você divulga `seusite.com.br/ig`, e ele leva na hora a `/agendar` com a origem embutida. A pessoa nem percebe,
-e o painel mostra "instagram". O link é do seu domínio (passa confiança) e é só uma página estática: funciona no
-GitHub Pages, Netlify, Vercel, Cloudflare Pages, hospedagem comum, sem servidor nem serviço de terceiros.
+Ninguém clica em `seusite.com.br/agendar?utm_source=instagram&utm_medium=social&utm_campaign=bio`. No painel, aba
+**Origem e público → Links de divulgação**, você escolhe onde vai divulgar (bio do Instagram, stories, WhatsApp, Perfil
+da Empresa no Google, QR code…) e a página que o link abre, e recebe dois links e um QR code:
 
-Na pasta do kit, com Node.js 23.6+ instalado:
-```
-node links-curtos.mjs <pasta-do-site> <nome> <destino> <fonte> <meio> [campanha]
-node links-curtos.mjs ../meu-site ig https://seusite.com.br/agendar instagram social bio
-```
-Isso cria `../meu-site/ig/index.html`. Publique o site como de costume e divulgue `seusite.com.br/ig`.
+- **Link completo**: já funciona, é só copiar. Bom para anúncios, Linktree e e-mail, onde o tamanho não aparece.
+- **Link curto** (`seusite.com.br/ig`): para a bio e os stories. O painel baixa um arquivo (`ig.html`); coloque-o na pasta
+  principal do site, junto do `index.html`, e publique como de costume. Quem abre `seusite.com.br/ig` vai na hora para a
+  página escolhida, com a origem embutida, e a prévia ao colar o link no WhatsApp ou no Instagram (título, descrição e
+  imagem) é a da página de destino. Funciona no GitHub Pages, Netlify e Cloudflare Pages; na Vercel, ligue `cleanUrls`.
+- **QR code** do link completo, em PNG ou SVG (o SVG não perde nitidez em nenhum tamanho: é o que a gráfica prefere).
+  Feito no próprio painel, sem serviço de fora. Para impressos, escolha "QR code impresso" em "Onde você vai divulgar",
+  para essas visitas aparecerem separadas, e imprima com pelo menos 2 cm de lado.
 
-- **Destino**: o endereço da página, copiado do navegador (ou só o caminho, como `/agendar`). Do endereço vale só o
-  caminho: o link sempre leva a uma página do próprio site.
-- **Fonte, meio e campanha**: viram as colunas Fonte e Campanhas do painel. Use um nome por lugar onde o link aparece,
-  para comparar: bio, stories, conversa, assinatura… Sem campanha, vale o nome do link.
-- **Prévia**: ao colar o link no WhatsApp ou no Instagram aparecem título, descrição e imagem da página de destino
-  (copiados dela). Mudou a página? Gere o link de novo.
-- **Trocar o destino**: rode de novo com o mesmo nome. Para apagar, remova a pasta. O gerador nunca apaga uma página
-  que não seja um link curto feito por ele.
-
-Exemplos para começar:
-
-| Link | Onde divulgar | Comando (depois de `node links-curtos.mjs ../meu-site`) |
-|---|---|---|
-| `/ig` | link da bio do Instagram | `ig https://seusite.com.br/ instagram social bio` |
-| `/stories` | figurinha de link nos stories | `stories https://seusite.com.br/ instagram social stories` |
-| `/wpp` | mensagens e status do WhatsApp | `wpp https://seusite.com.br/ whatsapp social conversa` |
-| `/google` | site no Perfil da Empresa no Google | `google https://seusite.com.br/ google perfil perfil-empresa` |
-| `/qr` | QR code impresso (cartão, vitrine, evento) | `qr https://seusite.com.br/ qrcode impresso cartao` |
-
-Site em WordPress ou em plataforma com redirecionamento próprio (plugin Redirection, Wix, Shopify)? Crie lá o
-redirecionamento de `/ig` para o endereço com a origem; o gerador mostra o endereço completo, e o painel lê do mesmo jeito.
+Fonte, meio e campanha já vêm preenchidos pelo lugar escolhido e são o que aparece nas colunas Fonte e Campanhas.
+Use um link por lugar para comparar (bio × stories × WhatsApp). Site em WordPress, Wix ou Shopify? Crie lá um
+redirecionamento de `/ig` para o link completo (plugin Redirection, por exemplo): o painel lê do mesmo jeito.
 
 **Não contar as suas próprias visitas.** Abra o site uma vez com `?telemetria=off` em cada aparelho seu.
 Para voltar a contar: `?telemetria=on`.

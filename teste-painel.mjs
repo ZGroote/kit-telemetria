@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright';
+import jsQR from 'jsqr';
 
 const PAINEL = new URL('./painel/index.html', import.meta.url).href;
 const API = 'https://abc123.supabase.co/functions/v1/relatorio';
@@ -233,7 +234,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   const t = await abrir(); await entrar(t.pg);
   const txt = await aviso(t.pg);
   assert.match(txt, /84,8% \(28 de 33\) das visitas chegaram como "direto"/, 'aviso na Essencial, com o n');
-  assert.ok(txt.includes('utm_source=whatsapp'), 'mostra como etiquetar');
+  assert.ok(txt.includes('Links de divulgação'), 'aponta para o gerador de links');
   await aba(t.pg, 'Origem e público');
   assert.match(await aviso(t.pg), /chegaram como "direto"/, 'aviso também na aba Origem');
   await t.c.close();
@@ -246,6 +247,94 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
     await t2.c.close(); Object.assign(REL, antes);
   }
   Object.assign(REL, salvo);
+}
+
+// 10) links de divulgação: link completo com utm, curto baixado com a prévia da página de destino (escapada) e
+//     o redirecionamento certo; sem site cadastrado pede o endereço completo; texto estranho não vira código
+{
+  const salvo = REL.site; REL.site = 'https://exemplo.com.br';
+  const t = await abrir(); await entrar(t.pg);
+  await t.c.route('https://exemplo.com.br/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', headers: { 'access-control-allow-origin': '*' },
+    body: '<html><head><title>Agenda</title><meta name="description" content="Marque &quot;já&quot;"><meta property="og:image" content="https://exemplo.com.br/a.png">' +
+      '<meta property="og:title" content="x&quot;><script>window.__xss=1</script>"><meta name="viewport" content="w"><script>window.__xss=1</script></head></html>' }));
+  await aba(t.pg, 'Origem e público');
+  const sec = t.pg.locator('section.links');
+  assert.equal(await sec.locator('input[name=nome]').inputValue(), 'ig', 'Bio do Instagram vem primeiro');
+  await sec.locator('input[name=destino]').fill('/agendar');
+  await sec.getByText('Criar link').click();
+  const txt = await sec.textContent();
+  assert.ok(txt.includes('https://exemplo.com.br/agendar?utm_source=instagram&utm_medium=social&utm_campaign=bio'), 'link completo');
+  assert.ok(txt.includes('exemplo.com.br/ig'), 'link curto');
+  const [baixado] = await Promise.all([t.pg.waitForEvent('download'), sec.getByText('Baixar ig.html').click()]);
+  assert.equal(baixado.suggestedFilename(), 'ig.html');
+  const html = readFileSync(await baixado.path(), 'utf8');
+  assert.ok(html.includes('location.replace("/agendar?utm_source=instagram&utm_medium=social&utm_campaign=bio")'), 'redireciona');
+  assert.ok(html.includes('url=/agendar?utm_source=instagram&amp;utm_medium=social&amp;utm_campaign=bio"'), 'sem JS também');
+  assert.ok(html.includes('<title>Agenda</title>') && html.includes('og:image') && html.includes('Marque &quot;já&quot;'), 'prévia copiada');
+  assert.ok(!html.includes('viewport" content="w"') && (html.match(/<script>/g) || []).length === 1, 'só a prévia, nada de script da página');
+  assert.ok(html.includes('content="x&quot;&gt;&lt;script&gt;'), 'conteúdo da prévia escapado');
+  assert.match(await sec.textContent(), /mesma da página de destino/);
+
+  // QR code: o da tela, o PNG e o SVG baixados levam ao link completo (lidos por um leitor de QR, como a câmera do celular)
+  const lerQR = ({ w, h, px }) => jsQR(Uint8ClampedArray.from(px), w, h)?.data;
+  const tela = await sec.locator('.qr canvas').evaluate((c) => ({ w: c.width, h: c.height, px: [...c.getContext('2d').getImageData(0, 0, c.width, c.height).data] }));
+  const completo = 'https://exemplo.com.br/agendar?utm_source=instagram&utm_medium=social&utm_campaign=bio';
+  assert.equal(lerQR(tela), completo, 'QR da tela');
+  const [png] = await Promise.all([t.pg.waitForEvent('download'), sec.getByText('Baixar PNG').click()]);
+  assert.equal(png.suggestedFilename(), 'qrcode-ig.png');
+  const [svg] = await Promise.all([t.pg.waitForEvent('download'), sec.getByText('Baixar SVG (gráfica)').click()]);
+  assert.equal(svg.suggestedFilename(), 'qrcode-ig.svg');
+  for (const [arquivo, tipo] of [[await png.path(), 'image/png'], [await svg.path(), 'image/svg+xml']]) {
+    const lido = await t.pg.evaluate(async ([b64, tipo]) => {
+      const img = new Image(); img.src = `data:${tipo};base64,${b64}`; await img.decode();
+      const c = document.createElement('canvas'); c.width = c.height = 600;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0, 600, 600);
+      return { w: 600, h: 600, px: [...g.getImageData(0, 0, 600, 600).data] };
+    }, [readFileSync(arquivo).toString('base64'), tipo]);
+    assert.equal(lerQR(lido), completo, 'QR baixado em ' + tipo);
+  }
+  // o codificador em todos os tamanhos (versões 1 a 40), com acento e emoji (UTF-8)
+  const textos = [1, 14, 15, 30, 60, 100, 150, 213, 300, 500, 800, 1200, 1800, 2326].map((n) => ('https://x.com.br/?a=ção😀' + 'abcdefghij'.repeat(240)).slice(0, n));
+  const lidos = await t.pg.evaluate((ts) => ts.map((txt) => {
+    const c = qrCanvas(qrMatriz(txt), 4 * (qrMatriz(txt).length + 8));
+    return { w: c.width, h: c.height, px: [...c.getContext('2d').getImageData(0, 0, c.width, c.height).data], versao: (qrMatriz(txt).length - 17) / 4 };
+  }), textos);
+  lidos.forEach((l, i) => assert.equal(lerQR(l), textos[i], `QR versão ${l.versao} (${textos[i].length} caracteres)`));
+  assert.deepEqual([lidos[0].versao, lidos.at(-1).versao], [1, 40]);
+
+  // outro lugar: campanha com texto estranho; destino escolhido na lista também aceita endereço completo
+  await sec.locator('select[name=onde]').selectOption({ label: 'Outro lugar' });
+  assert.equal(await sec.locator('input[name=nome]').inputValue(), '');
+  await sec.locator('input[name=nome]').fill('Promo_Natal!');
+  assert.equal(await sec.locator('input[name=nome]').inputValue(), 'promonatal', 'nome vira só letras, números e hífen');
+  await sec.locator('input[name=destino]').fill('https://exemplo.com.br/loja?x=1#topo');
+  for (const [k, v] of [['fonte', 'panfleto'], ['meio', 'impresso'], ['campanha', '"</script><b>']]) await sec.locator(`input[name=${k}]`).fill(v);
+  await sec.getByText('Criar link').click();
+  await t.c.unroute('https://exemplo.com.br/**');
+  await t.c.route('https://exemplo.com.br/**', (r) => r.abort());
+  const [b2] = await Promise.all([t.pg.waitForEvent('download'), sec.getByText('Baixar promonatal.html').click()]);
+  const h2 = readFileSync(await b2.path(), 'utf8');
+  assert.ok(h2.includes('location.replace("/loja?x=1&utm_source=panfleto&utm_medium=impresso&utm_campaign=%22%3C%2Fscript%3E%3Cb%3E#topo")'));
+  assert.ok(!h2.includes('<title>'), 'sem prévia quando não dá para ler a página');
+  assert.match(await sec.textContent(), /sem prévia/);
+  assert.equal(await t.pg.evaluate(() => window.__xss), undefined);
+  await t.c.close();
+
+  // sem site cadastrado: caminho sozinho não basta
+  REL.site = null;
+  const t2 = await abrir(); await entrar(t2.pg); await aba(t2.pg, 'Origem e público');
+  const s2 = t2.pg.locator('section.links');
+  await s2.locator('input[name=destino]').fill('/agendar');
+  await s2.getByText('Criar link').click();
+  assert.match(await s2.textContent(), /endereço completo/);
+  await s2.locator('input[name=destino]').fill('javascript:alert(1)');
+  await s2.getByText('Criar link').click();
+  assert.match(await s2.textContent(), /endereço completo/);
+  await s2.locator('input[name=destino]').fill('https://meusite.com.br/');
+  await s2.getByText('Criar link').click();
+  assert.ok((await s2.textContent()).includes('meusite.com.br/ig'));
+  await t2.c.close();
+  REL.site = salvo;
 }
 
 await navegador.close();

@@ -26,12 +26,11 @@ painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio �
 | `supabase/functions/coletar/index.ts` | Recebe os lotes. Ordem das barreiras: tamanho → formato → robô → projeto/origem → limite (`porteiro`) → campos → configuração → insert. `GET ?projeto=` devolve a configuração e `guardar_dias` (lidos pelo script e pela página de transparência). Depois de responder, se o projeto tem webhook, verifica os alertas (`alertas_verificar`, no máximo 1x por `ALERTAS_MINUTOS`). | `Deno.serve`, `verificarAlertas` |
 | `supabase/functions/relatorio/index.ts` | Relatório e configurações, protegido por `x-chave` (segredo `RELATORIO_CHAVE`). Resultados do CRM com `RESULTADO_CHAVE`. | `Deno.serve` |
 | `supabase/migrations/*.sql` | Esquema e relatório em SQL. Rodam em ordem de nome. | `porteiro()`, `eventos_filtrados()`, `relatorio_periodo()`, `relatorio_extra()`, `relatorio()`, `pessoas_periodo()`, `campos_erros()`, `projetos_resumo()`, `registrar_resultado()`, `alertas_verificar()`, `alertas_confirmar()` |
-| `painel/index.html` | Painel em um arquivo (HTML + CSS + JS). Modo demonstração com `?demo`. Relatório em abas (`ABAS`, link `#aba`), cada uma montada só quando aberta. | `h()`, `bloco()`, `tabela()`, `carregar()` (monta `abas` e `desenhar`), `gerarDemo()`, listas `coleta` e `modos` |
+| `painel/index.html` | Painel em um arquivo (HTML + CSS + JS). Modo demonstração com `?demo`. Relatório em abas (`ABAS`, link `#aba`), cada uma montada só quando aberta. | `h()`, `bloco()`, `tabela()`, `carregar()` (monta `abas` e `desenhar`), `gerarDemo()`, listas `coleta` e `modos`, `linksCurtos()` (Links de divulgação; `paginaLinkCurto()` monta o arquivo do link curto; `qrMatriz()` gera o QR code, sem dependência) |
 | `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e banner de consentimento. | |
-| `teste-regras.mjs`, `teste-instalar.mjs`, `teste-links.mjs`, `teste-sql.mjs`, `teste-sdk.mjs`, `teste-painel.mjs`, `teste-transparencia.mjs` | Testes sem servidor (rodam no CI). | |
+| `teste-regras.mjs`, `teste-instalar.mjs`, `teste-sql.mjs`, `teste-sdk.mjs`, `teste-painel.mjs`, `teste-transparencia.mjs` | Testes sem servidor (rodam no CI). | |
 | `teste.mjs` | Teste de ponta a ponta contra um Supabase de verdade (precisa de `TEL_URL` e `TEL_CHAVE`). | |
 | `servidor/` | Opção sem Supabase (VPS): `main.ts` roda as mesmas `coletar` e `relatorio`; `supabase-pg.ts` faz o papel do supabase-js num Postgres comum (o `deno.json` troca o import); `migrar.ts` aplica as migrações ao subir; `compose.yml` com Postgres e Caddy. | Função nova usando outra parte do supabase-js? Implemente em `supabase-pg.ts`. Mudou a versão do supabase-js nas funções? Mude a chave do `deno.json` junto. |
-| `links-curtos.mjs` | Gera um link curto estático (`<nome>/index.html`) que redireciona a uma página do site com `utm_*`, copiando a prévia (title, description, og:, twitter:) da página de destino. Só sobrescreve página com a marca `<!-- link curto (kit-telemetria) -->`. | |
 | `instalar.mjs` | Instalação automática do servidor (cadastra o site, migrações, chave e funções). `--simular` só mostra; `--testar` roda o `teste.mjs` no fim. | |
 
 ### Tabelas
@@ -99,13 +98,12 @@ deno check --node-modules-dir=none supabase/functions/coletar/index.ts supabase/
 ```
 
 - `teste-regras.mjs`: `regras.ts` (Node 23.6+, lê TypeScript direto).
-- `teste-links.mjs`: o `links-curtos.mjs` numa pasta temporária (destino, prévia, texto estranho, recusas).
 - `teste-sql.mjs`: migrações e relatório num Postgres em memória (PGlite).
 - `teste-instalar.mjs`: o `instalar.mjs` em modo simulação (SQL, comandos, validações), sem rede.
 - `teste-sdk.mjs`: o script em Chromium, Firefox, WebKit (Safari), Android e iPhone simulados, com site e coleta simulados;
   inclui o orçamento de desempenho (até 8 KB compactado, até 50 ms para rodar, nenhuma tarefa longa durante o uso).
 - `teste-painel.mjs`: o painel com a função `relatorio` simulada: entrada, números, filtros, período, CSV
-  (BOM, `;` e fórmulas neutralizadas), texto malicioso, Configurações e abas (Essencial primeiro, nenhuma seção perdida,
+  (BOM, `;` e fórmulas neutralizadas), texto malicioso, Configurações, links de divulgação (link completo, arquivo do curto com a prévia escapada, QR code lido pelo `jsqr` nas versões 1 a 40) e abas (Essencial primeiro, nenhuma seção perdida,
   link direto, sem buscar de novo ao trocar, celular sem rolagem infinita).
 - `teste-transparencia.mjs`: a página de transparência com a coleta simulada: só o que está ligado aparece,
   retenção real, botões de não medir e de revogar, coleta fora do ar e valores estranhos tratados como texto.

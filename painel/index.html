@@ -72,6 +72,19 @@ tr.queda td{color:var(--ruim);font-weight:600}
 .config-aviso{padding:8px 12px;margin:10px 0 0;border-inline-start:3px solid var(--med);background:var(--bg)}
 .config-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .config-acoes button[type=submit]{background:var(--cor);color:var(--bg);font-weight:600}
+.links form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:10px;align-items:end}
+.links label{display:grid;gap:4px;font-size:14px}
+.links details{grid-column:1/-1;font-size:14px}
+.links details>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:10px;margin-top:8px}
+.links button[type=submit],.links .principal{background:var(--cor);color:var(--bg);font-weight:600}
+.links .resultado{display:grid;gap:10px;margin-top:14px}
+.links .resultado>div{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.links code{overflow-wrap:anywhere}
+.links .resultado>.qr{flex-wrap:nowrap;align-items:flex-start;gap:14px}
+.links .qr canvas{width:150px;height:150px;flex:none;border-radius:6px;image-rendering:pixelated}
+.links .qr>div{display:grid;gap:6px}
+.links .qr>div>div{display:flex;flex-wrap:wrap;gap:8px}
+@media (max-width:500px){.links .resultado>.qr{flex-wrap:wrap}}
 button:disabled{opacity:.65;cursor:default}
 [hidden]{display:none!important}
 @media (max-width:700px){header{position:static}}
@@ -354,10 +367,10 @@ async function carregar() {
   const avisoDireto = () => r.filtros?.fonte || L('campanhas').length || !(N(s.sessoes) > 0) || direto / N(s.sessoes) <= 0.7 ? '' :
     h('p', { className: 'aviso', role: 'note' },
       `${pct(direto, s.sessoes)} das visitas chegaram como "direto" e nenhum link tem campanha. Não é defeito: sem link etiquetado, ` +
-      'a origem não tem como aparecer (WhatsApp, e-mail, QR code, link digitado ou salvo chegam assim). Etiquete cada link que você divulga, como ',
-      h('code', null, `${r.site || 'https://seusite.com.br'}/?utm_source=whatsapp&utm_campaign=lista`),
-      ', e abra o site uma vez com ', h('code', null, '?telemetria=off'), ' em cada aparelho seu para não contar as suas visitas. ',
-      h('a', { href: 'https://github.com/ZGroote/kit-telemetria#de-onde-veio-a-visita', target: '_blank', rel: 'noopener' }, 'Como etiquetar'));
+      'a origem não tem como aparecer (WhatsApp, e-mail, QR code, link digitado ou salvo chegam assim). Crie um link para cada lugar onde você divulga em ',
+      h('a', { href: '#origem', onclick: () => setTimeout(() => document.querySelector('.links')?.scrollIntoView()) }, 'Origem e público → Links de divulgação'),
+      ' e abra o site uma vez com ', h('code', null, '?telemetria=off'), ' em cada aparelho seu para não contar as suas visitas. ',
+      h('a', { href: 'https://github.com/ZGroote/kit-telemetria#de-onde-veio-a-visita', target: '_blank', rel: 'noopener' }, 'Saiba mais'));
   const metas = () => bloco('Metas', 'Objetivos do site: quantas visitas cumpriram cada um.',
     L('goals').length
       ? h('div', { className: 'cards' }, L('goals').map((g) => card(g.nome, num(g.sessoes, 0),
@@ -404,7 +417,8 @@ async function carregar() {
         bloco('Aparelhos', null,
           tabela(L('dispositivos'), [['Tipo', (d) => d.dispositivo], ['Sistema', (d) => d.sistema], ['Navegador', (d) => d.navegador], ['Visitas', (d) => num(d.sessoes, 0), 1]])),
         bloco('Fuso e idioma', 'Do navegador, sem IP: dá a região aproximada (um fuso do Brasil cobre vários estados).',
-          tabela(L('localidade'), [['Fuso', (x) => x.fuso], ['Idioma', (x) => x.idioma], ['Visitas', (x) => num(x.sessoes, 0), 1], ['Conversões', (x) => pct(x.conversoes, x.sessoes), 1]])))],
+          tabela(L('localidade'), [['Fuso', (x) => x.fuso], ['Idioma', (x) => x.idioma], ['Visitas', (x) => num(x.sessoes, 0), 1], ['Conversões', (x) => pct(x.conversoes, x.sessoes), 1]]))),
+      linksCurtos(r.site, L('paginas').map((p) => p.caminho))],
     conteudo: () => [
       bloco('Páginas', 'Aberturas = vezes que a página abriu (recarregar conta de novo); Visitas = visitas diferentes que a abriram (é o que o funil conta). Saída = foi a última página da visita. Velocidade em p75 (75% das visitas ficam no valor ou melhor): LCP bom até 2,5 s, INP bom até 200 ms, CLS bom até 0,1.',
         tabela(L('paginas'), [
@@ -515,6 +529,201 @@ function mapaCalor(r) {
 }
 
 // ---- Modo demonstração (?demo): relatório inventado, gerado uma vez ----
+// Links de divulgação: o link completo (com utm) funciona na hora; o curto (seusite.com.br/ig) é uma página que vai na
+// pasta do site e leva a esse link completo, com a prévia (WhatsApp, Instagram) copiada da página de destino.
+const ONDE = [['Bio do Instagram', 'ig', 'instagram', 'social', 'bio'], ['Stories do Instagram', 'stories', 'instagram', 'social', 'stories'],
+  ['WhatsApp', 'wpp', 'whatsapp', 'social', 'conversa'], ['Perfil da Empresa no Google', 'google', 'google', 'perfil', 'perfil-empresa'],
+  ['Facebook', 'fb', 'facebook', 'social', 'perfil'], ['TikTok', 'tiktok', 'tiktok', 'social', 'bio'], ['LinkedIn', 'linkedin', 'linkedin', 'social', 'perfil'],
+  ['YouTube', 'yt', 'youtube', 'social', 'descricao'], ['E-mail ou assinatura', 'email', 'email', 'email', 'assinatura'],
+  ['QR code impresso', 'qr', 'qrcode', 'impresso', 'qrcode'], ['Outro lugar', '', '', '', '']];
+const attrHtml = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+// Página do link curto. A prévia vem de meta tags lidas com DOMParser (não executa nada) e reescritas escapadas.
+function paginaLinkCurto(url, doc) {
+  const metas = doc ? [...doc.querySelectorAll('meta[name=description], meta[property^="og:"], meta[name^="twitter:"]')]
+    .map((m) => [m.hasAttribute('property') ? 'property' : 'name', m.getAttribute('property') || m.getAttribute('name'), m.getAttribute('content')])
+    .filter(([, k, v]) => k && v != null).slice(0, 30)
+    .map(([a, k, v]) => `<meta ${a}="${attrHtml(k)}" content="${attrHtml(v)}">`) : [];
+  const titulo = doc?.title ? [`<title>${attrHtml(doc.title)}</title>`] : [];
+  return ['<!doctype html>', '<html>', '<head>', '<meta charset="utf-8">', '<!-- link curto (kit-telemetria) -->',
+    '<meta name="robots" content="noindex">', '<meta name="viewport" content="width=device-width, initial-scale=1">', ...titulo, ...metas,
+    `<meta http-equiv="refresh" content="0; url=${attrHtml(url)}">`, `\x3cscript>location.replace(${JSON.stringify(url).replace(/</g, '\\u003c')});<\/script>`,
+    '</head>', `<body><a href="${attrHtml(url)}">Abrir</a></body>`, '</html>', ''].join('\n');
+}
+
+// QR code (ISO 18004): modo byte, correção M (aguenta ~15% do código sujo ou rasgado), melhor máscara. Devolve a matriz
+// de módulos (true = escuro), sem a margem. Segue o algoritmo de referência de Nayuki (MIT), enxugado.
+function qrMatriz(texto) {
+  const dados = [...new TextEncoder().encode(texto)];
+  const ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28];
+  const BLOCOS = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49];
+  const brutos = (v) => { let r = (16 * v + 128) * v + 64; if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; } return r; };
+  const cabe = (v) => Math.floor(brutos(v) / 8) - ECC[v] * BLOCOS[v];
+  let v = 1;
+  while (4 + (v < 10 ? 8 : 16) + dados.length * 8 > cabe(v) * 8) if (++v > 40) throw new Error('texto grande demais para um QR code');
+  const bits = [], por = (x, n) => { for (let i = n - 1; i >= 0; i--) bits.push((x >>> i) & 1); };
+  por(4, 4); por(dados.length, v < 10 ? 8 : 16); for (const b of dados) por(b, 8);
+  const cap = cabe(v) * 8;
+  por(0, Math.min(4, cap - bits.length)); por(0, (8 - bits.length % 8) % 8);
+  for (let p = 0xEC; bits.length < cap; p ^= 0xEC ^ 0x11) por(p, 8);
+  const cw = []; for (let i = 0; i < bits.length; i += 8) cw.push(bits.slice(i, i + 8).reduce((a, b) => a * 2 + b, 0));
+  // Reed-Solomon em GF(256)
+  const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z; };
+  const nb = BLOCOS[v], ne = ECC[v], total = Math.floor(brutos(v) / 8), curtos = nb - total % nb, tam = Math.floor(total / nb);
+  const div = Array(ne - 1).fill(0).concat(1);
+  for (let i = 0, raiz = 1; i < ne; i++, raiz = mul(raiz, 2)) for (let j = 0; j < div.length; j++) { div[j] = mul(div[j], raiz); if (j + 1 < div.length) div[j] ^= div[j + 1]; }
+  const resto = (d) => { const r = div.map(() => 0); for (const b of d) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => { r[i] ^= mul(c, f); }); } return r; };
+  const blocos = [];
+  for (let i = 0, k = 0; i < nb; i++) {
+    const d = cw.slice(k, k += tam - ne + (i < curtos ? 0 : 1));
+    const e = resto(d); if (i < curtos) d.push(0);
+    blocos.push(d.concat(e));
+  }
+  const final = [];
+  for (let i = 0; i < blocos[0].length; i++) blocos.forEach((b, j) => { if (i !== tam - ne || j >= curtos) final.push(b[i]); });
+  // desenho
+  const n = v * 4 + 17, m = Array.from({ length: n }, () => Array(n).fill(false)), fixo = m.map((l) => l.map(() => false));
+  const pos = (x, y, escuro) => { m[y][x] = escuro; fixo[y][x] = true; };
+  for (let i = 0; i < n; i++) { pos(6, i, i % 2 === 0); pos(i, 6, i % 2 === 0); }
+  for (const [cx, cy] of [[3, 3], [n - 4, 3], [3, n - 4]]) for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+    const d = Math.max(Math.abs(dx), Math.abs(dy)), x = cx + dx, y = cy + dy;
+    if (x >= 0 && x < n && y >= 0 && y < n) pos(x, y, d !== 2 && d !== 4);
+  }
+  const al = [];
+  if (v > 1) {
+    const q = Math.floor(v / 7) + 2, passo = v === 32 ? 26 : Math.ceil((v * 4 + 4) / (q * 2 - 2)) * 2;
+    al.push(6); for (let p = n - 7; al.length < q; p -= passo) al.splice(1, 0, p);
+  }
+  al.forEach((ax, i) => al.forEach((ay, j) => {
+    if ((i === 0 && j === 0) || (i === 0 && j === al.length - 1) || (i === al.length - 1 && j === 0)) return;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) pos(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+  }));
+  const formato = (mascara) => {
+    let r = mascara; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);   // nível M = 00
+    const b = ((mascara << 10) | r) ^ 0x5412, bit = (i) => ((b >>> i) & 1) === 1;
+    for (let i = 0; i <= 5; i++) pos(8, i, bit(i));
+    pos(8, 7, bit(6)); pos(8, 8, bit(7)); pos(7, 8, bit(8));
+    for (let i = 9; i < 15; i++) pos(14 - i, 8, bit(i));
+    for (let i = 0; i < 8; i++) pos(n - 1 - i, 8, bit(i));
+    for (let i = 8; i < 15; i++) pos(8, n - 15 + i, bit(i));
+    pos(8, n - 8, true);
+  };
+  formato(0);
+  if (v >= 7) {
+    let r = v; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1F25);
+    const b = (v << 12) | r;
+    for (let i = 0; i < 18; i++) { const e = ((b >>> i) & 1) === 1, a = n - 11 + i % 3, c = Math.floor(i / 3); pos(a, c, e); pos(c, a, e); }
+  }
+  for (let dir = n - 1, i = 0; dir >= 1; dir -= 2) {
+    if (dir === 6) dir = 5;
+    for (let vert = 0; vert < n; vert++) for (let j = 0; j < 2; j++) {
+      const x = dir - j, y = ((dir + 1) & 2) === 0 ? n - 1 - vert : vert;
+      if (!fixo[y][x] && i < final.length * 8) { m[y][x] = ((final[i >>> 3] >>> (7 - (i & 7))) & 1) === 1; i++; }
+    }
+  }
+  const MASCARAS = [(x, y) => (x + y) % 2, (x, y) => y % 2, (x, y) => x % 3, (x, y) => (x + y) % 3, (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2,
+    (x, y) => x * y % 2 + x * y % 3, (x, y) => (x * y % 2 + x * y % 3) % 2, (x, y) => ((x + y) % 2 + x * y % 3) % 2];
+  const mascarar = (k) => { for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (!fixo[y][x] && MASCARAS[k](x, y) === 0) m[y][x] = !m[y][x]; };
+  // penalidade (aproximada): sequências de 5+, blocos 2x2, padrão parecido com o canto, equilíbrio claro/escuro
+  const penalidade = () => {
+    let p = 0, escuros = 0;
+    const linhas = [...m.map((l) => l.map(Number).join('')), ...m.map((_, x) => m.map((l) => +l[x]).join(''))];
+    for (const l of linhas) {
+      for (const s of l.match(/0{5,}|1{5,}/g) || []) p += s.length - 2;
+      p += 40 * [...l.matchAll(/(?=10111010000|00001011101)/g)].length;
+    }
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      escuros += m[y][x];
+      if (x < n - 1 && y < n - 1 && m[y][x] === m[y][x + 1] && m[y][x] === m[y + 1][x] && m[y][x] === m[y + 1][x + 1]) p += 3;
+    }
+    return p + 10 * (Math.ceil(Math.abs(escuros * 20 - n * n * 10) / (n * n)) - 1);
+  };
+  let melhor = 0, menor = Infinity;
+  for (let k = 0; k < 8; k++) { mascarar(k); formato(k); const p = penalidade(); if (p < menor) { menor = p; melhor = k; } mascarar(k); }
+  mascarar(melhor); formato(melhor);
+  return m;
+}
+// SVG do QR (com a margem de 4 módulos que a norma pede), bom para gráfica: não perde nitidez em nenhum tamanho.
+const qrSvg = (m) => {
+  const t = m.length + 8, d = m.flatMap((l, y) => l.map((e, x) => e ? `M${x + 4} ${y + 4}h1v1h-1z` : '')).join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${t} ${t}" shape-rendering="crispEdges"><rect width="${t}" height="${t}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+};
+function qrCanvas(m, px) {
+  const t = m.length + 8, esc = Math.max(1, Math.floor(px / t)), c = h('canvas', { width: t * esc, height: t * esc }), g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.fillStyle = '#000';
+  m.forEach((l, y) => l.forEach((e, x) => e && g.fillRect((x + 4) * esc, (y + 4) * esc, esc, esc)));
+  return c;
+}
+function baixarArquivo(nome, blob) {
+  const a = h('a', { href: URL.createObjectURL(blob), download: nome });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+function linksCurtos(site, paginas) {
+  const ent = (props) => h('input', { required: true, maxLength: 100, autocomplete: 'off', ...props });
+  const onde = h('select', { name: 'onde' }, ONDE.map(([t], i) => h('option', { value: i }, t)));
+  const nome = ent({ name: 'nome', maxLength: 40, pattern: '[a-z0-9][a-z0-9\\-]*', title: 'Letras minúsculas, números e hífen' });
+  const destino = ent({ name: 'destino', value: site ? '/' : '', placeholder: site ? '/agendar' : 'https://seusite.com.br/agendar' });
+  destino.setAttribute('list', 'links-paginas');
+  const fonte = ent({ name: 'fonte' }), meio = ent({ name: 'meio' }), campanha = ent({ name: 'campanha' });
+  const detalhes = h('details', null, h('summary', null, 'Fonte, meio e campanha (como aparece no painel)'),
+    h('div', null, h('label', null, 'Fonte', fonte), h('label', null, 'Meio', meio), h('label', null, 'Campanha', campanha)));
+  const preencher = () => {
+    const [, n, f, m, c] = ONDE[onde.value];
+    nome.value = n; fonte.value = f; meio.value = m; campanha.value = c;
+    detalhes.open = !f;
+  };
+  onde.onchange = preencher; preencher();
+  nome.oninput = () => { nome.value = nome.value.toLowerCase().replace(/[^a-z0-9-]/g, ''); };
+  const resultado = h('div', { className: 'resultado', role: 'status' });
+  const form = h('form', null,
+    h('label', null, 'Onde você vai divulgar', onde),
+    h('label', null, 'Página que o link abre', destino, h('datalist', { id: 'links-paginas' }, paginas.slice(0, 50).map((p) => h('option', { value: p })))),
+    h('label', null, `Nome do link (${site ? site.replace(/^https?:\/\//, '') : 'seusite.com.br'}/…)`, nome),
+    h('button', { type: 'submit' }, 'Criar link'), detalhes);
+  const copiar = (texto) => h('button', { type: 'button', onclick: async (e) => {
+    try { await navigator.clipboard.writeText(texto); e.target.textContent = 'Copiado'; } catch (_) { e.target.textContent = 'Selecione e copie'; }
+  } }, 'Copiar');
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    let alvo;
+    try { alvo = new URL(destino.value.trim().replace(/^(?![a-z]+:|\/)/i, '/'), site || undefined); } catch (_) {}
+    if (!alvo || !/^https?:$/.test(alvo.protocol)) {
+      return resultado.replaceChildren(h('p', { className: 'ruim' }, 'Escreva o endereço completo da página, ex.: https://seusite.com.br/agendar'));
+    }
+    const base = site || alvo.origin;
+    for (const [k, v] of [['utm_source', fonte], ['utm_medium', meio], ['utm_campaign', campanha]]) alvo.searchParams.set(k, v.value.trim());
+    const caminho = alvo.pathname + alvo.search + alvo.hash, completo = base + caminho, curto = base + '/' + nome.value;
+    const baixar = h('button', { type: 'button', className: 'principal', onclick: async () => {
+      baixar.disabled = true; baixar.textContent = 'Preparando…';
+      let doc = null;   // a prévia vem da página de destino, se o site deixar ler (GitHub Pages, Netlify com CORS…)
+      try { const resp = await fetch(base + alvo.pathname, { signal: AbortSignal.timeout(5000) }); if (resp.ok) doc = new DOMParser().parseFromString(await resp.text(), 'text/html'); } catch (_) {}
+      baixarArquivo(nome.value + '.html', new Blob([paginaLinkCurto(caminho, doc)], { type: 'text/html' }));
+      baixar.disabled = false; baixar.textContent = 'Baixar de novo';
+      aviso.textContent = doc ? 'A prévia do link (título, descrição e imagem) é a mesma da página de destino.' :
+        'Não deu para ler a página de destino daqui: o link funciona, mas sem prévia ao ser colado no WhatsApp ou no Instagram.';
+    } }, `Baixar ${nome.value}.html`);
+    const aviso = h('small', null);
+    // QR do link completo: funciona assim que for impresso, sem depender do arquivo do link curto estar no site
+    const qr = qrMatriz(completo), arq = 'qrcode-' + (nome.value || 'link');
+    const tela = qrCanvas(qr, 180);
+    tela.setAttribute('role', 'img'); tela.setAttribute('aria-label', 'QR code do link completo');
+    resultado.replaceChildren(
+      h('div', null, h('strong', null, 'Link completo, já funciona: '), h('code', null, completo), copiar(completo)),
+      h('div', null, h('strong', null, 'Link curto: '), h('code', null, curto.replace(/^https?:\/\//, '')), copiar(curto)),
+      h('div', null, baixar, h('span', { className: 'dica' }, `Coloque o arquivo na pasta principal do site (junto do index.html) e publique. Aí ${curto.replace(/^https?:\/\//, '')} passa a funcionar.`)),
+      aviso,
+      h('div', { className: 'qr' }, tela, h('div', null, h('strong', null, 'QR code'),
+        h('span', { className: 'dica' }, 'Abre o link completo. Para impressos (cartão, panfleto, vitrine), escolha "QR code impresso" acima para separar essas visitas no painel. Imprima com pelo menos 2 cm de lado.'),
+        h('div', null,
+          h('button', { type: 'button', onclick: () => qrCanvas(qr, 1200).toBlob((b) => baixarArquivo(arq + '.png', b)) }, 'Baixar PNG'),
+          h('button', { type: 'button', onclick: () => baixarArquivo(arq + '.svg', new Blob([qrSvg(qr)], { type: 'image/svg+xml' })) }, 'Baixar SVG (gráfica)')))));
+  };
+  return h('section', { className: 'links' }, h('h2', null, 'Links de divulgação'),
+    h('p', { className: 'dica' }, 'Para o painel saber de onde veio cada visita, divulgue um link diferente em cada lugar. O link completo funciona na hora; o curto fica bonito na bio e nos stories e leva ao mesmo lugar.'),
+    form, resultado);
+}
+
 function gerarDemo() {
   let x = 7; const rnd = () => (x = x * 16807 % 2147483647) / 2147483647;
   const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
