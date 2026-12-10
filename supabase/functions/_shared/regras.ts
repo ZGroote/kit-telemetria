@@ -3,7 +3,7 @@
 
 export type Campo = 'n' | 's' | 'mapa' | 'lista' | 'props';
 export const TIPOS: Record<string, Record<string, Campo>> = {
-  view: { titulo: 's', ref: 's', utm: 'props', clid: 's', disp: 's', nav: 's', so: 's', largura: 'n', rede: 's', fuso: 's', idioma: 's' },
+  view: { titulo: 's', ref: 's', utm: 'props', clid: 's', disp: 's', nav: 's', so: 's', largura: 'n', rede: 's', fuso: 's', idioma: 's', entrada: 'n' },
   tempo: { ativo_s: 'n', rolagem: 'n', secoes: 'mapa', lcp: 'n', cls: 'n', inp: 'n', ttfb: 'n', carga: 'n' },
   // x = % da largura da página, y = px do topo, h = altura da página (mapa de calor)
   clique: { alvo: 's', tag: 's', destino: 's', x: 'n', y: 'n', h: 'n' },
@@ -15,6 +15,22 @@ export const TIPOS: Record<string, Record<string, Campo>> = {
   evento: { nome: 's', props: 'props' },
   goal: { nome: 's', props: 'props' },
 };
+
+// Dígito verificador do código da visita (Luhn mod 36): pega a troca de um caractere e a inversão de dois vizinhos
+// (menos "0z" ↔ "z0", limite do Luhn),
+// os erros de quem copia o código à mão (do WhatsApp para o CRM). O telemetria.js faz a mesma conta.
+export function digito(s: string): string {
+  let n = 0;
+  for (let i = s.length - 1, f = 2; i >= 0; i--, f = 3 - f) { const a = f * parseInt(s[i], 36); n += Math.floor(a / 36) + a % 36; }
+  return ((36 - n % 36) % 36).toString(36);
+}
+// Código da visita vindo do CRM: "abc123…-x" (com dígito) ou "abc123…" (código antigo, sem dígito).
+// Devolve o código sem o dígito, "" se o formato é inválido e null se o dígito não confere (erro de cópia).
+export function lerVisita(v: unknown): string | null {
+  const m = typeof v === 'string' ? /^([a-z0-9]{8,40})(?:-([a-z0-9]))?$/.exec(v.trim().toLowerCase()) : null;
+  if (!m) return '';
+  return m[2] === undefined || digito(m[1]) === m[2] ? m[1] : null;
+}
 
 // Só chaves próprias: "constructor" ou "__proto__" não podem virar tipo, fonte ou meio.
 export const de = <T>(mapa: Record<string, T>, k: string): T | undefined => (Object.hasOwn(mapa, k) ? mapa[k] : undefined);
@@ -150,6 +166,13 @@ export function origemDaVisita(d: Record<string, unknown>, ua: string): Origem {
   return { fonte: 'direto', meio: 'direto', campanha };
 }
 
+// utm_campaign de uma campanha cadastrada: normalizada como a coleta grava a da visita (minusculo) e recusada (null)
+// se a máscara de texto() a mudaria (data longa, telefone, código): a visita chegaria mascarada e nunca casaria.
+export function lerUtmCampanha(v: unknown): string | null {
+  const u = minusculo(v);
+  return /^[a-z0-9][a-z0-9 _.-]{0,99}$/.test(u) && texto(u, 100) === u ? u : null;
+}
+
 // ---- configurações de cada projeto (aba Configurações do painel; coluna projetos.config) ----
 // O servidor obedece sempre; o script do site também lê e nem coleta o que estiver desligado.
 export type Config = {
@@ -172,6 +195,30 @@ export function lerConfig(bruto: unknown): Config {
   if (c.estrito) c.identificar = 'off';
   return c;
 }
+
+export type Atribuicao = {
+  conversoes: string[]; receita: { tipo: 'bruta' | 'liquida' | 'comissao'; unidade: 'venda' | 'contrato' | 'mensalidade' | 'ticket' | 'outro'; base: string };
+  estagios: string[]; motivos_perda: string[]; maturacao_percentil: 80 | 90;
+};
+export function validarAtribuicao(bruto: unknown): { atribuicao: Atribuicao | null; erro?: string } {
+  if (!bruto || typeof bruto !== 'object' || Array.isArray(bruto)) return { atribuicao: null, erro: 'envie um objeto de atribuição' };
+  const b = bruto as Record<string, unknown>, r = b.receita as Record<string, unknown>;
+  const lista = (v: unknown, max: number) => Array.isArray(v) && v.length <= max && v.every((x) => typeof x === 'string' && x.trim() && x.length <= 80)
+    ? [...new Set((v as string[]).map((x) => texto(x.trim(), 80)))] : null;
+  const conversoes = lista(b.conversoes, 50), estagios = lista(b.estagios, 20), motivos = lista(b.motivos_perda, 12);
+  if (!conversoes) return { atribuicao: null, erro: 'conversoes deve ser uma lista de até 50 nomes curtos' };
+  // a meta casa pelo nome exato que a coleta grava (texto(), sem aparar): o nome que ela mudaria nunca casaria
+  if ((b.conversoes as string[]).some((x) => x !== x.trim() || texto(x) !== x)) return { atribuicao: null, erro: 'conversoes: use o nome da meta como o site envia, sem espaço nas pontas e sem números longos ou e-mails (a coleta os mascara)' };
+  if (!estagios || !estagios.includes('fechado') || !estagios.includes('perdido')) return { atribuicao: null, erro: 'estagios deve ter até 20 nomes e incluir fechado e perdido' };
+  if (!motivos) return { atribuicao: null, erro: 'motivos_perda deve ter até 12 nomes curtos' };
+  if (!r || typeof r !== 'object') return { atribuicao: null, erro: 'receita deve informar tipo, unidade e base' };
+  if (typeof r.tipo !== 'string' || !['bruta', 'liquida', 'comissao'].includes(r.tipo)) return { atribuicao: null, erro: 'tipo da receita deve ser bruta, liquida ou comissao' };
+  if (typeof r.unidade !== 'string' || !['venda', 'contrato', 'mensalidade', 'ticket', 'outro'].includes(r.unidade)) return { atribuicao: null, erro: 'unidade da receita invalida' };
+  if (typeof r.base !== 'string' || !r.base.trim() || r.base.length > 100) return { atribuicao: null, erro: 'base da receita deve ter de 1 a 100 caracteres' };
+  if (b.maturacao_percentil !== undefined && b.maturacao_percentil !== 80 && b.maturacao_percentil !== 90) return { atribuicao: null, erro: 'maturacao_percentil deve ser 80 ou 90' };
+  return { atribuicao: { conversoes, receita: { tipo: r.tipo as Atribuicao['receita']['tipo'], unidade: r.unidade as Atribuicao['receita']['unidade'], base: texto(r.base.trim(), 100) }, estagios, motivos_perda: motivos, maturacao_percentil: b.maturacao_percentil === 90 ? 90 : 80 } };
+}
+export const lerAtribuicao = (bruto: unknown): Atribuicao | null => validarAtribuicao(bruto).atribuicao;
 const CAMPOS_TEMPO = ['ativo_s', 'rolagem', 'secoes'], CAMPOS_VELOCIDADE = ['lcp', 'cls', 'inp', 'ttfb', 'carga'];
 // Devolve os dados que podem ser gravados, ou null se o evento inteiro está desligado.
 export function permitidoPelaConfig(c: Config, tipo: string, dados: Record<string, unknown>) {

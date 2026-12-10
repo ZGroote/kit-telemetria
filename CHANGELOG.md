@@ -15,6 +15,35 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
 
 ### Adicionado
+- [JS funções] Código da visita com dígito verificador e botão de WhatsApp com o código (README, "Ligar com o CRM"):
+  `Telemetria.visita()` passa a devolver `codigo-x`, em que `x` é o dígito verificador. O resultado do CRM com um
+  dígito que não confere (erro de quem copiou o código à mão) recebe `422`, em vez de ir para outra visita. Código antigo,
+  sem dígito, continua aceito. Um link do WhatsApp com `data-tel-visita` leva o código no fim do texto inicial da
+  conversa, para o atendente copiar para o CRM.
+- [migração funções painel] Atribuição e investimento, fundação (README, "Atribuição e investimento").
+  Configuração por projeto (`projetos.atribuicao`: metas que contam como contato, tipo de receita, estágios,
+  motivos de perda), campanhas (`utm_campaign` e canal fixos depois de criados; a UTM que a coleta mascararia é
+  recusada) e investimentos com histórico de correções (motivo obrigatório, uma correção vence quando há duas ao
+  mesmo tempo, `chave` obrigatória: mesma chave com outro conteúdo é `409`). `investimento_periodo()` rateia por
+  dias; `campanhas_periodo()` conta por safra (visitas pela data de entrada, contatos delas até hoje; contato = 1ª
+  meta configurada, pós-campanha se ela veio depois do fim; sem meta do CRM) e devolve a `cobertura` (desligada,
+  parcial ou completa; só anda para frente, e desligada não devolve números). As duas recusam período invertido. API `?atribuicao=1` (uma operação por POST) e bloco no
+  painel (Configurações). Nome de meta ou `utm_campaign` que a coleta mascararia é recusado no cadastro.
+- [migração funções JS] Retenção própria da atribuição (README, "Manutenção"). `projetos.guardar_atribuicao_dias`
+  é desligado por padrão e aceita de 30 a 3.650 dias. Com ele ligado, as tabelas `visitas_origem` (a entrada de
+  cada visita: a página que o script marca com `entrada: 1`, mesmo com envios fora de ordem) e `visitas_metas` (metas
+  atingidas, sem as do CRM; apagadas junto com a visita)
+  guardam por esse prazo só o que a atribuição precisa. Assim a limpeza de `guardar_dias` não apaga a origem de um
+  negócio que fecha meses depois. Ao ligar, o que ainda está nos eventos dentro do prazo escolhido é aproveitado
+  (`projetos.atribuicao_desde` e `eventos_desde` marcam desde quando há dado e só avançam); ao desligar, tudo é
+  apagado na hora. A coleta devolve o prazo no `GET ?projeto=`, e o `transparencia.js` o declara ao visitante.
+- [JS] Ciclo de vida da visita (README, glossário "Visitas"). A visita era a aba inteira, mesmo aberta por dias.
+  Agora começa outra depois de 30 minutos parada (na própria página, ao voltar a mexer, ou na próxima página aberta) e
+  quando a pessoa chega por outra campanha (outro `utm_*` ou clique de anúncio). Cada visita tem o seu código e a sua
+  entrada, e a que começa por inatividade entra sem campanha. O link do WhatsApp troca o código a cada clique (nunca
+  acumula o de uma visita anterior), só em `wa.me` e `whatsapp.com`, acompanha o link quando o site o troca e respeita
+  `data-telemetry-mask`. O orçamento do script sobe de 8 para 10 KB. Assim a campanha e a primeira página de uma visita não
+  ficam presas a uma aba antiga.
 - [exemplo] Monitor do próprio sistema (`examples/monitorar/`; README, "Monitorar o próprio sistema"): tarefa do GitHub
   Actions que confere de fora, a cada 6 horas, se a coleta e o relatório respondem e se algum site que costuma ter
   visitas ficou em silêncio; se algo falhar, o GitHub manda e-mail (e, opcional, uma mensagem no webhook).

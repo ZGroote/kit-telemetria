@@ -47,9 +47,11 @@
       oQueMedimos: 'O que medimos',
       mascara: 'Antes de gravar, e-mails, números longos (como CPF e telefone) e códigos que apareçam nesses textos são mascarados.',
       oQueNao: 'O que não fazemos',
-      sal: 'Para contar pessoas diferentes no mesmo dia sem cookie, o servidor calcula um código com o endereço IP, o navegador e um segredo sorteado todo dia. O IP não é gravado, e o segredo é apagado no dia seguinte: depois disso, ninguém, nem quem administra os dados, consegue ligar visitas de dias diferentes à mesma pessoa.',
+      sal: 'Para contar pessoas diferentes no mesmo dia sem cookie, o servidor calcula um código com o endereço IP, o navegador e um segredo sorteado todo dia. O IP não é gravado, e o segredo é apagado no dia seguinte: depois disso, esse código não serve para ligar visitas de dias diferentes à mesma pessoa, nem para quem administra os dados (a não ser pelo código da visita que você mesmo nos mande, explicado abaixo).',
       quantoTempo: 'Por quanto tempo guardamos',
       guardamos: function (d) { return 'As medições ficam guardadas por ' + d + (d === 1 ? ' dia' : ' dias') + ' e são apagadas automaticamente depois disso.'; },
+      guardamosOrigem: function (d) { return 'Para saber qual divulgação trouxe clientes, guardamos por ' + d + ' dias só de onde cada visita veio (site anterior, campanha e página de entrada) e quais metas ela atingiu, sem nome, contato ou endereço IP; depois disso, isso também é apagado automaticamente.'; },
+      codigoVisita: 'Cada visita tem um código. Se você nos chamar pelo WhatsApp ou por formulário, ele pode ir junto na mensagem, e aí o atendimento sabe de onde veio aquela visita e pode ligá-la ao seu contato, mesmo em dias diferentes.',
       modoAtual: 'Modo atual',
       escolhas: 'Suas escolhas',
       offSim: 'Suas visitas não estão sendo medidas neste navegador. ',
@@ -88,9 +90,11 @@
       oQueMedimos: 'What we measure',
       mascara: 'Before anything is stored, e-mail addresses, long numbers (such as ID and phone numbers) and codes that appear in these texts are masked.',
       oQueNao: 'What we do not do',
-      sal: 'To count different people on the same day without cookies, the server computes a code from the IP address, the browser and a secret drawn every day. The IP is not stored, and the secret is deleted the next day: after that, no one, not even whoever manages the data, can link visits on different days to the same person.',
+      sal: 'To count different people on the same day without cookies, the server computes a code from the IP address, the browser and a secret drawn every day. The IP is not stored, and the secret is deleted the next day: after that, this code cannot link visits on different days to the same person, not even for whoever manages the data (except through a visit code you send us yourself, explained below).',
       quantoTempo: 'How long we keep it',
       guardamos: function (d) { return 'Measurements are kept for ' + d + (d === 1 ? ' day' : ' days') + ' and deleted automatically after that.'; },
+      guardamosOrigem: function (d) { return 'To know which promotion brought customers, we keep for ' + d + ' days only where each visit came from (previous site, campaign and landing page) and which goals it reached, with no name, contact or IP address; after that, this is deleted automatically too.'; },
+      codigoVisita: 'Each visit has a code. If you contact us by WhatsApp or a form, it may go along in the message, and then our team knows where that visit came from and can link it to your contact, even across different days.',
       modoAtual: 'Current mode',
       escolhas: 'Your choices',
       offSim: 'Your visits are not being measured in this browser. ',
@@ -186,6 +190,9 @@
     var partes = [titulo, h('p', T.intro), h('h3', T.oQueMedimos), lista(medimos), h('p', T.mascara), h('h3', T.oQueNao), lista(naoFazemos)];
     if (c.visitante_dia) partes.push(h('p', T.sal));
     if (c.guardar_dias > 0) partes.push(h('h3', T.quantoTempo), h('p', T.guardamos(c.guardar_dias)));
+    var da = Number(c.guardar_atribuicao_dias);   // número estranho vindo da coleta: não aparece
+    if (Number.isInteger(da) && da > 0) partes.push(h('p', T.guardamosOrigem(da)));
+    partes.push(h('p', T.codigoVisita));   // vale mesmo sem a retenção: o código vai no WhatsApp de qualquer jeito
     partes.push(h('h3', T.modoAtual), h('p', modo), h('h3', T.escolhas), escolhaMedir());
     if (!c.estrito && (c.identificar === 'id' || c.identificar === 'impressao')) partes.push(escolhaReconhecer());
     var ct = blocoContato();

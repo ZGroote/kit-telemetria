@@ -1,14 +1,5 @@
-/* Telemetria v2 — mede visitas, origem, tempo por página e por seção, cliques,
-   metas, erros e velocidade (LCP, INP, CLS). Sem cookies e sem dados pessoais:
-   não lê campos de formulário, não grava o endereço com parâmetros (só os utm_*
-   e o NOME de um identificador de clique, como "fbclid") e a sessão some ao fechar a aba.
-   Funciona também em sites de uma página só (React, Next, Vue): troca de rota conta como página.
-
-   Uso (antes dos outros scripts da página):
-     <script src="telemetria.js" data-projeto="meu-site"
-             data-endpoint="https://SEU-ID.supabase.co/functions/v1/coletar"></script>
-   Seções (data-secao), nomes fixos (data-tel), áreas ignoradas (data-telemetry-mask), metas, funil, eventos,
-   formulários e ?telemetria=off: veja o README. */
+/* Telemetria v2 — sem cookies e sem dados pessoais (regras: AGENTS.md). Uso e opções: README.
+   <script src="telemetria.js" data-projeto="meu-site" data-endpoint="https://SEU-ID.supabase.co/functions/v1/coletar"></script> */
 (function () {
   'use strict';
   var nada = function () {};
@@ -35,16 +26,19 @@
       /bot\/|bot-|\bbot\b|telegrambot|https?:\/\/|crawl|spider|slurp|headless|lighthouse|preview/i.test(ua)) return;
 
   function novoId() { return Math.random().toString(36).slice(2, 12) + Date.now().toString(36); }
-  var sessao, inicio;   // inicio: ms em que a visita começou (o tempo entre passos do funil conta daqui)
-  try {
-    sessao = sessionStorage.getItem('tel-sessao') || novoId(); sessionStorage.setItem('tel-sessao', sessao);
-    inicio = +sessionStorage.getItem('tel-inicio') || Date.now(); sessionStorage.setItem('tel-inicio', inicio);
-  } catch (e) { sessao = novoId(); inicio = Date.now(); }
+  function digito(s) {   // verificador Luhn mod 36 do código da visita, igual ao regras.ts
+    for (var i = s.length - 1, f = 2, n = 0, a; i >= 0; i--, f = 3 - f) { a = f * parseInt(s[i], 36); n += Math.floor(a / 36) + a % 36; }
+    return ((36 - n % 36) % 36).toString(36);
+  }
+  function lido(k) { try { return sessionStorage.getItem('tel-' + k); } catch (e) {} }
+  function guardar(k, v) { try { sessionStorage.setItem('tel-' + k, v); } catch (e) {} }
+  var sessao, inicio, MEIA_HORA = 18e5;   // inicio: ms em que a visita começou (o tempo entre passos do funil conta daqui)
+  var abrindo = 0;   // 1 até a primeira view da visita nova sair (vai marcada com entrada: 1)
+  function novaVisita() { sessao = novoId(); inicio = Date.now(); abrindo = 1; guardar('sessao', sessao); guardar('inicio', inicio); guardar('camp', ''); }
 
   // ---- reconhecer quem volta (OPCIONAL, desligado por padrão; README "Reconhecer quem volta") ----
-  // "id" = código aleatório no navegador; "impressao" = assinatura do aparelho. Os dois SÓ depois de Telemetria.consentir().
+  // "id" (código no navegador) ou "impressao" (assinatura do aparelho), SÓ depois de Telemetria.consentir().
   var modoId = '', pessoa = '';
-  // O consentimento guarda o modo aceito: aceitar numa página sem identificação não liga nada em outra.
   function lerConsentimento() { try { return !!modoId && localStorage.getItem('tel-consentimento') === modoId; } catch (e) { return false; } }
   function hash(txt) {   // FNV-1a em duas passadas = 16 caracteres hexadecimais
     var a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
@@ -85,8 +79,7 @@
   }
 
   // ---- configurações do projeto (aba Configurações do painel) ----
-  // Começa com tudo ligado e sem identificação; a resposta do servidor ajusta. O servidor também descarta
-  // o que estiver desligado, então um envio feito antes da resposta chegar não fura a configuração.
+  // Tudo ligado até a resposta chegar; o servidor também descarta o que estiver desligado.
   var cfg = { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, identificar: 'off', estrito: false };
   var cfgChegou = false, consentiuAntes = false;
   function aplicarConfig(c) {
@@ -153,6 +146,12 @@
   try { ref = document.referrer ? new URL(document.referrer).hostname : ''; } catch (e) {}
   if (ref === location.hostname) ref = '';   // navegação dentro do próprio site
 
+  // Visita = a aba, até 30 min parada ou outra campanha (utm/clique de anúncio)
+  var camp = clid + JSON.stringify(utm);
+  sessao = lido('sessao'); inicio = +lido('inicio');
+  if (!sessao || !inicio || Date.now() - lido('ultimo') > MEIA_HORA || camp != '{}' && camp != lido('camp')) novaVisita();
+  if (camp != '{}') guardar('camp', camp);
+
   var largura = window.innerWidth || 0, toque = matchMedia('(pointer:coarse)').matches;
   var aparelho = {
     disp: largura < 768 ? 'celular' : toque && largura < 1200 ? 'tablet' : 'computador',
@@ -210,11 +209,11 @@
     var d = { titulo: document.title, largura: largura };
     for (var k in aparelho) d[k] = aparelho[k];
     if (primeira) { d.ref = ref; d.utm = utm; d.clid = clid; }
+    if (abrindo) { d.entrada = 1; abrindo = 0; }   // a view que abre a visita: o servidor confia nela, não na ordem de chegada
     por('view', d);
     observarClicaveis();
   }
-  // "Ninguém clicou": só entra botão/link que apareceu DE VERDADE na tela (metade visível), não um
-  // botão de rodapé que ninguém alcançou. Os vistos vão no fechamento da página, sem repetir.
+  // "Ninguém clicou": só botão/link que apareceu na tela (metade visível); vai no fechamento, sem repetir.
   // ponytail: elemento criado depois só entra na próxima varredura (a cada 3 s de uso ativo).
   var vigia = window.IntersectionObserver && new IntersectionObserver(function (es) {
     es.forEach(function (e) {
@@ -239,6 +238,7 @@
     if (novos.length) { novos.forEach(function (k) { pag.enviados[k] = 1; }); por('inventario', { alvos: novos.slice(0, 150) }); }
     por('tempo', d);   // "tempo" é acumulado: mandar de novo não duplica, o relatório usa o maior valor
     enviar();
+    guardar('ultimo', ultimaMexida);
   }
   abrirPagina(true);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', observarClicaveis);
@@ -261,11 +261,14 @@
   addEventListener('pagehide', fecharPagina);
 
   // ---- tempo ativo, rolagem e seções ----
-  // Conta 1 s quando a aba está visível e houve mexida nos últimos 30 s.
-  // A seção do segundo é a que está no meio da tela.
+  // 1 s por segundo visível com mexida nos últimos 30 s; a seção é a do meio da tela.
   var ultimaMexida = Date.now();
   ['mousemove', 'keydown', 'scroll', 'touchstart', 'click'].forEach(function (ev) {
-    addEventListener(ev, function () { ultimaMexida = Date.now(); }, { passive: true, capture: true });
+    addEventListener(ev, function () {
+      // 30 min parada: visita nova (direto)
+      if (Date.now() - ultimaMexida > MEIA_HORA) { fecharPagina(); novaVisita(); abrirPagina(false); }
+      ultimaMexida = Date.now();
+    }, { passive: true, capture: true });
   });
   function medirRolagem() {
     var alto = document.documentElement.scrollHeight, tela = innerHeight;
@@ -291,7 +294,17 @@
   // ---- cliques ----
   // Todo clique vai com a posição (mapa de calor); fora de botão/link vira "(fora de botão)".
   document.addEventListener('click', function (e) {
-    var t = e.target, el = t && t.closest && t.closest(CLICAVEL), r = document.documentElement;
+    var t = e.target, el = t && t.closest && t.closest(CLICAVEL), r = document.documentElement, u, x, v;
+    // WhatsApp com data-tel-visita: o código vai no fim do texto (README). ponytail: "abrir em nova aba" sai sem ele
+    // data-tel-href = o endereço do site; data-tel-gerado = o que o script pôs. Cada clique põe o código da visita
+    // atual (nunca acumula); href diferente do gerado = o site trocou o link. Só WhatsApp; mascarado volta ao original.
+    if (el && el.hasAttribute('data-tel-visita')) try {
+      if (el.href != el.getAttribute('data-tel-gerado')) el.setAttribute('data-tel-href', el.href);
+      v = el.getAttribute('data-tel-href'); u = new URL(v); x = u.searchParams.get('text');
+      if (t.closest('[data-telemetry-mask]') || !/^(wa\.me|(api|web)\.whatsapp\.com)$/.test(u.hostname)) el.href = v;
+      else { u.searchParams.set('text', (x ? x + '\n\n' : '') + (el.getAttribute('data-tel-visita') || 'Código da visita:') + ' ' + window.Telemetria.visita()); el.href = u.href; }
+      el.setAttribute('data-tel-gerado', el.href);
+    } catch (x) {}
     if (!t || !t.closest || t.closest('[data-telemetry-mask]')) return;
     var d = el ? { alvo: rotulo(el), tag: el.tagName.toLowerCase() } : { alvo: '(fora de botão)', tag: '' };
     // link para fora: só o domínio (wa.me, instagram.com) ou o tipo (tel, mailto), nunca o endereço inteiro
@@ -345,15 +358,13 @@
     etapa: function (nome, ordem) { por('etapa', { nome: String(nome), ordem: ordem || 0, seg: Math.round((Date.now() - inicio) / 1000) }); },
     evento: function (nome, props) { por('evento', { nome: String(nome), props: props }); },
     goal: function (nome, props) { por('goal', { nome: String(nome), props: props }); enviar(); },
-    // Só têm efeito com a identificação ligada nas Configurações. consentir(): a pessoa aceitou ser reconhecida.
-    // revogar(): apaga o código guardado e para de identificar (ofereça isso na política de privacidade).
+    // consentir/revogar: só com a identificação ligada (README "Reconhecer quem volta")
     consentir: function () {
       if (!cfgChegou) { consentiuAntes = true; return; }   // aplica quando a configuração chegar
       if (modoId) gravarConsentimento();   // identificação desligada: nada a consentir
     },
-    // Código desta visita (aba), para o site mandar junto de um formulário e o CRM avisar depois o que virou (proposta,
-    // contrato). Ligado a nome/e-mail no CRM vira dado pessoal: avise no formulário. Não identifica nada sozinho.
-    visita: function () { return sessao; },
+    // código da aba + "-dígito verificador", para o CRM (README "Ligar com o CRM")
+    visita: function () { return sessao + '-' + digito(sessao); },
     revogar: function () {
       try { localStorage.removeItem('tel-consentimento'); localStorage.removeItem('tel-id'); } catch (e) {}
       pessoa = ''; consentiuAntes = false;

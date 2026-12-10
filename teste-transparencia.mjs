@@ -41,7 +41,22 @@ async function abrir(config, { status = 200, contato = 'mailto:dpo@site.teste', 
   const t = await texto();
   for (const fora of ['Onde as pessoas clicam', 'pedir um orçamento', 'Erros do site', 'visitante do dia', 'segredo sorteado']) assert.ok(!t.includes(fora), 'desligado aparece: ' + fora);
   assert.ok(t.includes('por 1 dia '), 'singular');
+  assert.ok(!t.includes('qual divulgação'), 'retenção da atribuição desligada não aparece');
+  assert.ok(t.includes('pode ligá-la ao seu contato'), 'o código da visita no WhatsApp aparece mesmo sem a retenção');
   await c.close();
+}
+// 2b. Retenção da atribuição ligada: o prazo próprio aparece (em português e em inglês); valor estranho não aparece.
+{
+  const { c, texto } = await abrir({ ...TUDO, guardar_atribuicao_dias: 730 });
+  const t = await texto();
+  assert.ok(t.includes('guardamos por 730 dias só de onde cada visita veio') && t.includes('sem nome, contato ou endereço IP') && t.includes('pode ligá-la ao seu contato'), 'prazo da atribuição e o código que vai no WhatsApp');
+  await c.close();
+  const en = await abrir({ ...TUDO, guardar_atribuicao_dias: 730 }, { locale: 'en-US' });
+  assert.ok((await en.texto()).includes('we keep for 730 days only where each visit came from'));
+  await en.c.close();
+  const x = await abrir({ ...TUDO, guardar_atribuicao_dias: '<b>9</b>' });
+  assert.ok(!(await x.texto()).includes('qual divulgação'), 'valor estranho ignorado');
+  await x.c.close();
 }
 // 3. Reconhecimento ligado e aceito: o botão apaga o aceite e o código, como Telemetria.revogar().
 {

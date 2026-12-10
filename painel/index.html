@@ -72,6 +72,13 @@ tr.queda td{color:var(--ruim);font-weight:600}
 .config-aviso{padding:8px 12px;margin:10px 0 0;border-inline-start:3px solid var(--med);background:var(--bg)}
 .config-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .config-acoes button[type=submit]{background:var(--cor);color:var(--bg);font-weight:600}
+.atribuicao{margin-top:20px;padding-top:16px;border-top:1px solid var(--linha);display:grid;gap:16px}
+.atribuicao>h2,.atribuicao>.dica{margin:0}
+.atribuicao .grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:10px;align-items:end}
+.atribuicao label{display:grid;gap:4px;font-size:14px}
+.atribuicao textarea{width:100%;resize:vertical}
+input[readonly]{background:var(--bg);color:var(--mut)}
+tr.substituido td{color:var(--mut);text-decoration:line-through}
 .links form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:10px;align-items:end}
 .links label{display:grid;gap:4px;font-size:14px}
 .links details{grid-column:1/-1;font-size:14px}
@@ -148,6 +155,8 @@ const pct = (a, b) => N(b) ? `${N(b) < 30 ? '~' : ''}${pctCurto(a, b)} (${num(a,
 const seg = (v) => { v = N(v); return v == null ? '—' : v < 60 ? `${Math.round(v)} s` : `${Math.floor(v / 60)} min ${Math.round(v % 60)} s`; };
 const ms = (v) => { v = N(v); return v == null ? '—' : v >= 1000 ? num(v / 1000) + ' s' : Math.round(v) + ' ms'; };
 const diaBR = (d) => String(d).split('-').reverse().join('/');
+const dataIso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const moeda = (v) => N(v) == null ? '—' : 'R$ ' + N(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const faixa = (v, bom, ruim) => { v = N(v); return v == null ? '' : v <= bom ? 'bom' : v <= ruim ? 'med' : 'ruim'; };
 const colorir = (v, txt, bom, ruim) => v == null ? '—' : h('span', { className: faixa(v, bom, ruim) }, txt);
 
@@ -198,7 +207,7 @@ function variacao(atual, antes, inv, fmt = (x) => num(x, 0)) {
 const card = (titulo, valor, ...extra) => h('div', { className: 'card' }, h('b', null, valor), h('span', null, titulo), extra);
 
 async function pedir(qs, opcoes = {}) {
-  if (DEMO) return qs.includes('projeto=') ? REL : [{ id: 'demo', nome: 'exemplo.com.br', sessoes: REL.resumo.sessoes }];
+  if (DEMO) return qs.includes('atribuicao=1') ? structuredClone(REL.atribuicao) : qs.includes('projeto=') ? REL : [{ id: 'demo', nome: 'exemplo.com.br', sessoes: REL.resumo.sessoes }];
   const r = await fetch(`${API}${qs}`, { ...opcoes, headers: { 'x-chave': chave, ...opcoes.headers } }).catch((e) => {
     if (PERGUNTAR) { mostrarEntrar('Não consegui falar com esse endereço. Confira o endereço do projeto.'); throw new Error('chave'); }
     throw e;
@@ -826,7 +835,29 @@ function gerarDemo() {
       { nome: 'Clicou no WhatsApp', vezes: 310, sessoes: 280, taxa: 280 / sessoes * 100, valor: null }],
     eventos: [{ nome: 'adicionou_ao_carrinho', vezes: 1480, sessoes: 1300 }, { nome: 'cupom_aplicado', vezes: 210, sessoes: 205 }, { nome: 'newsletter_inscricao', vezes: 96, sessoes: 96 }],
     erros: [{ caminho: '/produtos/camiseta-basica', mensagem: "Cannot read properties of undefined (reading 'preco')", fonte: '/js/produto.js:88', vezes: 37, sessoes: 31, ultimo: iso(0, 9) },
-      { caminho: '/', mensagem: 'Falha ao carregar /img/banner-natal.webp', fonte: '/img/banner-natal.webp', vezes: 12, sessoes: 12, ultimo: iso(2, 15) }]
+      { caminho: '/', mensagem: 'Falha ao carregar /img/banner-natal.webp', fonte: '/img/banner-natal.webp', vezes: 12, sessoes: 12, ultimo: iso(2, 15) }],
+    atribuicao: (() => {
+      const dia = (delta) => { const d = new Date(hoje); d.setDate(d.getDate() + delta); return dataIso(d); };
+      return {
+        atribuicao: {
+          conversoes: ['Compra concluída', 'Pediu orçamento'],
+          receita: { tipo: 'liquida', unidade: 'venda', base: 'Pedido pago sem frete' },
+          estagios: ['contato', 'qualificado', 'proposta', 'fechado', 'perdido'],
+          motivos_perda: ['Preço', 'Prazo', 'Sem resposta', 'Concorrente'],
+          maturacao_percentil: 80
+        },
+        guardar_atribuicao_dias: 730,
+        campanhas: [
+          { id: 1, canal: 'social', nome: 'Black Friday Instagram', utm_campaign: 'black-friday', proxy: '/ig', inicio: dia(-40), fim: dia(-10), contatos: 43 },
+          { id: 2, canal: 'busca', nome: 'Frete grátis busca', utm_campaign: 'frete-gratis', proxy: 'cupom FRETE', inicio: dia(-20), fim: null, contatos: 9 }
+        ],
+        investimentos: [
+          { id: 1, campanha: 1, inicio: dia(-40), fim: dia(-10), valor: 1200, lancado_por: 'Marketing', lancado_em: iso(40, 10), motivo: null, substituido_por: 2 },
+          { id: 2, campanha: 1, inicio: dia(-40), fim: dia(-10), valor: 1350, lancado_por: 'Marketing', lancado_em: iso(38, 14), motivo: 'Valor final da fatura', substituido_por: null },
+          { id: 3, campanha: 2, inicio: dia(-20), fim: dia(10), valor: 900, lancado_por: 'Comercial', lancado_em: iso(20, 9), motivo: null, substituido_por: null }
+        ]
+      };
+    })()
   };
 }
 const REL = DEMO ? gerarDemo() : null;
@@ -873,11 +904,16 @@ async function abrirConfig() {
   const estado = h('p', { className: 'dica', role: 'status' }, 'Carregando configurações…');
   conteudoConfig.replaceChildren(estado);
   try {
+    const atrib = await pedir(qs + '&atribuicao=1');
     const dados = DEMO ? {
       origens: ['https://exemplo.com.br', 'https://www.exemplo.com.br'], guardar_dias: 400,
       config: { ...Object.fromEntries(coleta.map(([id]) => [id, true])), identificar: 'off', estrito: false }, alertas: {}
     } : await pedir(qs + '&config=1');
-    if (n === seqConfig) montarConfig(dados, qs, n);
+    if (n !== seqConfig) return;
+    const caixaGeral = h('div'), caixaAtrib = h('div', { id: 'atribuicao', className: 'atribuicao' });
+    conteudoConfig.replaceChildren(caixaGeral, caixaAtrib);
+    montarConfig(caixaGeral, dados, qs, n);
+    montarAtribuicao(caixaAtrib, atrib, qs, n);
   } catch (e) {
     if (n !== seqConfig || e.message === 'chave') return;
     estado.className = 'ruim';
@@ -886,7 +922,7 @@ async function abrirConfig() {
   }
 }
 
-function montarConfig(dados, qs, n, mensagem = '') {
+function montarConfig(caixa, dados, qs, n, mensagem = '') {
   const aviso = h('p', { className: 'config-aviso' });
   const estado = h('span', { className: 'dica', role: 'status' }, mensagem);
   const explicar = (modo) => {
@@ -959,7 +995,7 @@ function montarConfig(dados, qs, n, mensagem = '') {
     estado.textContent = 'Salvando…';
     try {
       const salvo = await pedir(qs, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
-      if (n === seqConfig) montarConfig(salvo, qs, n, 'Salvo. Pode levar até 5 minutos para valer nos sites.');
+      if (n === seqConfig) montarConfig(caixa, salvo, qs, n, 'Salvo. Pode levar até 5 minutos para valer nos sites.');
     } catch (e) {
       if (n !== seqConfig || e.message === 'chave') return;
       estado.className = 'ruim';
@@ -969,7 +1005,324 @@ function montarConfig(dados, qs, n, mensagem = '') {
       travar(estrito.checked);
     }
   };
-  conteudoConfig.replaceChildren(form);
+  caixa.replaceChildren(form);
+}
+
+const CANAIS_ATRIB = [['busca', 'Busca'], ['social', 'Social'], ['video', 'Vídeo'], ['offline', 'Offline'],
+  ['indicacao', 'Indicação'], ['direto', 'Direto'], ['outro', 'Outro']];
+const RECEITA_TIPOS = [['bruta', 'Bruta'], ['liquida', 'Líquida'], ['comissao', 'Comissão']];
+const RECEITA_UNIDADES = [['venda', 'Venda'], ['contrato', 'Contrato'], ['mensalidade', 'Mensalidade'], ['ticket', 'Ticket'], ['outro', 'Outro']];
+const novaChave = () => crypto.randomUUID ? crypto.randomUUID()
+  : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
+
+function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
+  const estado = {
+    atribuicao: dados?.atribuicao && typeof dados.atribuicao === 'object' ? dados.atribuicao : {},
+    guardar_atribuicao_dias: dados?.guardar_atribuicao_dias ?? null,
+    campanhas: Array.isArray(dados?.campanhas) ? [...dados.campanhas] : [],
+    investimentos: Array.isArray(dados?.investimentos) ? [...dados.investimentos] : []
+  };
+  const atrib = estado.atribuicao, rec = atrib.receita || {}, hoje = dataIso();
+  const configurada = Array.isArray(atrib.conversoes) && atrib.conversoes.length > 0;
+  const selOpcoes = (nome, lista, atual) => h('select', { name: nome },
+    lista.map(([v, t]) => h('option', { value: v, selected: String(v) === String(atual) }, t)));
+  const linhasDe = (el) => el.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  const canalNome = (k) => CANAIS_ATRIB.find(([v]) => v === k)?.[1] || k || '—';
+  const nomeCampanha = (id) => estado.campanhas.find((c) => Number(c.id) === Number(id))?.nome || '#' + id;
+
+  // 0) Retenção própria da origem das visitas (guardar_atribuicao_dias: 30..3650 ou null = desligado)
+  const avisoSemPrazo = configurada && estado.guardar_atribuicao_dias == null && h('p', { className: 'aviso atrib-sem-prazo', role: 'status' },
+    'Sem esse prazo, a origem some junto com as medições e o ROI de ciclos longos fica incompleto.');
+  const prazoAtrib = h('input', { type: 'number', name: 'guardar_atribuicao_dias', step: 1, placeholder: '730',
+    value: estado.guardar_atribuicao_dias ?? '' });
+  const btnPrazo = h('button', { type: 'submit' }, 'Salvar prazo');
+  const estadoPrazo = h('span', { className: 'dica', role: 'status' }, avisos.prazo || '');
+  const formPrazo = h('form', null,
+    h('label', { className: 'config-campo' }, 'Guardar a origem das visitas por (dias)', prazoAtrib,
+      h('small', null, 'De 30 a 3650 dias (sugestão: 730; vazio = desligado). Esse prazo aparece na página de transparência do site.')),
+    h('div', { className: 'config-acoes' }, btnPrazo, estadoPrazo));
+  formPrazo.onsubmit = async (e) => {
+    e.preventDefault();
+    if (btnPrazo.disabled) return;
+    if (DEMO) { estadoPrazo.textContent = 'Modo demonstração: nada é salvo.'; return; }
+    if (prazoAtrib.validity.badInput) {
+      estadoPrazo.className = 'ruim';
+      estadoPrazo.textContent = 'Use um número inteiro de 30 a 3650, ou deixe vazio para desligar.';
+      return;
+    }
+    const bruto = prazoAtrib.value.trim();
+    const corpo = { guardar_atribuicao_dias: bruto === '' ? null : Number(bruto) };
+    for (const c of formPrazo.elements) c.disabled = true;
+    estadoPrazo.className = 'dica'; estadoPrazo.textContent = 'Salvando…';
+    try {
+      const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
+      estado.guardar_atribuicao_dias = res && 'guardar_atribuicao_dias' in res ? res.guardar_atribuicao_dias : corpo.guardar_atribuicao_dias;
+      if (n === seqConfig) montarAtribuicao(caixa, estado, qs, n, { prazo: 'Prazo salvo.' });
+    } catch (err) {
+      if (n !== seqConfig || err.message === 'chave') return;
+      estadoPrazo.className = 'ruim'; estadoPrazo.textContent = err.message;
+    } finally {
+      for (const c of formPrazo.elements) c.disabled = false;
+    }
+  };
+
+  // 1) Configuração de atribuição e receita (vazia ou sem conversões = não configurada)
+  const avisoNaoConfigurada = !configurada && h('p', { className: 'aviso atrib-vazia', role: 'status' },
+    h('strong', null, 'Atribuição não configurada: '), 'informe abaixo quais metas valem na conversão e salve.');
+  const receitaTipo = selOpcoes('receita_tipo', RECEITA_TIPOS, RECEITA_TIPOS.some(([v]) => v === rec.tipo) ? rec.tipo : 'bruta');
+  const receitaUnidade = selOpcoes('receita_unidade', RECEITA_UNIDADES, RECEITA_UNIDADES.some(([v]) => v === rec.unidade) ? rec.unidade : 'venda');
+  const receitaBase = h('input', { type: 'text', name: 'receita_base', required: true, maxLength: 100, value: typeof rec.base === 'string' ? rec.base : '',
+    placeholder: 'Ex.: pedido pago sem frete' });
+  const percentil = selOpcoes('maturacao_percentil', [['80', '80% (p80)'], ['90', '90% (p90)']], atrib.maturacao_percentil === 90 ? '90' : '80');
+  const conversoes = h('textarea', { name: 'conversoes', rows: 3, value: (Array.isArray(atrib.conversoes) ? atrib.conversoes : []).join('\n'),
+    placeholder: 'Ex.: Pediu orçamento' });
+  const estagios = h('textarea', { name: 'estagios', rows: 3,
+    value: (Array.isArray(atrib.estagios) && atrib.estagios.length ? atrib.estagios : ['fechado', 'perdido']).join('\n') });
+  const motivos = h('textarea', { name: 'motivos_perda', rows: 3, value: (Array.isArray(atrib.motivos_perda) ? atrib.motivos_perda : []).join('\n'),
+    placeholder: 'Um motivo por linha (máx. 12)' });
+  const btnRegra = h('button', { type: 'submit' }, 'Salvar atribuição');
+  const estadoRegra = h('span', { className: 'dica', role: 'status' }, avisos.regra || '');
+  const formRegra = h('form', null,
+    h('div', { className: 'grade' },
+      h('label', null, 'Tipo de receita', receitaTipo),
+      h('label', null, 'Unidade da receita', receitaUnidade),
+      h('label', null, 'Base da receita', receitaBase),
+      h('label', null, 'Percentil de maturação', percentil)),
+    h('div', { className: 'grade' },
+      h('label', null, 'Conversões consideradas', conversoes,
+        h('small', null, 'Um nome de meta por linha.')),
+      h('label', null, 'Estágios do processo', estagios,
+        h('small', null, 'Na ordem do processo; deve conter "fechado" e "perdido".')),
+      h('label', null, 'Motivos de perda', motivos,
+        h('small', null, 'Lista curta, um por linha (até 12).'))),
+    h('div', { className: 'config-acoes' }, btnRegra, estadoRegra));
+  formRegra.onsubmit = async (e) => {
+    e.preventDefault();
+    if (btnRegra.disabled) return;
+    if (DEMO) { estadoRegra.textContent = 'Modo demonstração: nada é salvo.'; return; }
+    const corpo = {
+      atribuicao: {
+        conversoes: linhasDe(conversoes),
+        receita: { tipo: receitaTipo.value, unidade: receitaUnidade.value, base: receitaBase.value.trim() },
+        estagios: linhasDe(estagios),
+        motivos_perda: linhasDe(motivos),
+        maturacao_percentil: Number(percentil.value)
+      }
+    };
+    for (const c of formRegra.elements) c.disabled = true;
+    estadoRegra.className = 'dica'; estadoRegra.textContent = 'Salvando…';
+    try {
+      const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
+      estado.atribuicao = res?.atribuicao ?? (res?.receita ? res : corpo.atribuicao);
+      if (Array.isArray(res?.campanhas)) estado.campanhas = res.campanhas;
+      else if (estado.campanhas.length) {
+        const novo = await pedir(qs + '&atribuicao=1').catch(() => null);
+        if (Array.isArray(novo?.campanhas)) estado.campanhas = novo.campanhas;
+      }
+      if (n === seqConfig) montarAtribuicao(caixa, estado, qs, n, { regra: 'Atribuição salva.' });
+    } catch (err) {
+      if (n !== seqConfig || err.message === 'chave') return;
+      estadoRegra.className = 'ruim'; estadoRegra.textContent = err.message;
+    } finally {
+      for (const c of formRegra.elements) c.disabled = false;
+    }
+  };
+
+  // 2) Campanhas (lista + criar/editar; encerrada = fim < hoje; canal e utm_campaign imutáveis depois de criada)
+  let editandoCamp = null;
+  const campCanal = selOpcoes('campanha_canal', CANAIS_ATRIB, 'busca');
+  const campNome = h('input', { type: 'text', name: 'campanha_nome', required: true, maxLength: 120 });
+  const campUtm = h('input', { type: 'text', name: 'utm_campaign', maxLength: 100, placeholder: 'ex.: black-friday' });
+  const campProxy = h('input', { type: 'text', name: 'proxy', maxLength: 100, placeholder: 'link curto, QR, telefone, cupom' });
+  const campInicio = h('input', { type: 'date', name: 'campanha_inicio', required: true });
+  const campFim = h('input', { type: 'date', name: 'campanha_fim' });
+  const avisoCamp = h('p', { className: 'config-aviso', hidden: true });
+  const btnCamp = h('button', { type: 'submit' }, 'Criar campanha');
+  const estadoCamp = h('span', { className: 'dica', role: 'status' }, avisos.campanha || '');
+  const cancelarCamp = h('button', { type: 'button', hidden: true, onclick: () => {
+    editandoCamp = null; formCamp.reset(); campCanal.disabled = false; campUtm.readOnly = false; campInicio.readOnly = false;
+    avisoCamp.hidden = true; btnCamp.textContent = 'Criar campanha'; cancelarCamp.hidden = true; estadoCamp.textContent = '';
+  } }, 'Cancelar edição');
+  const editarCamp = (c) => {
+    editandoCamp = c;
+    campCanal.value = CANAIS_ATRIB.some(([v]) => v === c.canal) ? c.canal : 'outro';
+    campCanal.disabled = true;
+    campNome.value = c.nome || '';
+    campUtm.value = c.utm_campaign || '';
+    campUtm.readOnly = true;
+    campProxy.value = c.proxy || '';
+    campInicio.value = c.inicio ? String(c.inicio).slice(0, 10) : '';
+    campInicio.readOnly = true;
+    campFim.value = c.fim ? String(c.fim).slice(0, 10) : '';
+    avisoCamp.hidden = false;
+    avisoCamp.textContent = `Editando "${c.nome}" — canal e utm_campaign são só leitura (para mudar, crie outra campanha).`;
+    btnCamp.textContent = 'Salvar campanha';
+    cancelarCamp.hidden = false;
+    estadoCamp.className = 'dica';
+    estadoCamp.textContent = '';
+    campNome.focus();
+  };
+  const mostrarContatos = configurada && estado.campanhas.some((c) => c.contatos != null);
+  const tabCampanhas = tabela(estado.campanhas, [
+    ['Nome', (c) => c.nome],
+    ['Canal', (c) => canalNome(c.canal)],
+    ['utm_campaign', (c) => c.utm_campaign || '—'],
+    ['Proxy', (c) => c.proxy || '—'],
+    ['Início', (c) => diaBR(String(c.inicio).slice(0, 10))],
+    ['Fim', (c) => c.fim ? diaBR(String(c.fim).slice(0, 10)) : '—'],
+    ...(mostrarContatos ? [['Contatos', (c) => num(c.contatos, 0), 1]] : []),
+    ['Situação', (c) => c.fim && String(c.fim).slice(0, 10) < hoje ? h('span', { className: 'med' }, 'encerrada') : h('span', { className: 'bom' }, 'ativa')],
+    ['', (c) => h('button', { type: 'button', className: 'mini', onclick: () => editarCamp(c) }, 'Editar')]
+  ]);
+  const formCamp = h('form', null,
+    h('div', { className: 'grade' },
+      h('label', null, 'Canal', campCanal),
+      h('label', null, 'Nome da campanha', campNome),
+      h('label', null, 'utm_campaign', campUtm),
+      h('label', null, 'Proxy', campProxy),
+      h('label', null, 'Início', campInicio),
+      h('label', null, 'Fim (opcional)', campFim)),
+    h('div', { className: 'config-acoes' }, btnCamp, cancelarCamp, estadoCamp));
+  formCamp.onsubmit = async (e) => {
+    e.preventDefault();
+    if (btnCamp.disabled) return;
+    if (DEMO) { estadoCamp.textContent = 'Modo demonstração: nada é salvo.'; return; }
+    const eraEdicao = !!editandoCamp;
+    const campanha = {
+      ...(eraEdicao ? { id: Number(editandoCamp.id) } : {}),
+      canal: eraEdicao ? editandoCamp.canal : campCanal.value,
+      nome: campNome.value.trim(),
+      utm_campaign: eraEdicao ? (editandoCamp.utm_campaign || null) : (campUtm.value.trim() || null),
+      proxy: campProxy.value.trim() || null,
+      inicio: campInicio.value,
+      fim: campFim.value || null
+    };
+    for (const c of formCamp.elements) c.disabled = true;
+    estadoCamp.className = 'dica'; estadoCamp.textContent = 'Salvando…';
+    try {
+      const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ campanha }) });
+      if (Array.isArray(res?.campanhas)) estado.campanhas = res.campanhas;
+      else {
+        const salva = res?.campanha ?? res;
+        const idx = estado.campanhas.findIndex((x) => Number(x.id) === Number(salva.id));
+        if (idx >= 0) estado.campanhas[idx] = salva; else estado.campanhas.push(salva);
+      }
+      if (n === seqConfig) montarAtribuicao(caixa, estado, qs, n, { campanha: eraEdicao ? 'Campanha atualizada.' : 'Campanha criada.' });
+    } catch (err) {
+      if (n !== seqConfig || err.message === 'chave') return;
+      estadoCamp.className = 'ruim'; estadoCamp.textContent = err.message;
+    } finally {
+      for (const c of formCamp.elements) c.disabled = false;
+      if (editandoCamp) { campCanal.disabled = true; campUtm.readOnly = true; campInicio.readOnly = true; }
+    }
+  };
+
+  // 3) Investimentos (lançar e corrigir substituindo com motivo obrigatório e chave idempotente; substituídos riscados)
+  let substituindo = null, chaveInv = novaChave();
+  const temCampanhas = estado.campanhas.length > 0;
+  const invCampanha = h('select', { name: 'investimento_campanha', required: true, disabled: !temCampanhas },
+    temCampanhas ? estado.campanhas.map((c) => h('option', { value: c.id }, c.nome))
+      : h('option', { value: '' }, 'Cadastre uma campanha primeiro'));
+  const invInicio = h('input', { type: 'date', name: 'investimento_inicio', required: true });
+  const invFim = h('input', { type: 'date', name: 'investimento_fim', required: true });
+  const invValor = h('input', { type: 'number', name: 'investimento_valor', min: 0, step: '0.01', required: true, placeholder: '0,00' });
+  // ponytail: lancado_por é digitado no painel porque ainda não há login individual.
+  const invAutor = h('input', { type: 'text', name: 'lancado_por', required: true, maxLength: 80 });
+  const invMotivo = h('input', { type: 'text', name: 'investimento_motivo', maxLength: 200, placeholder: 'Por que este lançamento está sendo corrigido' });
+  const rotuloMotivo = h('label', { hidden: true }, 'Motivo da correção', invMotivo);
+  const avisoInv = h('p', { className: 'config-aviso', hidden: true });
+  const btnInv = h('button', { type: 'submit', disabled: !temCampanhas }, 'Lançar investimento');
+  const estadoInv = h('span', { className: 'dica', role: 'status' }, avisos.investimento || '');
+  const cancelarInv = h('button', { type: 'button', hidden: true, onclick: () => {
+    substituindo = null; chaveInv = novaChave(); formInv.reset(); invCampanha.disabled = !temCampanhas;
+    rotuloMotivo.hidden = true; invMotivo.required = false; avisoInv.hidden = true;
+    btnInv.textContent = 'Lançar investimento'; cancelarInv.hidden = true; estadoInv.textContent = '';
+  } }, 'Cancelar correção');
+  const corrigirInv = (i) => {
+    substituindo = i;
+    chaveInv = novaChave();
+    invCampanha.value = String(i.campanha);
+    invCampanha.disabled = true;
+    invInicio.value = i.inicio ? String(i.inicio).slice(0, 10) : '';
+    invFim.value = i.fim ? String(i.fim).slice(0, 10) : '';
+    invValor.value = i.valor != null ? String(i.valor) : '';
+    invAutor.value = i.lancado_por || '';
+    invMotivo.value = '';
+    rotuloMotivo.hidden = false;
+    invMotivo.required = true;
+    avisoInv.hidden = false;
+    avisoInv.textContent = `Corrigindo lançamento de ${moeda(i.valor)} (${diaBR(String(i.inicio).slice(0, 10))} a ${diaBR(String(i.fim).slice(0, 10))}): um novo lançamento vai substituí-lo e o antigo continuará visível riscado.`;
+    btnInv.textContent = 'Salvar correção';
+    cancelarInv.hidden = false;
+    estadoInv.textContent = '';
+    invValor.focus();
+  };
+  const tabInvestimentos = tabela(estado.investimentos, [
+    ['Campanha', (i) => nomeCampanha(i.campanha)],
+    ['Início', (i) => diaBR(String(i.inicio).slice(0, 10))],
+    ['Fim', (i) => diaBR(String(i.fim).slice(0, 10))],
+    ['Valor', (i) => moeda(i.valor), 1],
+    ['Lançado por', (i) => i.lancado_por || '—'],
+    ['Em', (i) => i.lancado_em && !isNaN(new Date(i.lancado_em)) ? new Date(i.lancado_em).toLocaleDateString('pt-BR') : '—'],
+    ['Motivo', (i) => i.motivo || '—'],
+    ['Situação', (i) => i.substituido_por != null ? 'substituído' : 'vigente'],
+    ['', (i) => i.substituido_por != null ? '' : h('button', { type: 'button', className: 'mini', onclick: () => corrigirInv(i) }, 'Corrigir')]
+  ], (i) => i.substituido_por != null ? 'substituido' : '');
+  const formInv = h('form', null,
+    h('div', { className: 'grade' },
+      h('label', null, 'Campanha', invCampanha),
+      h('label', null, 'Início', invInicio),
+      h('label', null, 'Fim', invFim),
+      h('label', null, 'Valor (R$)', invValor),
+      h('label', null, 'Seu nome', invAutor),
+      rotuloMotivo),
+    h('div', { className: 'config-acoes' }, btnInv, cancelarInv, estadoInv));
+  formInv.onsubmit = async (e) => {
+    e.preventDefault();
+    if (btnInv.disabled) return;
+    if (DEMO) { estadoInv.textContent = 'Modo demonstração: nada é salvo.'; return; }
+    const eraCorrecao = !!substituindo;
+    const investimento = {
+      ...(eraCorrecao ? { substitui: Number(substituindo.id), motivo: invMotivo.value.trim() } : {}),
+      campanha: eraCorrecao ? Number(substituindo.campanha) : Number(invCampanha.value),
+      inicio: invInicio.value,
+      fim: invFim.value,
+      valor: Number(invValor.value),
+      lancado_por: invAutor.value.trim(),
+      chave: chaveInv
+    };
+    for (const c of formInv.elements) c.disabled = true;
+    estadoInv.className = 'dica'; estadoInv.textContent = 'Salvando…';
+    try {
+      const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ investimento }) });
+      if (Array.isArray(res?.investimentos)) estado.investimentos = res.investimentos;
+      else {
+        const novo = res?.investimento ?? res;
+        if (investimento.substitui != null) {
+          const ant = estado.investimentos.find((x) => Number(x.id) === Number(investimento.substitui));
+          if (ant) ant.substituido_por = novo.id;
+        }
+        if (!estado.investimentos.some((x) => Number(x.id) === Number(novo.id))) estado.investimentos.push(novo);
+      }
+      if (n === seqConfig) montarAtribuicao(caixa, estado, qs, n, { investimento: eraCorrecao ? 'Correção lançada.' : 'Investimento lançado.' });
+    } catch (err) {
+      if (n !== seqConfig || err.message === 'chave') return;
+      estadoInv.className = 'ruim'; estadoInv.textContent = err.message;
+    } finally {
+      for (const c of formInv.elements) c.disabled = false;
+      invCampanha.disabled = !!substituindo || !estado.campanhas.length;
+      btnInv.disabled = !estado.campanhas.length;
+    }
+  };
+
+  caixa.replaceChildren(
+    h('h2', null, 'Atribuição e investimento'),
+    h('p', { className: 'dica' }, 'Regras do processo comercial, campanhas acompanhadas e histórico auditável do valor investido.'),
+    avisoNaoConfigurada,
+    h('fieldset', { className: 'atrib-regras' }, h('legend', null, 'Configuração de atribuição'), formRegra),
+    h('fieldset', { className: 'atrib-retencao' }, h('legend', null, 'Retenção da atribuição'), avisoSemPrazo, formPrazo),
+    h('fieldset', { className: 'atrib-campanhas' }, h('legend', null, 'Campanhas'), tabCampanhas, avisoCamp, formCamp),
+    h('fieldset', { className: 'atrib-investimentos' }, h('legend', null, 'Investimentos'), tabInvestimentos, avisoInv, formInv));
 }
 
 // ---- Início ----
