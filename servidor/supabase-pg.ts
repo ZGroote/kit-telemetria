@@ -1,5 +1,5 @@
 // No lugar do supabase-js, para rodar as mesmas funções (coletar, relatorio) num Postgres comum.
-// Cobre só o que elas usam: rpc(função, args), from(tabela).select/insert/update, eq e maybeSingle.
+// Cobre só o que elas usam: rpc(função, args), from(tabela).select/insert/update (com .select() devolve as linhas), eq e maybeSingle.
 // O deno.json desta pasta troca o import 'npm:@supabase/supabase-js' por este arquivo.
 import postgres from 'npm:postgres@3.4.10';
 
@@ -41,7 +41,7 @@ export function createClient(..._ignorados: unknown[]) {
 }
 
 function consulta(tabela: string) {
-  let acao: 'select' | 'insert' | 'update' = 'select', colunas = '*', um = false;
+  let acao: 'select' | 'insert' | 'update' = 'select', colunas = '*', um = false, devolver = false;
   let filtro: [string, unknown] | null = null, dados: Record<string, unknown> | Record<string, unknown>[] = {};
   const executar = async (): Promise<Linha[] | Linha | null> => {
     const p: unknown[] = [];
@@ -50,6 +50,7 @@ function consulta(tabela: string) {
     const campo = (v: unknown) => Array.isArray(v) ? `array(select jsonb_array_elements_text(${$(v)}::jsonb))` : $(v);
     const onde = () => filtro ? ` where ${nome(filtro[0])} = ${$(filtro[1])}` : '';
     let texto: string;
+    const cols = colunas === '*' ? '*' : colunas.split(',').map((c) => nome(c.trim())).join(', ');
     if (acao === 'insert') {
       const linhas = Array.isArray(dados) ? dados : [dados];
       if (!linhas.length) return null;
@@ -60,15 +61,16 @@ function consulta(tabela: string) {
       const d = dados as Record<string, unknown>;
       texto = `update public.${tabela} set ${Object.keys(d).map((c) => `${nome(c)} = ${campo(d[c])}`).join(', ')}` + onde();
     } else {
-      const cols = colunas === '*' ? '*' : colunas.split(',').map((c) => nome(c.trim())).join(', ');
       texto = `select ${cols} from public.${tabela}` + onde();
     }
+    // .update(…).select(…) / .insert(…).select(…) devolvem as linhas gravadas, como no Supabase (returning)
+    if (acao !== 'select' && devolver) texto += ` returning ${cols}`;
     const linhas = await sql.unsafe(texto, p as Params);
-    if (acao !== 'select') return null;
+    if (acao !== 'select' && !devolver) return null;
     return um ? (linhas[0] ?? null) : [...linhas];
   };
   const q = {
-    select(c = '*') { colunas = c; return q; },
+    select(c = '*') { colunas = c; if (acao !== 'select') devolver = true; return q; },
     insert(d: Record<string, unknown> | Record<string, unknown>[]) { acao = 'insert'; dados = d; return q; },
     update(d: Record<string, unknown>) { acao = 'update'; dados = d; return q; },
     eq(c: string, v: unknown) { filtro = [c, v]; return q; },
