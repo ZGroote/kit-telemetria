@@ -79,6 +79,9 @@ tr.queda td{color:var(--ruim);font-weight:600}
 .atribuicao textarea{width:100%;resize:vertical}
 input[readonly]{background:var(--bg);color:var(--mut)}
 tr.substituido td{color:var(--mut);text-decoration:line-through}
+.camp-meta{display:block;font-size:12px;color:var(--mut)}
+tfoot tr.total td{font-weight:600;border-top:2px solid var(--linha);border-bottom:0}
+.nota-rateado{margin:8px 0 0}
 .links form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:10px;align-items:end}
 .links label{display:grid;gap:4px;font-size:14px}
 .links details{grid-column:1/-1;font-size:14px}
@@ -156,7 +159,8 @@ const seg = (v) => { v = N(v); return v == null ? '—' : v < 60 ? `${Math.round
 const ms = (v) => { v = N(v); return v == null ? '—' : v >= 1000 ? num(v / 1000) + ' s' : Math.round(v) + ' ms'; };
 const diaBR = (d) => String(d).split('-').reverse().join('/');
 const dataIso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const moeda = (v) => N(v) == null ? '—' : 'R$ ' + N(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtMoeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const moeda = (v) => N(v) == null ? '—' : fmtMoeda.format(N(v));
 const faixa = (v, bom, ruim) => { v = N(v); return v == null ? '' : v <= bom ? 'bom' : v <= ruim ? 'med' : 'ruim'; };
 const colorir = (v, txt, bom, ruim) => v == null ? '—' : h('span', { className: faixa(v, bom, ruim) }, txt);
 
@@ -207,7 +211,11 @@ function variacao(atual, antes, inv, fmt = (x) => num(x, 0)) {
 const card = (titulo, valor, ...extra) => h('div', { className: 'card' }, h('b', null, valor), h('span', null, titulo), extra);
 
 async function pedir(qs, opcoes = {}) {
-  if (DEMO) return qs.includes('atribuicao=1') ? structuredClone(REL.atribuicao) : qs.includes('projeto=') ? REL : [{ id: 'demo', nome: 'exemplo.com.br', sessoes: REL.resumo.sessoes }];
+  if (DEMO) {
+    if (qs.includes('atribuicao=1')) return structuredClone(REL.atribuicao);
+    if (qs.includes('campanhas=1')) return structuredClone(REL.campanhas_roi);
+    return qs.includes('projeto=') ? REL : [{ id: 'demo', nome: 'exemplo.com.br', sessoes: REL.resumo.sessoes }];
+  }
   const r = await fetch(`${API}${qs}`, { ...opcoes, headers: { 'x-chave': chave, ...opcoes.headers } }).catch((e) => {
     if (PERGUNTAR) { mostrarEntrar('Não consegui falar com esse endereço. Confira o endereço do projeto.'); throw new Error('chave'); }
     throw e;
@@ -304,10 +312,11 @@ const BASE = 30;   // abaixo disso o número é pista: sem sugestão nem compara
 
 // Abas do relatório. Link direto: painel/#conversao (o filtro e o período valem para todas).
 const ABAS = [['essencial', 'Essencial'], ['origem', 'Origem e público'], ['conteudo', 'Conteúdo'],
-  ['conversao', 'Conversão'], ['qualidade', 'Qualidade'], ['mapa', 'Mapa de calor']];
+  ['conversao', 'Conversão'], ['campanhas', 'Campanhas'], ['qualidade', 'Qualidade'], ['mapa', 'Mapa de calor']];
 const abaAtual = () => ABAS.some(([id]) => '#' + id === location.hash) ? location.hash.slice(1) : 'essencial';
 $('abas').append(...ABAS.map(([id, nome]) => h('a', { href: '#' + id }, nome)));
 let desenhar = null;   // redesenha a aba atual com o último relatório, sem buscar de novo
+let invalidarCampanhas = null;   // depois de salvar campanha/investimento/metas: a aba Campanhas busca de novo
 addEventListener('hashchange', () => desenhar?.());
 
 let seq = 0;
@@ -469,6 +478,7 @@ async function carregar() {
       bloco('Como chegaram ao funil', 'Visitas que entraram no funil: por qual página entraram no site, de onde vieram e quantas foram até o último passo.',
         tabela(L('entradas_funil'), [['Entrou por', (x) => x.entrada], ['Veio de', (x) => x.origem], ['Visitas', (x) => num(x.sessoes, 0), 1],
           ['Chegaram ao fim', (x) => pct(x.chegaram_ao_fim, x.sessoes), 1]]))],
+    campanhas: () => [abaCampanhas(projeto, per, n, feitas)],
     qualidade: () => [
       bloco('Velocidade (Web Vitals)', `p75: 75% das visitas ficam neste valor ou melhor${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} amostras` : ''}. LCP: bom até 2,5 s. INP: bom até 200 ms. CLS: bom até 0,1.`,
         h('div', { className: 'cards' },
@@ -488,8 +498,11 @@ async function carregar() {
         mapaCalor(r))]
   };
   const feitas = {};
+  invalidarCampanhas = () => { delete feitas.campanhas; if (abaAtual() === 'campanhas') desenhar(); };
   desenhar = () => {
     const aba = abaAtual();
+    // Campanhas mostra o projeto inteiro: os filtros de página, fonte e aparelho não valem lá (ficam desativados)
+    for (const f of FILTROS) $('f-' + f).disabled = aba === 'campanhas';
     for (const link of $('abas').children) link.setAttribute('aria-current', link.hash === '#' + aba ? 'page' : 'false');
     $('abas').hidden = false;
     relatorio.replaceChildren(
@@ -848,13 +861,45 @@ function gerarDemo() {
         },
         guardar_atribuicao_dias: 730,
         campanhas: [
-          { id: 1, canal: 'social', nome: 'Black Friday Instagram', utm_campaign: 'black-friday', proxy: '/ig', inicio: dia(-40), fim: dia(-10), contatos: 43 },
-          { id: 2, canal: 'busca', nome: 'Frete grátis busca', utm_campaign: 'frete-gratis', proxy: 'cupom FRETE', inicio: dia(-20), fim: null, contatos: 9 }
+          { id: 1, canal: 'social', nome: 'Black Friday Instagram', utm_campaign: 'black-friday', proxy: '/ig', inicio: dia(-40), fim: dia(-10), contatos: 40 },
+          { id: 2, canal: 'busca', nome: 'Frete grátis busca', utm_campaign: 'frete-gratis', proxy: 'cupom FRETE', inicio: dia(-20), fim: null, contatos: 14 },
+          { id: 3, canal: 'offline', nome: 'Vitrine QR Code', utm_campaign: 'qrcode', proxy: 'QR vitrine', inicio: dia(-25), fim: null, contatos: 0 },
+          { id: 4, canal: 'direto', nome: 'Newsletter quinzenal', utm_campaign: 'newsletter', proxy: null, inicio: dia(-15), fim: null, contatos: 24 }
         ],
         investimentos: [
           { id: 1, campanha: 1, inicio: dia(-40), fim: dia(-10), valor: 1200, lancado_por: 'Marketing', lancado_em: iso(40, 10), motivo: null, substituido_por: 2 },
-          { id: 2, campanha: 1, inicio: dia(-40), fim: dia(-10), valor: 1350, lancado_por: 'Marketing', lancado_em: iso(38, 14), motivo: 'Valor final da fatura', substituido_por: null },
-          { id: 3, campanha: 2, inicio: dia(-20), fim: dia(10), valor: 900, lancado_por: 'Comercial', lancado_em: iso(20, 9), motivo: null, substituido_por: null }
+          { id: 2, campanha: 1, inicio: dia(-40), fim: dia(-10), valor: 1550, lancado_por: 'Marketing', lancado_em: iso(38, 14), motivo: 'Valor final da fatura', substituido_por: null },
+          { id: 3, campanha: 2, inicio: dia(-20), fim: dia(9), valor: 900, lancado_por: 'Comercial', lancado_em: iso(20, 9), motivo: null, substituido_por: null },
+          { id: 4, campanha: 3, inicio: dia(-25), fim: dia(-20), valor: 270, lancado_por: 'Marketing', lancado_em: iso(25, 11), motivo: null, substituido_por: null }
+        ]
+      };
+    })(),
+    campanhas_roi: (() => {
+      const dia = (delta) => { const d = new Date(hoje); d.setDate(d.getDate() + delta); return dataIso(d); };
+      return {
+        periodo: { desde: dia(-29), ate: dia(0) },
+        cobertura: { estado: 'completa', desde: dia(-180), metas: true },
+        contatos_configurados: true,
+        campanhas: [
+          { id: 1, nome: 'Black Friday Instagram', canal: 'social', utm_campaign: 'black-friday', proxy: '/ig',
+            inicio: dia(-40), fim: dia(-10), visitas: 640, contatos: 40, contatos_pos_campanha: 5,
+            investimento: 1000, rateado: true, custo_por_contato: 25 },
+          { id: 2, nome: 'Frete grátis busca', canal: 'busca', utm_campaign: 'frete-gratis', proxy: 'cupom FRETE',
+            inicio: dia(-20), fim: null, visitas: 210, contatos: 14, contatos_pos_campanha: 0,
+            investimento: 630, rateado: true, custo_por_contato: 45 },
+          { id: 3, nome: 'Vitrine QR Code', canal: 'offline', utm_campaign: 'qrcode', proxy: 'QR vitrine',
+            inicio: dia(-25), fim: null, visitas: 95, contatos: 0, contatos_pos_campanha: 0,
+            investimento: 270, rateado: false, custo_por_contato: null },
+          { id: 4, nome: 'Newsletter quinzenal', canal: 'direto', utm_campaign: 'newsletter', proxy: null,
+            inicio: dia(-15), fim: null, visitas: 420, contatos: 24, contatos_pos_campanha: 0,
+            investimento: 0, rateado: false, custo_por_contato: 0 }
+        ],
+        total: { visitas: 1365, contatos: 78, contatos_pos_campanha: 5, investimento: 1900, custo_por_contato: 24.36 },
+        sem_campanha: [
+          { fonte: 'instagram', meio: 'social', campanha: null, visitas: 880, contatos: 31 },
+          { fonte: 'google', meio: 'busca', campanha: null, visitas: 610, contatos: 22 },
+          { fonte: 'direto', meio: 'direto', campanha: null, visitas: 390, contatos: 9 },
+          { fonte: 'facebook', meio: 'social', campanha: 'promo-velha', visitas: 45, contatos: 1 }
         ]
       };
     })()
@@ -1010,10 +1055,103 @@ function montarConfig(caixa, dados, qs, n, mensagem = '') {
 
 const CANAIS_ATRIB = [['busca', 'Busca'], ['social', 'Social'], ['video', 'Vídeo'], ['offline', 'Offline'],
   ['indicacao', 'Indicação'], ['direto', 'Direto'], ['outro', 'Outro']];
+const canalNome = (k) => CANAIS_ATRIB.find(([v]) => v === k)?.[1] || k || '—';
 const RECEITA_TIPOS = [['bruta', 'Bruta'], ['liquida', 'Líquida'], ['comissao', 'Comissão']];
 const RECEITA_UNIDADES = [['venda', 'Venda'], ['contrato', 'Contrato'], ['mensalidade', 'Mensalidade'], ['ticket', 'Ticket'], ['outro', 'Outro']];
 const novaChave = () => crypto.randomUUID ? crypto.randomUUID()
   : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
+
+function abaCampanhas(projeto, per, n, feitas) {
+  const corpo = h('div', null, h('p', { className: 'vazio' }, 'Carregando…'));
+  const sec = h('section', { className: 'campanhas-roi' }, h('div', { className: 'topo' }, h('h2', null, 'Campanhas')), corpo);
+  const abrirAtrib = async () => {
+    if (painelConfig.hidden) await abrirConfig();
+    $('atribuicao')?.scrollIntoView();
+  };
+  const linkConfig = (txt) => h('button', { type: 'button', className: 'link', onclick: abrirAtrib }, txt);
+  // período personalizado em datas puras (dias de São Paulo), não na meia-noite do fuso do navegador
+  let perCamp = per;
+  if ($('dias').value === 'p') {
+    const fim = new Date($('ate').value + 'T12:00:00Z'); fim.setUTCDate(fim.getUTCDate() + 1);
+    perCamp = `desde=${$('desde').value}&ate=${fim.toISOString().slice(0, 10)}`;
+  }
+  pedir(`?projeto=${encodeURIComponent(projeto)}&campanhas=1&${perCamp}`).then((d) => {
+    if (n !== seq) return;
+    const cob = d.cobertura || {}, linhas = d.campanhas || [], tot = d.total || {}, hoje = dataIso();
+    const nota = h('p', { className: 'dica' },
+      d.periodo ? `De ${diaBR(d.periodo.desde)} a ${diaBR(d.periodo.ate)} (dias de São Paulo). ` : '',
+      'Visitas pela data em que entraram no site; contatos são as visitas que atingiram uma meta que conta como contato (não pessoas diferentes nem negócios fechados), contados até hoje. ',
+      'Os filtros de página, fonte e aparelho não valem nesta aba. Receita, CAC e ROI chegam com os negócios do CRM.');
+    const avisos = [
+      cob.estado === 'desligada' && h('p', { className: 'aviso', role: 'note' },
+        "Para ver visitas e contatos por campanha, ligue 'Guardar a origem das visitas por' em ", linkConfig('Configurações'), '.'),
+      cob.estado === 'parcial' && h('p', { className: 'aviso', role: 'note' },
+        `A origem das visitas está guardada desde ${diaBR(cob.desde)}. Antes disso, zero não quer dizer nenhuma visita, e por isso o custo por contato não aparece.`),
+      tot.campanhas_sem_investimento > 0 && h('p', { className: 'aviso', role: 'note' },
+        `${tot.campanhas_sem_investimento === 1 ? '1 campanha está' : tot.campanhas_sem_investimento + ' campanhas estão'} sem investimento lançado no período: o custo por contato dela${tot.campanhas_sem_investimento === 1 ? '' : 's'} e o do total não aparecem. Lance em `, linkConfig('Configurações'), ' (se foi de graça, lance R$ 0).'),
+      d.contatos_configurados === false && h('p', { className: 'aviso', role: 'note' },
+        'Escolha em ', linkConfig('Configurações'), ' quais metas contam como contato.'),
+      cob.metas === false && h('p', { className: 'aviso', role: 'note' },
+        'A coleta de metas está desligada: não dá para contar contatos.')
+    ].filter(Boolean);   // replaceChildren escreveria "false" na tela
+    // Visitas fora de campanha cadastrada (orgânico, direto, outros sites, utm que ninguém cadastrou): sem custo.
+    const sem = d.sem_campanha || [];
+    const origem = (x) => x.origens != null ? `Outras ${x.origens} origens`
+      : [x.fonte, x.meio].filter(Boolean).join(' · ') + (x.campanha ? ` (utm_campaign "${x.campanha}" não cadastrada)` : '');
+    const ts = d.total_sem_campanha;
+    const tabSem = sem.length > 0 && h('div', null,
+      h('h3', null, 'Sem campanha cadastrada'),
+      h('p', { className: 'dica' }, 'Orgânico, direto, outros sites e anúncios com utm_campaign que ninguém cadastrou, pela origem da visita. Sem investimento: não quer dizer que foi de graça.'),
+      h('div', { className: 'tabela' }, h('table', { className: 'sem-campanha' },
+        h('thead', null, h('tr', null, h('th', null, 'Origem'), h('th', { className: 'n' }, 'Visitas'), h('th', { className: 'n' }, 'Contatos'))),
+        h('tbody', null, sem.map((x) => h('tr', null, h('td', null, origem(x)),
+          h('td', { className: 'n' }, num(x.visitas, 0)), h('td', { className: 'n' }, num(x.contatos, 0))))),
+        ts && h('tfoot', null, h('tr', { className: 'total' }, h('td', null, 'Total sem campanha cadastrada'),
+          h('td', { className: 'n' }, num(ts.visitas, 0)), h('td', { className: 'n' }, num(ts.contatos, 0)))))));
+    if (!linhas.length) {
+      corpo.replaceChildren(nota, ...avisos, h('p', { className: 'vazio' },
+        'Nenhuma campanha cadastrada ainda. Cadastre em ', linkConfig('Configurações → Atribuição e investimento'), '.'), ...[tabSem].filter(Boolean));
+      return;
+    }
+    const tab = h('div', { className: 'tabela' }, h('table', null,
+      h('thead', null, h('tr', null,
+        h('th', null, 'Campanha'),
+        h('th', { className: 'n' }, 'Investimento'),
+        h('th', { className: 'n' }, 'Visitas'),
+        h('th', { className: 'n' }, 'Contatos'),
+        h('th', { className: 'n' }, 'Custo por contato'),
+        h('th', { className: 'n', title: 'Contatos cuja primeira meta veio depois do fim da campanha' }, 'Contatos após o fim'))),
+      h('tbody', null, linhas.map((c) => {
+        const sub = [canalNome(c.canal), c.proxy].filter(Boolean).join(' · ');
+        return h('tr', null,
+          h('td', null,
+            h('span', null, c.nome),
+            c.fim && String(c.fim).slice(0, 10) < hoje && h('span', { className: 'risco pseudo' }, 'encerrada'),
+            sub && h('small', { className: 'camp-meta' }, sub)),
+          h('td', { className: 'n' },
+            c.investimento == null ? h('span', { className: 'nao-lancado', title: 'Nenhum investimento lançado para o período' }, 'não lançado') : moeda(c.investimento),
+            c.rateado && h('small', { className: 'camp-meta rateado', title: 'parte proporcional aos dias do período' }, 'proporcional')),
+          h('td', { className: 'n' }, num(c.visitas, 0)),
+          h('td', { className: 'n' }, num(c.contatos, 0)),
+          h('td', { className: 'n' }, moeda(c.custo_por_contato)),
+          h('td', { className: 'n' }, num(c.contatos_pos_campanha, 0)));
+      })),
+      h('tfoot', null, h('tr', { className: 'total' },
+        h('td', null, 'Total das campanhas cadastradas'),
+        h('td', { className: 'n' }, moeda(tot.investimento)),
+        h('td', { className: 'n' }, num(tot.visitas, 0)),
+        h('td', { className: 'n' }, num(tot.contatos, 0)),
+        h('td', { className: 'n' }, moeda(tot.custo_por_contato)),
+        h('td', { className: 'n' }, tot.contatos_pos_campanha != null ? num(tot.contatos_pos_campanha, 0) : '—')))));
+    corpo.replaceChildren(...[nota, ...avisos, tab,
+      linhas.some((c) => c.rateado) && h('p', { className: 'dica nota-rateado' }, 'proporcional = parte do investimento que cai nos dias do período.'), tabSem].filter(Boolean));
+  }).catch((e) => {
+    if (n !== seq || e.message === 'chave') return;
+    delete feitas.campanhas;
+    corpo.replaceChildren(h('p', { className: 'ruim' }, 'Não consegui buscar as campanhas: ' + e.message));
+  });
+  return sec;
+}
 
 function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
   const estado = {
@@ -1027,7 +1165,6 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
   const selOpcoes = (nome, lista, atual) => h('select', { name: nome },
     lista.map(([v, t]) => h('option', { value: v, selected: String(v) === String(atual) }, t)));
   const linhasDe = (el) => el.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-  const canalNome = (k) => CANAIS_ATRIB.find(([v]) => v === k)?.[1] || k || '—';
   const nomeCampanha = (id) => estado.campanhas.find((c) => Number(c.id) === Number(id))?.nome || '#' + id;
 
   // 0) Retenção própria da origem das visitas (guardar_atribuicao_dias: 30..3650 ou null = desligado)
@@ -1055,7 +1192,7 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     for (const c of formPrazo.elements) c.disabled = true;
     estadoPrazo.className = 'dica'; estadoPrazo.textContent = 'Salvando…';
     try {
-      const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
+      const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) }); invalidarCampanhas?.();
       estado.guardar_atribuicao_dias = res && 'guardar_atribuicao_dias' in res ? res.guardar_atribuicao_dias : corpo.guardar_atribuicao_dias;
       if (n === seqConfig) montarAtribuicao(caixa, estado, qs, n, { prazo: 'Prazo salvo.' });
     } catch (err) {
@@ -1112,7 +1249,7 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     for (const c of formRegra.elements) c.disabled = true;
     estadoRegra.className = 'dica'; estadoRegra.textContent = 'Salvando…';
     try {
-      const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
+      const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) }); invalidarCampanhas?.();
       estado.atribuicao = res?.atribuicao ?? (res?.receita ? res : corpo.atribuicao);
       if (Array.isArray(res?.campanhas)) estado.campanhas = res.campanhas;
       else if (estado.campanhas.length) {
@@ -1200,7 +1337,7 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     for (const c of formCamp.elements) c.disabled = true;
     estadoCamp.className = 'dica'; estadoCamp.textContent = 'Salvando…';
     try {
-      const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ campanha }) });
+      const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ campanha }) }); invalidarCampanhas?.();
       if (Array.isArray(res?.campanhas)) estado.campanhas = res.campanhas;
       else {
         const salva = res?.campanha ?? res;
@@ -1294,7 +1431,7 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     for (const c of formInv.elements) c.disabled = true;
     estadoInv.className = 'dica'; estadoInv.textContent = 'Salvando…';
     try {
-      const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ investimento }) });
+      const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ investimento }) }); invalidarCampanhas?.();
       if (Array.isArray(res?.investimentos)) estado.investimentos = res.investimentos;
       else {
         const novo = res?.investimento ?? res;

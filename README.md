@@ -576,7 +576,41 @@ Como as contas são feitas:
 - O clique de anúncio (`gclid`, `fbclid`…) é guardado só pelo nome, nunca pelo valor: dois anúncios com as mesmas
   UTMs não se distinguem. Use `utm_content` para separá-los.
 
-A tabela de decisão com receita, CAC e ROI por campanha é a próxima etapa.
+**A aba Campanhas** mostra, no período escolhido, cada campanha com investimento, visitas, contatos, custo por contato
+e contatos após o fim, e embaixo as visitas **sem campanha cadastrada** por origem (Instagram orgânico, Google, direto,
+outros sites, anúncio com `utm_campaign` que ninguém cadastrou), com os contatos que trouxeram. Um site sem anúncio
+nenhum usa só essa segunda parte: não precisa cadastrar campanha para ver de onde vêm os contatos.
+
+- **Contato** é uma visita que atingiu uma meta configurada como contato. Não são pessoas diferentes (a mesma pessoa em
+  duas visitas conta duas vezes) nem negócios fechados.
+- **Investimento não lançado** aparece como "não lançado", não como R$ 0,00, e não tem custo por contato. Se a campanha
+  foi de graça, lance R$ 0. O custo por contato do total só aparece quando todas as campanhas têm investimento lançado.
+- **Cobertura parcial**: visitas e contatos são só os observados, e o custo por contato não aparece.
+- **Sem campanha cadastrada** não quer dizer de graça: essas linhas não têm investimento e não entram no custo.
+- Os filtros de página, fonte e aparelho não valem nesta aba: ela mostra o projeto inteiro.
+- **Nunca ponha dado de cliente numa `utm_campaign`** (nome, telefone, e-mail, número de pedido): ela é gravada e
+  aparece no painel. A coleta mascara e-mails e números longos, mas não reconhece um nome.
+
+**Um exemplo.** A campanha "Outdoor av. Brasil" (`utm_campaign=outdoor-a`, QR no outdoor) vai de 1 a 30 de
+novembro e custou R$ 3.000, lançados para o mês inteiro.
+
+1. Em 30/11, às 23h40, alguém lê o QR e entra no site pela página de um imóvel. Essa visita é da campanha, mesmo que
+   depois ela abra outras páginas, ou que essas páginas cheguem ao servidor antes da primeira.
+2. À 0h05 de 1/12, na mesma visita, a pessoa clica no WhatsApp. "WhatsApp" está entre as metas que contam como
+   contato, então é um contato da campanha. Como veio depois do fim (30/11), aparece também como pós-campanha.
+3. Na aba **Campanhas**, com o período "novembro": a visita conta em novembro (a data em que entrou, no fuso de São
+   Paulo) e o contato também, porque ele é dessa visita, mesmo tendo vindo em dezembro. No período "dezembro", nada
+   dela aparece.
+4. Com 120 visitas e 9 contatos em novembro, o custo por contato é R$ 3.000 ÷ 9 = R$ 333,33. Se o período escolhido
+   for de 16 a 30 de novembro, entram só os R$ 1.500 proporcionais aos 15 dias, marcados como "proporcional".
+5. Se a visita chegou antes de ligar "Guardar a origem das visitas por", ela ainda é recuperada dos eventos ao ligar,
+   desde que os eventos dela não tenham sido apagados pela limpeza ("Guardar dados por"). O que já tinha sido apagado
+   não volta: a aba avisa que a cobertura é parcial, em vez de mostrar zero como se fosse "nenhuma visita", e não
+   mostra custo por contato.
+
+Voltar ao site no dia seguinte (ou depois de 30 minutos parada) é outra visita, sem campanha, a não ser que chegue
+pelo QR de novo. O que acontece semanas depois, como o negócio fechado, chega pelo CRM com o código da visita: isso é
+receita, não contato, e entra na próxima etapa, com CAC e ROI por campanha.
 
 **Uma instância por cliente.** A chave do painel abre todos os projetos da instalação. Use uma instalação
 (Supabase ou servidor) por cliente, e nunca a mesma para clientes diferentes.
@@ -669,6 +703,7 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 - Teste dos alertas: `POST ?projeto=loja&alertas=teste` manda uma mensagem ao webhook salvo.
 - Resultado do CRM: `POST ?projeto=loja&resultado=1` com `{ visita, nome, valor }` (veja "Ligar com o CRM").
 - Atribuição: `GET ?projeto=loja&atribuicao=1` devolve `{ atribuicao, guardar_atribuicao_dias, campanhas, investimentos }`; `POST ?projeto=loja&atribuicao=1` com exatamente um de `{ atribuicao }`, `{ guardar_atribuicao_dias }`, `{ campanha }` ou `{ investimento }` (`chave` obrigatória: o reenvio igual devolve o mesmo lançamento e outro conteúdo com a mesma chave dá `409`; `substitui` e `motivo` para corrigir; `valor` em número, arredondado a centavos).
+- Campanhas: `GET ?projeto=loja&campanhas=1&dias=30` (ou `desde`/`ate` ISO, com `ate` exclusivo) devolve cobertura, visitas e contatos por safra e investimento/custo por contato de cada campanha (`investimento: null` = não lançado), e em `sem_campanha` as visitas e contatos das origens sem campanha cadastrada (as 50 maiores e uma linha `outras`), com `total_sem_campanha`. `dias=30` = hoje e os 29 dias anteriores; `desde`/`ate` só com a data são dias de São Paulo, e um horário no meio do dia vale o dia inteiro.
 
 O JSON traz `resumo`, `anterior`, `pessoas` (null se a identificação opcional estiver desligada), `por_dia`, `fontes`, `campanhas`, `dispositivos`, `paginas`, `vitals`,
 `secoes`, `cliques`, `nunca_clicados`, `funil`, `entradas_funil`, `goals`, `eventos`, `erros`, `entradas`, `funil_por_entrada`,

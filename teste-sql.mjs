@@ -301,6 +301,33 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   // meia-noite em São Paulo: 23h30 de lá é o dia anterior, mesmo já sendo o dia seguinte em UTC
   assert.equal((await periodo(21, 21)).visitas, 1, '23h30 em São Paulo conta no próprio dia');
   assert.equal((await periodo(20, 20)).visitas, 0, 'e não no dia seguinte (UTC)');
+  // sem campanha cadastrada: orgânico e utm que ninguém cadastrou aparecem por origem; a campanha cadastrada não repete
+  await db.exec(`insert into eventos(projeto,sessao,tipo,caminho,dados,criado) values
+    ('teste','org-s1','view','/','{"fonte":"instagram","meio":"social","entrada":1}',${sp(40, 12)}),
+    ('teste','org-s1','goal','/','{"nome":"lead"}',${sp(40, 13)}),
+    ('teste','org-s2','view','/','{"fonte":"instagram","meio":"social","entrada":1}',${sp(39, 12)}),
+    ('teste','org-s3','view','/','{"fonte":"google","meio":"cpc","campanha":"sem-cadastro","entrada":1}',${sp(38, 12)})`);
+  const sem = (await um(`select campanhas_periodo('teste',current_date-45,current_date-35) x`)).x.sem_campanha;
+  const ig = sem.find((x) => x.fonte === 'instagram' && x.campanha === null);
+  assert.deepEqual([ig.visitas, ig.contatos], [2, 1], 'orgânico por origem, com contatos');
+  assert.ok(sem.some((x) => x.campanha === 'sem-cadastro' && x.visitas === 1), 'utm não cadastrada aparece');
+  assert.ok(!sem.some((x) => x.campanha === 'safra26'), 'campanha cadastrada não repete');
+  // UTM com maiúsculas gravada direto no banco ainda casa com a campanha (lower dos dois lados)
+  await db.exec(`insert into visitas_origem(projeto,sessao,entrada,fonte,meio,campanha) values ('teste','maiusc-s1',${sp(40, 15)},'google','cpc','SAFRA26')`);
+  assert.equal((await periodo(45, 35)).visitas, 3, 'SAFRA26 conta para safra26');
+  assert.ok(!(await um(`select campanhas_periodo('teste',current_date-45,current_date-35) x`)).x.sem_campanha.some((x) => x.campanha === 'SAFRA26'), 'e não aparece como sem campanha');
+  // 51+ origens: as 50 maiores e uma linha "outras" que soma o resto (o total não perde nada)
+  await db.exec(`insert into visitas_origem(projeto,sessao,entrada,fonte,meio,campanha)
+    select 'teste', 'muitas-' || g, ${sp(36, 12)}, 'site' || g || '.com', 'referencia', null from generate_series(1, 60) g`);
+  const muitas = (await um(`select campanhas_periodo('teste',current_date-36,current_date-36) x`)).x.sem_campanha;
+  assert.equal(muitas.length, 51, '50 origens e "outras"');
+  assert.deepEqual([muitas[50].fonte, muitas[50].origens, muitas[50].visitas], ['outras', 10, 10], 'outras soma as 10 que sobraram');
+  assert.equal(muitas.reduce((s, x) => s + Number(x.visitas), 0), 60, 'nenhuma visita some');
+  // a tabela inteira numa leitura só
+  const tab = (await um(`select campanhas_tabela('teste',current_date-45,current_date-35) x`)).x;
+  assert.deepEqual(Object.keys(tab).sort(), ['campanhas', 'conversoes', 'investimentos', 'metricas']);
+  assert.ok(tab.campanhas.some((c) => c.id === safra.id && c.utm_campaign === 'safra26') && tab.conversoes === true);
+  await assert.rejects(db.query(`select campanhas_tabela('nao-existe',current_date-1,current_date)`), /projeto nao encontrado/);
 
   // cobertura: sem prazo é "desligada"; ligado há pouco, o período anterior aos eventos guardados é "parcial"
   await db.exec(`insert into campanhas(projeto,canal,nome,utm_campaign,inicio) values ('outro-projeto','social','X','x1',current_date)`);
@@ -312,7 +339,7 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   // desligada: nenhum número, nem o que ainda não foi apagado
   await db.exec(`update projetos set guardar_atribuicao_dias=null where id='outro-projeto'`);
   assert.deepEqual((await um(`select campanhas_periodo('outro-projeto',current_date-5,current_date) x`)).x,
-    { cobertura: { estado: 'desligada', desde: null, metas: null }, campanhas: null }, 'desligada não devolve números');
+    { cobertura: { estado: 'desligada', desde: null, metas: null }, campanhas: null, sem_campanha: null }, 'desligada não devolve números');
   // coleta de metas desligada: contatos desconhecidos (null), não zero
   await db.exec(`update projetos set config = config || '{"metas": false}' where id='teste'`);
   const semMetas = (await um(`select campanhas_periodo('teste',current_date-45,current_date-35) x`)).x;
@@ -323,7 +350,7 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
 
 // ninguém de fora executa as funções
 for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado', 'campos_erros',
-  'alertas_verificar', 'alertas_confirmar', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'campanha_salvar']) {
+  'alertas_verificar', 'alertas_confirmar', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'campanha_salvar', 'campanhas_tabela']) {
   const { rows } = await db.query(`select has_function_privilege('anon', p.oid, 'execute') ok from pg_proc p where proname = $1`, [f]);
   assert.equal(rows[0].ok, false, `anon não pode executar ${f}`);
 }

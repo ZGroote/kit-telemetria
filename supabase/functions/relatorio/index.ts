@@ -9,7 +9,7 @@
 //                                                  (422 se o dígito verificador do código não confere)
 //   POST /relatorio?projeto=meu-site&alertas=teste                -> manda uma mensagem de teste ao webhook salvo
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
-import { ORIGEM_VALIDA, enviarAlertas, lerAtribuicao, lerConfig, lerUtmCampanha, lerVisita, texto, urlValida, validarAtribuicao } from '../_shared/regras.ts';
+import { ORIGEM_VALIDA, datasPeriodoCampanhas, enviarAlertas, lerConfig, lerUtmCampanha, lerVisita, montarCampanhas, texto, urlValida, validarAtribuicao } from '../_shared/regras.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -58,6 +58,25 @@ Deno.serve(async (req) => {
     return data ? json({ ok: true }) : json({ erro: 'visita não encontrada' }, 404);
   }
   if (!iguais(chave, SEGREDO)) return json({ erro: 'chave inválida' }, 401);
+
+  // ---- tabela de campanhas por safra e investimento ----
+  if (q('campanhas') !== null) {
+    if (req.method !== 'GET') return json({ erro: 'use GET' }, 405);
+    if (q('campanhas') !== '1') return json({ erro: 'campanhas deve ser 1' }, 400);
+    const projeto = q('projeto');
+    if (!projeto) return json({ erro: 'falta projeto' }, 400);
+    let periodo: ReturnType<typeof datasPeriodoCampanhas>;
+    try { periodo = datasPeriodoCampanhas(q('desde'), q('ate'), q('dias')); }
+    catch { return json({ erro: 'período inválido (use dias de 1 a 400 ou desde/ate ISO, com ate exclusivo)' }, 400); }
+    // uma leitura só (campanhas_tabela): cadastro, métricas e investimento do mesmo retrato do banco
+    const { data: t, error } = await db.rpc('campanhas_tabela', { p_projeto: projeto, p_desde: periodo.desde, p_ate: periodo.ate });
+    if (error) {
+      if (/projeto nao encontrado/i.test(error.message)) return json({ erro: 'projeto não existe' }, 404);
+      return /periodo invalido/i.test(error.message) ? json({ erro: 'período inválido' }, 400) : json({ erro: 'falha ao consultar campanhas' }, 500);
+    }
+    const montado = montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes }, t.investimentos ?? []);
+    return json({ periodo, ...montado });
+  }
 
   // ---- teste do webhook de alertas (Configurações → Alertas → Enviar teste) ----
   if (q('alertas')) {

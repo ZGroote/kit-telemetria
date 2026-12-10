@@ -38,6 +38,70 @@ assert.ok(R.validarAtribuicao({ ...atribuicao, conversoes: ['pedido 11999998888'
 assert.ok(R.validarAtribuicao({ ...atribuicao, conversoes: [' lead'] }).erro, 'meta com espaço na ponta nunca casaria');
 assert.ok(R.validarAtribuicao({ ...atribuicao, receita: { ...atribuicao.receita, tipo: ['bruta'] } }).erro, 'tipo da receita só como texto');
 assert.deepEqual(R.limpar(R.TIPOS.view, { entrada: 1 }), { entrada: 1 }, 'a marca de entrada da visita passa pela coleta');
+// período local (fim exclusivo) e montagem pura da tabela por safra.
+{
+  const p = R.datasPeriodoCampanhas('2026-11-01T03:00:00.000Z', '2026-11-02T03:00:00.000Z', null);
+  assert.deepEqual(p, { desde: '2026-11-01', ate: '2026-11-01' }, 'meia-noite local e ate exclusivo');
+  assert.deepEqual(R.datasPeriodoCampanhas('2026-11-01T03:00:00Z', '2026-11-02T02:59:59.999Z', null), p, 'virada UTC ainda pertence ao dia local anterior');
+  assert.throws(() => R.datasPeriodoCampanhas('2026-11-02', '2026-11-02', null), /periodo invalido/);
+  assert.throws(() => R.datasPeriodoCampanhas(null, null, '401'), /periodo invalido/);
+  const cobertura = { estado: 'completa', desde: '2026-01-01', metas: true };
+  const cams = [
+    { id: 1, nome: 'Sem custo', canal: 'social', utm_campaign: null, proxy: null, inicio: '2026-01-01', fim: null },
+    { id: 2, nome: 'Custosa', canal: 'offline', utm_campaign: 'rua', proxy: 'QR', inicio: '2026-01-01', fim: '2026-01-31' },
+    { id: 3, nome: 'Zero contato', canal: 'busca', utm_campaign: 'busca', proxy: null, inicio: '2026-01-01', fim: null },
+  ];
+  const periodo = { cobertura, contatos_configurados: true, campanhas: [
+    { campanha: 1, visitas: 4, contatos: 3, contatos_pos_campanha: 1 },
+    { campanha: 2, visitas: 10, contatos: 3, contatos_pos_campanha: 2 },
+    { campanha: 3, visitas: 2, contatos: 0, contatos_pos_campanha: 0 },
+  ] };
+  const linhas = R.montarCampanhas(cams, periodo, [{ campanha: 2, valor: 10, rateado: true }]);
+  assert.deepEqual(linhas.campanhas.map((x) => x.nome), ['Custosa', 'Sem custo', 'Zero contato'], 'ordem por investimento e nome');
+  assert.equal(linhas.campanhas[0].custo_por_contato, 3.33, 'custo arredondado');
+  assert.deepEqual([linhas.campanhas[0].investimento, linhas.campanhas[0].rateado], [10, true]);
+  assert.deepEqual([linhas.campanhas[1].investimento, linhas.campanhas[1].rateado, linhas.campanhas[1].custo_por_contato], [null, false, null],
+    'investimento não lançado é null (não R$ 0) e não tem custo por contato');
+  assert.equal(linhas.campanhas[2].custo_por_contato, null, 'nunca divide por zero');
+  assert.deepEqual(linhas.total, { visitas: 16, contatos: 6, contatos_pos_campanha: 3, investimento: 10, campanhas_sem_investimento: 2, custo_por_contato: null },
+    'total não divide R$ 10 pelos contatos de campanhas sem investimento lançado');
+  // lançar R$ 0 é zero declarado: custo por contato R$ 0,00
+  const zero = R.montarCampanhas(cams, periodo, [{ campanha: 1, valor: 0, rateado: false }, { campanha: 2, valor: 10, rateado: true }, { campanha: 3, valor: 5, rateado: false }]);
+  assert.equal(zero.campanhas.find((x) => x.id === 1).custo_por_contato, 0, 'R$ 0 lançado = custo zero declarado');
+  assert.equal(zero.total.custo_por_contato, 2.5, 'com todas lançadas, o total divide (15 / 6)');
+  // cobertura parcial: contatos são só os observados, custo por contato some (o investimento fica)
+  const parcial = R.montarCampanhas(cams, { ...periodo, cobertura: { ...cobertura, estado: 'parcial' } }, [{ campanha: 2, valor: 3000, rateado: false }]);
+  const p2 = parcial.campanhas.find((x) => x.id === 2);
+  assert.deepEqual([p2.investimento, p2.contatos, p2.custo_por_contato], [3000, 3, null], 'parcial: sem custo por contato');
+  // coleta de metas desligada e nenhuma campanha: total de contatos null, não zero
+  const semNada = R.montarCampanhas([], { cobertura: { ...cobertura, metas: false }, campanhas: [], sem_campanha: [], contatos_configurados: true }, []);
+  assert.equal(semNada.total.contatos, null, 'metas desligadas: contatos desconhecidos');
+  // "outras" (depois das 50 maiores) passa com quantas origens soma; subtotal sem campanha conserva tudo
+  const comOutras = R.montarCampanhas(cams, { ...periodo, sem_campanha: [{ fonte: 'instagram', meio: 'social', campanha: null, visitas: 9, contatos: 2 },
+    { fonte: 'outras', meio: null, campanha: null, visitas: 4, contatos: 1, origens: 7 }] }, []);
+  assert.equal(comOutras.sem_campanha[1].origens, 7);
+  assert.deepEqual(comOutras.total_sem_campanha, { visitas: 13, contatos: 3 }, 'subtotal sem campanha');
+  assert.deepEqual(R.datasPeriodoCampanhas(null, null, '1', new Date('2026-12-10T03:00:00.000Z')), { desde: '2026-12-10', ate: '2026-12-10' }, 'à 0h00 em ponto, "1 dia" é hoje');
+  assert.deepEqual(R.datasPeriodoCampanhas('2026-11-01', '2026-12-01', null), { desde: '2026-11-01', ate: '2026-11-30' }, 'datas puras = dias de São Paulo (ate exclusivo)');
+  assert.deepEqual(linhas.sem_campanha, [], 'sem origem fora de campanha');
+  const org = [{ fonte: 'instagram', meio: 'social', campanha: null, visitas: 7, contatos: 2 }, { fonte: 'google', meio: 'busca', campanha: 'x', visitas: 3, contatos: 0 }];
+  assert.deepEqual(R.montarCampanhas(cams, { ...periodo, sem_campanha: org }, []).sem_campanha, org, 'orgânico e utm não cadastrada passam');
+  assert.equal(R.montarCampanhas(cams, { ...periodo, sem_campanha: org, contatos_configurados: false }, []).sem_campanha[0].contatos, null);
+  // dias: n dias de calendário terminando hoje (no fuso de São Paulo)
+  assert.deepEqual(R.datasPeriodoCampanhas(null, null, '30', new Date('2026-12-10T15:00:00Z')), { desde: '2026-11-11', ate: '2026-12-10' }, '30 dias = 30 datas');
+  assert.deepEqual(R.datasPeriodoCampanhas(null, null, '1', new Date('2026-12-10T02:30:00Z')), { desde: '2026-12-09', ate: '2026-12-09' }, '23h30 em São Paulo ainda é o dia anterior');
+  const semConversoes = R.montarCampanhas(cams, { ...periodo, contatos_configurados: false }, []);
+  assert.equal(semConversoes.contatos_configurados, false);
+  assert.equal(semConversoes.campanhas[0].contatos, null);
+  assert.equal(semConversoes.total.contatos, null);
+  const desligada = R.montarCampanhas(cams, { cobertura: { estado: 'desligada', desde: null, metas: null }, campanhas: null, contatos_configurados: false }, []);
+  assert.equal(desligada.campanhas[0].visitas, null);
+  assert.equal(desligada.total.visitas, null, 'total sem cobertura não vira zero');
+  assert.equal(desligada.sem_campanha, null, 'desligada: nem o orgânico');
+  assert.equal(desligada.total_sem_campanha, null);
+  const comNulo = R.montarCampanhas(cams, { ...periodo, campanhas: periodo.campanhas.map((x) => x.campanha === 1 ? { ...x, visitas: null } : x) }, []);
+  assert.equal(comNulo.total.visitas, null, 'total propaga métricas nulas');
+}
 assert.equal(o({}, IG), 'instagram/social/', 'navegador do Instagram sem site anterior');
 assert.equal(o({}, FB), 'facebook/social/');
 assert.equal(o({ ref: '' }), 'direto/direto/');

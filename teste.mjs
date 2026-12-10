@@ -78,6 +78,18 @@ assert.equal(await coletar(F, [v2(id('pvf1'), c('/v2'), { ref: 'www.google.com.b
 assert.equal(await coletar(id('sessaog'), [v2(id('pvg1'), c('/v2'), {})], { ua: 'Googlebot/2.1 (+http://www.google.com/bot.html)' }), 204);  // descartado
 
 const pedir = async (qs) => (await fetch(`${BASE}/relatorio?projeto=teste&${qs}`, { headers: { 'x-chave': CHAVE } })).json();
+{
+  const url = `${BASE}/relatorio?projeto=teste&campanhas=1&dias=1`;
+  const resposta = await fetch(url, { headers: { 'x-chave': CHAVE } });
+  assert.equal(resposta.status, 200);
+  const tabela = await resposta.json();
+  assert.ok(tabela.cobertura && Array.isArray(tabela.campanhas), 'GET de campanhas inclui cobertura e lista');
+  assert.ok(tabela.periodo?.desde && tabela.periodo?.ate);
+  assert.equal((await fetch(url)).status, 401, 'tabela exige a chave do relatório');
+  assert.equal((await fetch(`${BASE}/relatorio?projeto=teste&campanhas=1&desde=x&ate=y`, { headers: { 'x-chave': CHAVE } })).status, 400, 'período inválido');
+  assert.equal((await fetch(`${BASE}/relatorio?projeto=nao-existe&campanhas=1&dias=1`, { headers: { 'x-chave': CHAVE } })).status, 404, 'projeto inexistente');
+  assert.equal((await fetch(url, { method: 'POST', headers: { 'x-chave': CHAVE } })).status, 405, 'endpoint é só GET');
+}
 const v = await pedir(`dias=1&caminho=${encodeURIComponent(c('/v2'))}`);
 assert.equal(v.resumo.sessoes, 3, 'o robô não entrou');
 const fontes = Object.fromEntries(v.fontes.map((x) => [x.fonte + '/' + x.meio, x]));

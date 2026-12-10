@@ -11,10 +11,18 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 
 ## Não lançado
 
-**Para atualizar a partir da 2.1:** [migração] `20261205000000_diagnostico.sql` até `20261209000000_alertas.sql`
+**Para atualizar a partir da 2.1:** [migração] `20261205000000_diagnostico.sql` até `20261211000000_campanhas_organico.sql`
 · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
 
 ### Adicionado
+- [migração funções painel] Aba **Campanhas** (README, "Atribuição e investimento"): por campanha, investimento
+  (rateado por dias), visitas e contatos por safra, custo por contato e pós-campanha, com total; embaixo, as visitas sem
+  campanha cadastrada por origem (orgânico, direto, outros sites, `utm_campaign` não cadastrada). Avisos de cobertura
+  desligada ou parcial, de metas não configuradas e de coleta de metas desligada; dado que não existe aparece como "—",
+  nunca como zero; investimento não lançado aparece como "não lançado" (não R$ 0), e o custo por contato some com
+  cobertura parcial ou quando falta lançamento. Os filtros de página, fonte e aparelho ficam desativados nesta aba.
+  API `GET ?campanhas=1` com o mesmo período das outras abas (`dias=N` = N dias de calendário até hoje), lida numa
+  só consulta (`campanhas_tabela()`); `campanhas_periodo()` devolve `sem_campanha` (50 maiores + `outras`).
 - [JS funções] Código da visita com dígito verificador e botão de WhatsApp com o código (README, "Ligar com o CRM"):
   `Telemetria.visita()` passa a devolver `codigo-x`, em que `x` é o dígito verificador. O resultado do CRM com um
   dígito que não confere (erro de quem copiou o código à mão) recebe `422`, em vez de ir para outra visita. Código antigo,

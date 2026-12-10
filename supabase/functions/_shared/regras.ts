@@ -219,6 +219,93 @@ export function validarAtribuicao(bruto: unknown): { atribuicao: Atribuicao | nu
   return { atribuicao: { conversoes, receita: { tipo: r.tipo as Atribuicao['receita']['tipo'], unidade: r.unidade as Atribuicao['receita']['unidade'], base: texto(r.base.trim(), 100) }, estagios, motivos_perda: motivos, maturacao_percentil: b.maturacao_percentil === 90 ? 90 : 80 } };
 }
 export const lerAtribuicao = (bruto: unknown): Atribuicao | null => validarAtribuicao(bruto).atribuicao;
+
+export type PeriodoCampanhas = { desde: string; ate: string };
+const dataSaoPaulo = (d: Date) => {
+  const partes = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d);
+  const p = Object.fromEntries(partes.map((x) => [x.type, x.value] as const));
+  return `${p.year}-${p.month}-${p.day}`;
+};
+const dataIso = (v: unknown): boolean => {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(v) || !Number.isFinite(Date.parse(v))) return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v)!;
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).toISOString().slice(0, 10) === `${m[1]}-${m[2]}-${m[3]}`;
+};
+const diaAnterior = (s: string) => new Date(Date.parse(`${s}T00:00:00Z`) - 864e5).toISOString().slice(0, 10);
+
+// Datas de calendário no fuso do projeto. `ate` é exclusivo (como o intervalo do painel). Horários no meio do dia
+// viram o dia inteiro (a safra e o rateio contam por dia); `desde`/`ate` só com a data já são dias de São Paulo.
+export function datasPeriodoCampanhas(desde: unknown, ate: unknown, dias: unknown, agora = new Date()): PeriodoCampanhas {
+  const usaDatas = desde != null || ate != null;
+  let inicio: Date, fim: Date, inicioDia: string, fimDia: string;
+  if (usaDatas) {
+    if (desde == null || ate == null || !dataIso(desde) || !dataIso(ate) || dias != null) throw new Error('periodo invalido');
+    const inicioIso = desde as string, fimIso = ate as string;
+    const soDataInicio = /^\d{4}-\d{2}-\d{2}$/.test(inicioIso), soDataFim = /^\d{4}-\d{2}-\d{2}$/.test(fimIso);
+    inicio = new Date(soDataInicio ? `${inicioIso}T12:00:00-03:00` : inicioIso);
+    fim = new Date(soDataFim ? `${fimIso}T12:00:00-03:00` : fimIso);
+    if (+inicio >= +fim || +fim - +inicio > 400 * 864e5) throw new Error('periodo invalido');
+    inicioDia = soDataInicio ? inicioIso : dataSaoPaulo(inicio);
+    fimDia = soDataFim ? diaAnterior(fimIso) : dataSaoPaulo(new Date(+fim - 1));
+  } else {
+    const n = dias == null ? 30 : typeof dias === 'string' && /^\d+$/.test(dias) ? Number(dias) : NaN;
+    if (!Number.isInteger(n) || n < 1 || n > 400 || !Number.isFinite(+agora)) throw new Error('periodo invalido');
+    // n dias de calendário terminando hoje (30 = hoje e os 29 anteriores), não 30×24 h (que pegaria um 31º dia)
+    fim = agora; fimDia = dataSaoPaulo(agora);   // hoje, mesmo à 0h00 em ponto
+    inicioDia = new Date(Date.parse(`${fimDia}T00:00:00Z`) - (n - 1) * 864e5).toISOString().slice(0, 10);
+  }
+  if (inicioDia > fimDia) throw new Error('periodo invalido');
+  return { desde: inicioDia, ate: fimDia };
+}
+
+type CampanhaLinha = { id: number | string; nome: string; canal: string; utm_campaign: string | null; proxy: string | null; inicio: string; fim: string | null };
+type MetricaCampanha = { campanha: number | string; visitas: number | null; contatos: number | null; contatos_pos_campanha: number | null };
+type CoberturaCampanhas = { estado: 'desligada' | 'parcial' | 'completa'; desde: string | null; metas: boolean | null };
+type SemCampanha = { fonte: string; meio: string | null; campanha: string | null; visitas: number; contatos: number | null; origens?: number };
+type PeriodoComCampanhas = { cobertura: CoberturaCampanhas; campanhas: MetricaCampanha[] | null; sem_campanha?: SemCampanha[] | null; contatos_configurados?: boolean };
+type InvestimentoCampanha = { campanha: number | string; valor: number | string; rateado: boolean };
+const somaNula = (xs: (number | null)[]) => xs.some((x) => x == null) ? null : xs.reduce<number>((s, x) => s + (x ?? 0), 0);
+const dinheiro = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+
+// Junta metadados, métricas de safra e custos. A função não acessa banco, relógio nem ambiente.
+// Três distinções que o CAC e o ROI vão herdar:
+// - investimento não lançado é null ("não lançado"), não zero; lançar R$ 0 é zero declarado;
+// - com cobertura parcial os contatos são só os observados: custo por contato fica null;
+// - sem campanha cadastrada não quer dizer de graça: essas linhas não têm investimento nem entram no custo.
+export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComCampanhas, investimentos: InvestimentoCampanha[]) {
+  const metricas = new Map<string, MetricaCampanha>((periodo.campanhas ?? []).map((x): [string, MetricaCampanha] => [String(x.campanha), x]));
+  const custos = new Map<string, { valor: number; rateado: boolean }>();
+  for (const x of investimentos) {
+    const k = String(x.campanha), atual = custos.get(k) ?? { valor: 0, rateado: false };
+    atual.valor = dinheiro(atual.valor + Number(x.valor || 0)); atual.rateado ||= !!x.rateado; custos.set(k, atual);
+  }
+  const desligada = periodo.campanhas === null, completa = periodo.cobertura?.estado === 'completa';
+  const contatosConfigurados = periodo.contatos_configurados ?? (periodo.campanhas?.some((x) => x.contatos != null) ?? false);
+  const contam = !desligada && contatosConfigurados && periodo.cobertura?.metas !== false;
+  const linhas = campanhas.map((c) => {
+    const m = metricas.get(String(c.id)), custo = custos.get(String(c.id));
+    const visitas = desligada ? null : m ? m.visitas : 0;
+    const contatos = !contam ? null : m ? m.contatos : 0;
+    const pos = !contam ? null : m ? m.contatos_pos_campanha : 0;
+    return { id: c.id, nome: c.nome, canal: c.canal, utm_campaign: c.utm_campaign, proxy: c.proxy, inicio: c.inicio, fim: c.fim,
+      visitas, contatos, contatos_pos_campanha: pos, investimento: custo ? dinheiro(custo.valor) : null, rateado: custo?.rateado ?? false,
+      custo_por_contato: custo && completa && contatos != null && contatos > 0 ? dinheiro(custo.valor / contatos) : null };
+  }).sort((a, b) => (b.investimento ?? -1) - (a.investimento ?? -1) || a.nome.localeCompare(b.nome, 'pt-BR'));
+  const totalVisitas = desligada ? null : somaNula(linhas.map((x) => x.visitas));
+  const totalContatos = !contam ? null : somaNula(linhas.map((x) => x.contatos));
+  const totalPos = !contam ? null : somaNula(linhas.map((x) => x.contatos_pos_campanha));
+  const semInvestimento = linhas.filter((x) => x.investimento == null).length;
+  const totalInvestimento = dinheiro(linhas.reduce((s, x) => s + (x.investimento ?? 0), 0));
+  // sem campanha cadastrada (orgânico, direto, utm não cadastrada…): visitas e contatos por origem, sem custo
+  const semCampanha = desligada ? null : (periodo.sem_campanha ?? []).map((x) => ({ fonte: x.fonte, meio: x.meio, campanha: x.campanha,
+    visitas: x.visitas, contatos: contam ? x.contatos : null, ...(x.origens != null ? { origens: x.origens } : {}) }));
+  return { cobertura: periodo.cobertura, contatos_configurados: contatosConfigurados, campanhas: linhas, sem_campanha: semCampanha,
+    total: { visitas: totalVisitas, contatos: totalContatos, contatos_pos_campanha: totalPos, investimento: totalInvestimento,
+      campanhas_sem_investimento: semInvestimento,
+      custo_por_contato: completa && semInvestimento === 0 && totalContatos != null && totalContatos > 0 ? dinheiro(totalInvestimento / totalContatos) : null },
+    total_sem_campanha: semCampanha && { visitas: semCampanha.reduce((s, x) => s + x.visitas, 0),
+      contatos: contam ? somaNula(semCampanha.map((x) => x.contatos)) : null } };
+}
 const CAMPOS_TEMPO = ['ativo_s', 'rolagem', 'secoes'], CAMPOS_VELOCIDADE = ['lcp', 'cls', 'inp', 'ttfb', 'carga'];
 // Devolve os dados que podem ser gravados, ou null se o evento inteiro está desligado.
 export function permitidoPelaConfig(c: Config, tipo: string, dados: Record<string, unknown>) {

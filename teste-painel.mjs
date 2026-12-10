@@ -29,12 +29,23 @@ const DATA_RE = /^\d{4}-\d{2}-\d{2}$/;
 const UTM_RE = /^[a-z0-9][a-z0-9._-]{0,99}$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const CANAIS_VALIDOS = ['busca', 'social', 'video', 'offline', 'indicacao', 'direto', 'outro'];
+const diaSP = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(d);
 
 async function abrir({ chave = 'k1', erro401 = false, url = PAINEL } = {}) {
   const c = await navegador.newContext({ acceptDownloads: true });
   const pedidos = [];
   let config = { origens: ['https://exemplo.com.br'], guardar_dias: 400, config: { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off' } };
   let atrib = { atribuicao: {}, guardar_atribuicao_dias: null, campanhas: [], investimentos: [] };
+  let campanhasRoi = {
+    cobertura: { estado: 'completa', desde: '2026-01-01', metas: true },
+    contatos_configurados: true,
+    campanhas: [
+      { id: 3, nome: 'Outdoor av. Brasil', canal: 'offline', utm_campaign: 'outdoor-a', proxy: 'QR',
+        inicio: '2020-11-01', fim: '2020-11-30', visitas: 120, contatos: 9, contatos_pos_campanha: 2,
+        investimento: 1500.00, rateado: true, custo_por_contato: 166.67 }
+    ],
+    total: { visitas: 120, contatos: 9, investimento: 1500.00, custo_por_contato: 166.67 }
+  };
   let seqCamp = 1, seqInv = 1;
   await c.route(API + '**', async (r) => {
     const q = r.request(), u = new URL(q.url()), corpo = q.postData() ? JSON.parse(q.postData()) : null;
@@ -43,6 +54,21 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL } = {}) {
     if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'x-chave, content-type', 'access-control-allow-methods': 'GET, POST' } });
     if (erro401 || q.headers()['x-chave'] !== chave) return json({ erro: 'chave inválida' }, 401);
     if (u.searchParams.get('alertas')) return json({ ok: true });
+    if (u.searchParams.get('campanhas')) {
+      if (q.method() !== 'GET') return json({ erro: 'use GET' }, 405);
+      const proj = u.searchParams.get('projeto');
+      if (!proj) return json({ erro: 'falta projeto' }, 400);
+      if (!['meu-site', 'outro'].includes(proj)) return json({ erro: 'projeto não existe' }, 404);
+      const diasParam = u.searchParams.get('dias');
+      const dias = diasParam == null ? 30 : Number(diasParam);
+      if (diasParam != null && (!Number.isInteger(dias) || dias < 1 || dias > 400)) return json({ erro: 'período inválido' }, 400);
+      const ate = u.searchParams.get('ate') ? new Date(u.searchParams.get('ate')) : new Date();
+      const desde = u.searchParams.get('desde') ? new Date(u.searchParams.get('desde')) : new Date(+ate - dias * 864e5);
+      if (isNaN(+desde) || isNaN(+ate) || desde >= ate || +ate - +desde > 400 * 864e5) return json({ erro: 'período inválido' }, 400);
+      const periodo = { desde: diaSP(desde), ate: diaSP(new Date(+ate - 1)) };
+      const base = typeof campanhasRoi === 'function' ? campanhasRoi(periodo) : campanhasRoi;
+      return json({ periodo, ...base });
+    }
     if (u.searchParams.get('atribuicao')) {
       const proj = u.searchParams.get('projeto');
       if (!proj) return json({ erro: 'falta projeto' }, 400);
@@ -144,7 +170,7 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL } = {}) {
   });
   const pg = await c.newPage();
   await pg.goto(url);
-  return { c, pg, pedidos, ultimo: () => pedidos.at(-1) };
+  return { c, pg, pedidos, ultimo: () => pedidos.at(-1), definirCampanhas: (v) => { campanhasRoi = v; } };
 }
 const entrar = async (pg, servidor = 'abc123', chave = 'k1') => {
   await pg.fill('#servidor', servidor); await pg.fill('#chave', chave); await pg.click('#entrar button');
@@ -671,6 +697,197 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
     .evaluate((el) => getComputedStyle(el).textDecorationLine);
   assert.ok(decoracao.includes('line-through'), 'substituído fica riscado');
   assert.match(await sec.locator('.atrib-investimentos tbody tr').nth(1).textContent(), /750,50.*Coordenação.*Nota fiscal ajustada.*vigente/);
+  await t.c.close();
+}
+
+// 13) aba Campanhas (ROI etapa "a", sem receita): posição depois de Conversão, ?demo, tabela + total, "—" para null,
+//     rateado, encerrada, todos os avisos, estado vazio, XSS no nome da campanha e uso do período selecionado
+{
+  const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
+  // ?demo#campanhas: 4 campanhas coerentes (rateada, encerrada, custo null -> "—", sem investimento)
+  const cDemo = await navegador.newContext();
+  const pgDemo = await cDemo.newPage();
+  await pgDemo.goto(PAINEL + '?demo#campanhas'); await pgDemo.waitForTimeout(200);
+  const nomesAbas = await pgDemo.$$eval('#abas a', (as) => as.map((a) => a.textContent));
+  assert.equal(nomesAbas[nomesAbas.indexOf('Conversão') + 1], 'Campanhas', 'Campanhas fica logo depois de Conversão');
+  const secDemo = pgDemo.locator('section.campanhas-roi');
+  assert.equal(await secDemo.locator('table:not(.sem-campanha) tbody tr').count(), 4, '4 campanhas no demo');
+  assert.equal(await secDemo.locator('table.sem-campanha tbody tr').count(), 4, 'demo mostra o orgânico');
+  assert.match(await secDemo.locator('table:not(.sem-campanha) tbody tr').nth(0).textContent(), /Black Friday Instagram.*encerrada.*proporcional/);
+  assert.equal(await secDemo.locator('table:not(.sem-campanha) tbody tr').nth(2).locator('td').nth(4).textContent(), '—', 'contatos 0 -> custo por contato null = —');
+  assert.equal(await secDemo.locator('table:not(.sem-campanha) tbody tr').nth(3).locator('td').nth(1).textContent(), brl.format(0), 'campanha sem investimento = R$ 0,00');
+  assert.match(await secDemo.locator('table:not(.sem-campanha) tfoot tr.total').textContent(), /Total das campanhas cadastradas.*1\.900,00.*1\.365.*78.*24,36/);
+  assert.match(await secDemo.textContent(), /parte do investimento que cai nos dias do período/);
+  assert.ok(!(await secDemo.textContent()).includes('false'), 'aviso que não se aplica não vira o texto "false"');
+  await cDemo.close();
+
+  // API simulada: tabela, total, rateado, "—" para null, XSS e período selecionado
+  const t = await abrir();
+  t.definirCampanhas({
+    cobertura: { estado: 'completa', desde: '2026-01-01', metas: true },
+    contatos_configurados: true,
+    campanhas: [
+      { id: 3, nome: 'Outdoor av. Brasil', canal: 'offline', utm_campaign: 'outdoor-a', proxy: 'QR',
+        inicio: '2020-11-01', fim: '2020-11-30', visitas: 120, contatos: 9, contatos_pos_campanha: 2,
+        investimento: 1500.00, rateado: true, custo_por_contato: 166.67 },
+      { id: 4, nome: 'Busca <img src=x onerror="window.__xss=1">', canal: 'busca', utm_campaign: 'busca-inst', proxy: null,
+        inicio: '2026-11-15', fim: null, visitas: 80, contatos: 0, contatos_pos_campanha: 0,
+        investimento: 300.00, rateado: false, custo_por_contato: null },
+      { id: 5, nome: 'Indicação clientes', canal: 'indicacao', utm_campaign: 'indica', proxy: 'cupom AMIGO',
+        inicio: '2026-11-20', fim: '2099-12-31', visitas: 40, contatos: 5, contatos_pos_campanha: 0,
+        investimento: 0, rateado: false, custo_por_contato: 0 }
+    ],
+    total: { visitas: 240, contatos: 14, investimento: 1800.00, custo_por_contato: 128.57 }
+  });
+  await entrar(t.pg);
+  await aba(t.pg, 'Campanhas'); await t.pg.waitForTimeout(200);
+  const pedInicial = t.pedidos.filter((p) => p.params.campanhas === '1').at(-1);
+  assert.deepEqual(pedInicial.params, { projeto: 'meu-site', campanhas: '1', dias: '30' });
+
+  const sec = t.pg.locator('section.campanhas-roi');
+  assert.equal(await sec.locator('.aviso').count(), 0, 'cobertura completa e configurada: nenhum aviso de pendência');
+  assert.ok((await sec.textContent()).includes(
+    'Visitas pela data em que entraram no site') && (await sec.textContent()).includes('Os filtros de página, fonte e aparelho não valem nesta aba'), 'nota discreta sempre visível');
+  assert.equal(await sec.locator('tbody tr').count(), 3);
+
+  // Linha 1: nome, encerrada, canal + meio físico, investimento rateado com explicação, métricas
+  const l0 = sec.locator('tbody tr').nth(0);
+  assert.match(await l0.locator('td').nth(0).textContent(), /Outdoor av\. Brasil.*encerrada.*Offline · QR/);
+  assert.match(await l0.locator('td').nth(1).textContent(), /1\.500,00.*proporcional/);
+  assert.equal(await l0.locator('td').nth(1).locator('.rateado').getAttribute('title'), 'parte proporcional aos dias do período');
+  assert.ok((await sec.textContent()).includes('parte do investimento que cai nos dias do período'));
+  assert.deepEqual(await l0.locator('td').evaluateAll((tds) => tds.slice(2).map((x) => x.textContent)), ['120', '9', brl.format(166.67), '2']);
+
+  // Linha 2: XSS nunca vira HTML; fim null não mostra encerrada; rateado false não marca rateado; null vira "—" e 0 continua "0"
+  const l1 = sec.locator('tbody tr').nth(1);
+  assert.equal(await t.pg.evaluate(() => window.__xss), undefined, 'XSS no nome da campanha não executou');
+  assert.ok((await l1.locator('td').nth(0).textContent()).includes('<img src=x'), 'nome malicioso aparece como texto');
+  assert.ok(!(await l1.locator('td').nth(0).textContent()).includes('encerrada'));
+  assert.equal(await l1.locator('td').nth(1).textContent(), brl.format(300), 'sem marca de rateado');
+  assert.deepEqual(await l1.locator('td').evaluateAll((tds) => tds.slice(2).map((x) => x.textContent)), ['80', '0', '—', '0']);
+
+  // Linha 3 (fim futuro não é encerrada, investimento 0) e linha de Total no fim
+  const l2 = sec.locator('tbody tr').nth(2);
+  assert.ok(!(await l2.locator('td').nth(0).textContent()).includes('encerrada'));
+  assert.deepEqual(await sec.locator('tfoot tr.total td').allTextContents(),
+    ['Total das campanhas cadastradas', brl.format(1800), '240', '14', brl.format(128.57), '—']);
+
+  // Período selecionado: trocar para 7 dias e para período personalizado busca campanhas=1 com o mesmo período
+  await t.pg.selectOption('#dias', '7'); await t.pg.waitForTimeout(250);
+  assert.deepEqual(t.pedidos.filter((p) => p.params.campanhas === '1').at(-1).params, { projeto: 'meu-site', campanhas: '1', dias: '7' });
+  await t.pg.selectOption('#dias', 'p');
+  await t.pg.fill('#desde', '2026-11-11');
+  await t.pg.fill('#ate', '2026-12-10');
+  await t.pg.dispatchEvent('#ate', 'change'); await t.pg.waitForTimeout(250);
+  const pedCustom = t.pedidos.filter((p) => p.params.campanhas === '1').at(-1);
+  assert.equal(pedCustom.params.projeto, 'meu-site');
+  assert.equal(pedCustom.params.campanhas, '1');
+  assert.ok(pedCustom.params.desde && pedCustom.params.ate && !pedCustom.params.dias, 'período personalizado envia desde/ate');
+  assert.deepEqual([pedCustom.params.desde, pedCustom.params.ate], ['2026-11-11', '2026-12-11'], 'datas puras de São Paulo (ate exclusivo), sem o fuso do navegador');
+  assert.equal(await t.pg.locator('#f-fonte').isDisabled(), true, 'filtros desativados na aba Campanhas');
+
+  // Aviso 1: desligada (investimento continua aparecendo; visitas/contatos/custo/pós-campanha null viram "—", nunca 0)
+  t.definirCampanhas({
+    cobertura: { estado: 'desligada', desde: null, metas: null },
+    contatos_configurados: true,
+    campanhas: [
+      { id: 3, nome: 'Outdoor av. Brasil', canal: 'offline', utm_campaign: 'outdoor-a', proxy: 'QR',
+        inicio: '2026-11-01', fim: null, visitas: null, contatos: null, contatos_pos_campanha: null,
+        investimento: 1500.00, rateado: false, custo_por_contato: null }
+    ],
+    total: { visitas: null, contatos: null, investimento: 1500.00, custo_por_contato: null }
+  });
+  await t.pg.click('#atualizar'); await t.pg.waitForTimeout(250);
+  assert.ok((await sec.textContent()).includes(
+    "Para ver visitas e contatos por campanha, ligue 'Guardar a origem das visitas por' em Configurações."), 'aviso desligada');
+  assert.deepEqual(await sec.locator('tbody tr').nth(0).locator('td').evaluateAll((tds) => tds.slice(1).map((x) => x.textContent)),
+    [brl.format(1500), '—', '—', '—', '—']);
+  assert.deepEqual(await sec.locator('tfoot tr.total td').allTextContents(), ['Total das campanhas cadastradas', brl.format(1500), '—', '—', '—', '—']);
+
+  // Aviso 2: parcial + Aviso 3: contatos_configurados false
+  t.definirCampanhas({
+    cobertura: { estado: 'parcial', desde: '2026-11-25', metas: true },
+    contatos_configurados: false,
+    campanhas: [
+      { id: 3, nome: 'Outdoor av. Brasil', canal: 'offline', utm_campaign: 'outdoor-a', proxy: 'QR',
+        inicio: '2026-11-01', fim: null, visitas: 120, contatos: null, contatos_pos_campanha: null,
+        investimento: 500, rateado: false, custo_por_contato: null }
+    ],
+    total: { visitas: 120, contatos: null, investimento: 500, custo_por_contato: null }
+  });
+  await t.pg.click('#atualizar'); await t.pg.waitForTimeout(250);
+  assert.ok((await sec.textContent()).includes(
+    'A origem das visitas está guardada desde 25/11/2026. Antes disso, zero não quer dizer nenhuma visita, e por isso o custo por contato não aparece.'), 'aviso parcial');
+  assert.ok((await sec.textContent()).includes(
+    'Escolha em Configurações quais metas contam como contato.'), 'aviso contatos_configurados false');
+  assert.deepEqual(await sec.locator('tbody tr').nth(0).locator('td').evaluateAll((tds) => tds.slice(2).map((x) => x.textContent)),
+    ['120', '—', '—', '—']);
+
+  // Aviso 4: cobertura.metas false
+  t.definirCampanhas({
+    cobertura: { estado: 'completa', desde: '2026-01-01', metas: false },
+    contatos_configurados: true,
+    campanhas: [
+      { id: 3, nome: 'Outdoor av. Brasil', canal: 'offline', utm_campaign: 'outdoor-a', proxy: 'QR',
+        inicio: '2026-11-01', fim: null, visitas: 120, contatos: null, contatos_pos_campanha: null,
+        investimento: 500, rateado: false, custo_por_contato: null }
+    ],
+    total: { visitas: 120, contatos: null, investimento: 500, custo_por_contato: null }
+  });
+  await t.pg.click('#atualizar'); await t.pg.waitForTimeout(250);
+  assert.ok((await sec.textContent()).includes(
+    'A coleta de metas está desligada: não dá para contar contatos.'), 'aviso cobertura.metas false');
+
+  // Estado vazio: sem campanhas, aponta e leva para Configurações -> Atribuição e investimento
+  t.definirCampanhas({
+    cobertura: { estado: 'completa', desde: '2026-01-01', metas: true },
+    contatos_configurados: true,
+    campanhas: [],
+    total: { visitas: 0, contatos: 0, investimento: 0, custo_por_contato: null }
+  });
+  await t.pg.click('#atualizar'); await t.pg.waitForTimeout(250);
+  assert.equal(await sec.locator('table').count(), 0, 'sem tabela quando não há campanhas');
+  assert.match(await sec.locator('.vazio').textContent(), /Configurações → Atribuição e investimento/);
+  await sec.getByText('Configurações → Atribuição e investimento').click(); await t.pg.waitForTimeout(250);
+  assert.ok(await t.pg.locator('#atribuicao').isVisible(), 'atalho abre Configurações → Atribuição e investimento');
+
+  // Só orgânico: sem campanha cadastrada, a tabela "Sem campanha cadastrada" aparece mesmo assim (null = "—")
+  t.definirCampanhas({
+    cobertura: { estado: 'completa', desde: '2026-01-01', metas: true },
+    contatos_configurados: true,
+    campanhas: [],
+    sem_campanha: [{ fonte: 'instagram', meio: 'social', campanha: null, visitas: 30, contatos: 4 },
+      { fonte: 'google', meio: 'cpc', campanha: '<img src=x onerror=alert(1)>', visitas: 5, contatos: null }],
+    total: { visitas: 0, contatos: 0, contatos_pos_campanha: 0, investimento: 0, custo_por_contato: null }
+  });
+  await t.pg.click('#abas a[href="#campanhas"]').catch(() => {}); await t.pg.click('#atualizar'); await t.pg.waitForTimeout(250);
+  const org = t.pg.locator('table.sem-campanha tbody tr');
+  assert.equal(await org.count(), 2, 'site só com orgânico vê as origens');
+  assert.deepEqual(await org.nth(0).locator('td').allTextContents(), ['instagram · social', '30', '4']);
+  assert.deepEqual(await org.nth(1).locator('td').allTextContents(),
+    ['google · cpc (utm_campaign "<img src=x onerror=alert(1)>" não cadastrada)', '5', '—'], 'utm não cadastrada como texto; contatos null = "—"');
+  assert.equal(await t.pg.locator('table.sem-campanha img').count(), 0, 'sem HTML vindo de fora');
+  assert.deepEqual(await t.pg.locator('table.sem-campanha tfoot td').allTextContents().catch(() => []), [], 'sem subtotal quando a API não manda');
+
+  // Investimento não lançado: "não lançado" (não R$ 0,00) e um aviso pedindo o lançamento
+  t.definirCampanhas({
+    cobertura: { estado: 'completa', desde: '2026-01-01', metas: true }, contatos_configurados: true,
+    campanhas: [{ id: 9, nome: 'Sem lançamento', canal: 'social', utm_campaign: 'sl', proxy: null, inicio: '2026-11-01', fim: null,
+      visitas: 30, contatos: 30, contatos_pos_campanha: 0, investimento: null, rateado: false, custo_por_contato: null }],
+    sem_campanha: [{ fonte: 'instagram', meio: 'social', campanha: null, visitas: 8, contatos: 1 }],
+    total: { visitas: 30, contatos: 30, contatos_pos_campanha: 0, investimento: 0, campanhas_sem_investimento: 1, custo_por_contato: null },
+    total_sem_campanha: { visitas: 8, contatos: 1 }
+  });
+  await t.pg.click('#atualizar'); await t.pg.waitForTimeout(250);
+  const linhaSL = t.pg.locator('section.campanhas-roi table:not(.sem-campanha) tbody tr').nth(0);
+  assert.equal(await linhaSL.locator('td').nth(1).textContent(), 'não lançado', 'investimento desconhecido não é R$ 0,00');
+  assert.equal(await linhaSL.locator('td').nth(4).textContent(), '—');
+  assert.match(await t.pg.locator('section.campanhas-roi').textContent(), /1 campanha está sem investimento lançado/);
+  assert.deepEqual(await t.pg.locator('table.sem-campanha tfoot td').allTextContents(), ['Total sem campanha cadastrada', '8', '1']);
+  // fora da aba Campanhas os filtros voltam
+  await t.pg.click('#abas a[href="#essencial"]'); await t.pg.waitForTimeout(150);
+  assert.equal(await t.pg.locator('#f-fonte').isDisabled(), false, 'filtros voltam nas outras abas');
   await t.c.close();
 }
 
