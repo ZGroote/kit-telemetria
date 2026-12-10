@@ -18,10 +18,24 @@ REL.paginas[0].caminho = '/<img src=x onerror="window.__xss=1">';
 REL.fontes.push({ fonte: '=HYPERLINK("http://golpe.invalid")', meio: 'indicacao', sessoes: 1, visitantes: 1, conversoes: 0 });
 
 // Abre o painel com a API simulada; devolve os pedidos feitos a ela.
+const textoSim = (v, max = 200) => String(v)
+  .replace(/[^\s@/?#&=]+@[^\s@/?#&=]+\.[a-z]{2,}/gi, '[email]')
+  .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, '[id]')
+  .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[token]')
+  .replace(/[A-Za-z0-9_-]{24,}/g, (m) => (/\d/.test(m) && /[a-z]/i.test(m) ? '[token]' : m))
+  .replace(/\d[\d .()-]{7,}\d/g, '[numero]')
+  .slice(0, max);
+const DATA_RE = /^\d{4}-\d{2}-\d{2}$/;
+const UTM_RE = /^[a-z0-9][a-z0-9._-]{0,99}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const CANAIS_VALIDOS = ['busca', 'social', 'video', 'offline', 'indicacao', 'direto', 'outro'];
+
 async function abrir({ chave = 'k1', erro401 = false, url = PAINEL } = {}) {
   const c = await navegador.newContext({ acceptDownloads: true });
   const pedidos = [];
   let config = { origens: ['https://exemplo.com.br'], guardar_dias: 400, config: { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off' } };
+  let atrib = { atribuicao: {}, guardar_atribuicao_dias: null, campanhas: [], investimentos: [] };
+  let seqCamp = 1, seqInv = 1;
   await c.route(API + '**', async (r) => {
     const q = r.request(), u = new URL(q.url()), corpo = q.postData() ? JSON.parse(q.postData()) : null;
     pedidos.push({ metodo: q.method(), params: Object.fromEntries(u.searchParams), chave: q.headers()['x-chave'], corpo });
@@ -29,6 +43,100 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL } = {}) {
     if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'x-chave, content-type', 'access-control-allow-methods': 'GET, POST' } });
     if (erro401 || q.headers()['x-chave'] !== chave) return json({ erro: 'chave inválida' }, 401);
     if (u.searchParams.get('alertas')) return json({ ok: true });
+    if (u.searchParams.get('atribuicao')) {
+      const proj = u.searchParams.get('projeto');
+      if (!proj) return json({ erro: 'falta projeto' }, 400);
+      const campComContatos = (cp) => {
+        const conf = Array.isArray(atrib.atribuicao?.conversoes) && atrib.atribuicao.conversoes.length > 0;
+        return { ...cp, contatos: conf ? (cp._contatos ?? 5) : null };
+      };
+      if (q.method() === 'GET') {
+        return json({ atribuicao: atrib.atribuicao, guardar_atribuicao_dias: atrib.guardar_atribuicao_dias, campanhas: atrib.campanhas.map(campComContatos), investimentos: atrib.investimentos });
+      }
+      if (q.method() !== 'POST' || !corpo || typeof corpo !== 'object') return json({ erro: 'pedido inválido' }, 400);
+      const chaves = ['atribuicao', 'guardar_atribuicao_dias', 'campanha', 'investimento'].filter((k) => corpo[k] !== undefined);
+      if (chaves.length !== 1) return json({ erro: 'envie apenas um de: atribuicao, guardar_atribuicao_dias, campanha, investimento' }, 400);
+      if (corpo.guardar_atribuicao_dias !== undefined) {
+        const d = corpo.guardar_atribuicao_dias;
+        if (d !== null && (!Number.isInteger(d) || d < 30 || d > 3650)) {
+          return json({ erro: 'guardar_atribuicao_dias deve ser inteiro de 30 a 3650 ou vazio' }, 400);
+        }
+        atrib.guardar_atribuicao_dias = d;
+        return json({ guardar_atribuicao_dias: d });
+      }
+      if (corpo.atribuicao) {
+        const a = corpo.atribuicao;
+        if (!Array.isArray(a.conversoes) || !Array.isArray(a.estagios) || !Array.isArray(a.motivos_perda)) return json({ erro: 'listas inválidas' }, 400);
+        if (!['bruta', 'liquida', 'comissao'].includes(a.receita?.tipo)) return json({ erro: 'tipo de receita inválido' }, 400);
+        if (!['venda', 'contrato', 'mensalidade', 'ticket', 'outro'].includes(a.receita?.unidade)) return json({ erro: 'unidade de receita inválida' }, 400);
+        if (typeof a.receita?.base !== 'string' || !a.receita.base.trim() || a.receita.base.length > 100) return json({ erro: 'base da receita inválida' }, 400);
+        const estagios = a.estagios.map((x) => textoSim(String(x).trim(), 60)).filter(Boolean);
+        if (!estagios.includes('fechado') || !estagios.includes('perdido')) return json({ erro: 'estágios devem conter fechado e perdido' }, 400);
+        const motivos_perda = a.motivos_perda.map((x) => textoSim(String(x).trim(), 80)).filter(Boolean);
+        if (motivos_perda.length > 12) return json({ erro: 'motivos de perda: máximo de 12 itens' }, 400);
+        if (a.maturacao_percentil !== 80 && a.maturacao_percentil !== 90) return json({ erro: 'percentil de maturação deve ser 80 ou 90' }, 400);
+        atrib.atribuicao = {
+          conversoes: a.conversoes.map((x) => textoSim(String(x).trim(), 80)).filter(Boolean),
+          receita: { tipo: a.receita.tipo, unidade: a.receita.unidade, base: textoSim(a.receita.base.trim(), 200) },
+          estagios, motivos_perda, maturacao_percentil: a.maturacao_percentil
+        };
+        return json({ atribuicao: atrib.atribuicao });
+      }
+      if (corpo.campanha) {
+        const cp = corpo.campanha;
+        const nome = typeof cp.nome === 'string' ? textoSim(cp.nome.trim(), 120) : '';
+        if (!nome) return json({ erro: 'nome da campanha obrigatório' }, 400);
+        const proxy = cp.proxy ? textoSim(String(cp.proxy).trim(), 100) : null;
+        const fim = cp.fim ? String(cp.fim) : null;
+        if (cp.id != null) {
+          const alvo = atrib.campanhas.find((x) => x.projeto === proj && x.id === Number(cp.id));
+          if (!alvo) return json({ erro: 'campanha não encontrada' }, 404);
+          const utmEnviado = cp.utm_campaign === undefined ? alvo.utm_campaign : (cp.utm_campaign ? String(cp.utm_campaign).trim().toLowerCase() : null);
+          if ((cp.canal !== undefined && cp.canal !== alvo.canal) || utmEnviado !== alvo.utm_campaign) {
+            return json({ erro: 'canal e utm_campaign são imutáveis; para mudar, crie outra campanha' }, 400);
+          }
+          if (fim !== null && (!DATA_RE.test(fim) || fim < alvo.inicio)) return json({ erro: 'data de fim não pode ser anterior ao início' }, 400);
+          Object.assign(alvo, { nome, proxy, fim });
+          return json(campComContatos(alvo));
+        }
+        if (!CANAIS_VALIDOS.includes(cp.canal)) return json({ erro: 'canal inválido' }, 400);
+        if (!DATA_RE.test(cp.inicio || '')) return json({ erro: 'data de início inválida' }, 400);
+        if (fim !== null && (!DATA_RE.test(fim) || fim < cp.inicio)) return json({ erro: 'data de fim não pode ser anterior ao início' }, 400);
+        // EMENDA 1 item 2: utm_campaign normalizado como origemDaVisita() e validado por regex própria (não texto())
+        const utm = cp.utm_campaign != null && String(cp.utm_campaign).trim() !== '' ? String(cp.utm_campaign).trim().toLowerCase() : null;
+        if (utm !== null && !UTM_RE.test(utm)) return json({ erro: 'utm_campaign inválido' }, 400);
+        if (utm && atrib.campanhas.some((x) => x.projeto === proj && x.utm_campaign === utm)) {
+          return json({ erro: 'já existe campanha com esse utm_campaign' }, 400);
+        }
+        const nova = { id: seqCamp++, projeto: proj, canal: cp.canal, nome, utm_campaign: utm, proxy, inicio: cp.inicio, fim, criada: new Date().toISOString() };
+        atrib.campanhas.push(nova);
+        return json(campComContatos(nova));
+      }
+      if (corpo.investimento) {
+        const iv = corpo.investimento;
+        const ch = typeof iv.chave === 'string' && iv.chave.trim() ? iv.chave.trim() : null;
+        if (ch) {
+          const existente = atrib.investimentos.find((x) => x.projeto === proj && x.chave === ch);
+          if (existente) return json(existente);
+        }
+        if (!atrib.campanhas.some((x) => x.projeto === proj && x.id === Number(iv.campanha))) return json({ erro: 'campanha inválida' }, 400);
+        if (!DATA_RE.test(iv.inicio || '') || !DATA_RE.test(iv.fim || '') || iv.fim < iv.inicio) return json({ erro: 'período do investimento inválido (fim deve ser >= início)' }, 400);
+        if (typeof iv.valor !== 'number' || !Number.isFinite(iv.valor) || iv.valor < 0) return json({ erro: 'valor inválido' }, 400);
+        const lancado_por = typeof iv.lancado_por === 'string' ? textoSim(iv.lancado_por.trim(), 80) : '';
+        if (!lancado_por) return json({ erro: 'informe seu nome' }, 400);
+        const motivo = typeof iv.motivo === 'string' && iv.motivo.trim() ? textoSim(iv.motivo.trim(), 200) : null;
+        let antigo = null;
+        if (iv.substitui != null) {
+          if (!motivo) return json({ erro: 'informe o motivo da correção' }, 400);
+          antigo = atrib.investimentos.find((x) => x.id === Number(iv.substitui) && x.projeto === proj && x.campanha === Number(iv.campanha) && x.substituido_por == null);
+          if (!antigo) return json({ erro: 'lançamento a substituir inválido' }, 400);
+        }
+        const linha = { id: seqInv++, projeto: proj, campanha: Number(iv.campanha), inicio: iv.inicio, fim: iv.fim, valor: iv.valor, lancado_por, motivo, chave: ch, lancado_em: new Date().toISOString(), substituido_por: null };
+        if (antigo) antigo.substituido_por = linha.id;
+        atrib.investimentos.push(linha);
+        return json(linha);
+      }
+    }
     if (q.method() === 'POST') { config = { ...config, ...corpo }; return json(config); }
     if (u.searchParams.get('config')) return json(config);
     if (!u.searchParams.get('projeto')) return json([{ id: 'meu-site', nome: 'Meu site', sessoes: 8840 }, { id: 'outro', nome: 'Outro', sessoes: 3 }]);
@@ -362,6 +470,208 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.equal(coletas.length, 0, 'o mapa não conta visita');
   await t.c.close();
   REL.site = salvo;
+}
+
+// 12) atribuição e investimento (Contrato + EMENDA 1 itens 9, 10 e 11): dados em ?demo, configuração vazia
+//     ("Atribuição não configurada", sem contatos), campanhas (criar/editar com canal e utm_campaign só leitura),
+//     investimentos (chave UUID reaproveitada em falha, correção com motivo obrigatório e histórico riscado), sem innerHTML
+{
+  // ?demo traz dados equivalentes em gerarDemo()
+  const cDemo = await navegador.newContext();
+  const pgDemo = await cDemo.newPage();
+  await pgDemo.goto(PAINEL + '?demo');
+  await pgDemo.click('text=Configurações'); await pgDemo.waitForTimeout(200);
+  const secDemo = pgDemo.locator('#atribuicao');
+  assert.ok(await secDemo.isVisible(), 'bloco visível no modo demo');
+  assert.equal(await secDemo.locator('.atrib-vazia').count(), 0, 'demo já vem configurado');
+  assert.equal(await secDemo.locator('.atrib-sem-prazo').count(), 0, 'demo já traz guardar_atribuicao_dias ligado');
+  assert.equal(await secDemo.locator('input[name=guardar_atribuicao_dias]').inputValue(), '730');
+  assert.match(await secDemo.locator('.atrib-retencao').textContent(), /página de transparência/);
+  assert.equal(await secDemo.locator('select[name=receita_tipo]').inputValue(), 'liquida');
+  assert.match(await secDemo.locator('textarea[name=conversoes]').inputValue(), /Compra concluída/);
+  assert.match(await secDemo.locator('.atrib-campanhas').textContent(), /encerrada/, 'campanha com fim < hoje no demo');
+  assert.match(await secDemo.locator('.atrib-campanhas').textContent(), /ativa/, 'campanha em aberto no demo');
+  assert.match(await secDemo.locator('.atrib-campanhas').textContent(), /Contatos/, 'demo configurado mostra contatos');
+  assert.equal(await secDemo.locator('.atrib-investimentos tr.substituido').count(), 1, 'substituído visível no demo');
+  assert.match(await secDemo.locator('.atrib-investimentos').textContent(), /Valor final da fatura/, 'motivo da correção no demo');
+  const riscadoDemo = await secDemo.locator('.atrib-investimentos tr.substituido td').first()
+    .evaluate((el) => getComputedStyle(el).textDecorationLine);
+  assert.ok(riscadoDemo.includes('line-through'), 'substituído aparece riscado no demo');
+  await secDemo.getByText('Salvar atribuição').click();
+  assert.match(await secDemo.locator('.atrib-regras').textContent(), /Modo demonstração/);
+  await cDemo.close();
+
+  // API simulada seguindo o contrato + EMENDA 1 (?projeto=X&atribuicao=1)
+  const t = await abrir();
+  await entrar(t.pg);
+  await t.pg.click('text=Configurações'); await t.pg.waitForTimeout(300);
+  assert.ok(t.pedidos.some((p) => p.metodo === 'GET' && p.params.projeto === 'meu-site' && p.params.atribuicao === '1'), 'buscou atribuicao=1');
+  const sec = t.pg.locator('#atribuicao');
+
+  // 12a) EMENDA 1 item 11: configuração vazia mostra "Atribuição não configurada" e não mostra contatos
+  assert.match(await sec.textContent(), /Atribuição não configurada/, 'aviso quando atribuicao vem vazia');
+  assert.equal(await sec.locator('.atrib-sem-prazo').count(), 0, 'sem aviso de prazo enquanto atribuição não está configurada');
+  assert.equal(await sec.locator('input[name=guardar_atribuicao_dias]').getAttribute('placeholder'), '730', 'sugestão 730');
+  assert.ok(await sec.locator('button:text-is("Lançar investimento")').isDisabled(), 'sem campanha não lança investimento');
+
+  // cria uma campanha enquanto ainda não configurado: contatos continuam ocultos
+  await sec.locator('select[name=campanha_canal]').selectOption('social');
+  await sec.locator('input[name=campanha_nome]').fill('Campanha Verão');
+  await sec.locator('input[name=utm_campaign]').fill('verao-2020');
+  await sec.locator('input[name=proxy]').fill('/verao');
+  await sec.locator('input[name=campanha_inicio]').fill('2020-01-05');
+  await sec.locator('input[name=campanha_fim]').fill('2020-02-05');
+  await sec.getByText('Criar campanha').click(); await t.pg.waitForTimeout(200);
+  assert.deepEqual(t.ultimo().corpo, {
+    campanha: { canal: 'social', nome: 'Campanha Verão', utm_campaign: 'verao-2020', proxy: '/verao', inicio: '2020-01-05', fim: '2020-02-05' }
+  });
+  assert.match(await sec.locator('.atrib-campanhas tbody tr').nth(0).textContent(), /encerrada/, 'fim < hoje mostra encerrada');
+  assert.match(await sec.textContent(), /Atribuição não configurada/, 'continua não configurada');
+  assert.ok(!/contatos/i.test(await sec.textContent()), 'não mostra contatos com configuração vazia');
+
+  // salvar com conversoes vazia mantém "Atribuição não configurada" e sem contatos
+  await sec.locator('textarea[name=conversoes]').fill('');
+  await sec.locator('input[name=receita_base]').fill('Pedido pago');
+  await sec.getByText('Salvar atribuição').click(); await t.pg.waitForTimeout(200);
+  assert.match(await sec.textContent(), /Atribuição não configurada/);
+  assert.ok(!/contatos/i.test(await sec.textContent()));
+
+  // erro 400 do servidor aparece em português; configuração válida salva, some o aviso e aparecem os contatos
+  await sec.locator('textarea[name=estagios]').fill('contato\nproposta\nfechado');
+  await sec.getByText('Salvar atribuição').click(); await t.pg.waitForTimeout(200);
+  assert.match(await sec.locator('.atrib-regras').textContent(), /fechado e perdido/);
+
+  await sec.locator('textarea[name=conversoes]').fill('Pediu orçamento\nClicou no WhatsApp\n');
+  await sec.locator('select[name=receita_tipo]').selectOption('comissao');
+  await sec.locator('select[name=receita_unidade]').selectOption('contrato');
+  await sec.locator('input[name=receita_base]').fill('10% do contrato fechado');
+  await sec.locator('textarea[name=estagios]').fill('novo\nqualificado\nproposta\nfechado\nperdido');
+  await sec.locator('textarea[name=motivos_perda]').fill('Preço\nPrazo\nSem resposta');
+  await sec.locator('select[name=maturacao_percentil]').selectOption('90');
+  await sec.getByText('Salvar atribuição').click(); await t.pg.waitForTimeout(200);
+  const postRegra = t.pedidos.filter((p) => p.metodo === 'POST').at(-1);
+  assert.deepEqual(postRegra.params, { projeto: 'meu-site', atribuicao: '1' });
+  assert.deepEqual(postRegra.corpo, {
+    atribuicao: {
+      conversoes: ['Pediu orçamento', 'Clicou no WhatsApp'],
+      receita: { tipo: 'comissao', unidade: 'contrato', base: '10% do contrato fechado' },
+      estagios: ['novo', 'qualificado', 'proposta', 'fechado', 'perdido'],
+      motivos_perda: ['Preço', 'Prazo', 'Sem resposta'],
+      maturacao_percentil: 90
+    }
+  });
+  assert.match(await sec.locator('.atrib-regras').textContent(), /Atribuição salva/);
+  assert.equal(await sec.locator('.atrib-vazia').count(), 0, 'aviso de não configurada some');
+  assert.match(await sec.locator('.atrib-campanhas').textContent(), /Contatos/, 'configurada passa a mostrar contatos');
+
+  // 12a.2) EMENDA 2 item 15: desligado com atribuição configurada mostra o aviso exato; salva 30..3650 ou null via POST { guardar_atribuicao_dias }
+  assert.ok((await sec.locator('.atrib-retencao').textContent()).includes(
+    'Sem esse prazo, a origem some junto com as medições e o ROI de ciclos longos fica incompleto.'), 'aviso com atribuição configurada e prazo desligado');
+  assert.match(await sec.locator('.atrib-retencao').textContent(), /Guardar a origem das visitas por \(dias\)/);
+  assert.match(await sec.locator('.atrib-retencao').textContent(), /página de transparência do site/);
+  await sec.locator('input[name=guardar_atribuicao_dias]').fill('15');
+  await sec.getByText('Salvar prazo').click(); await t.pg.waitForTimeout(200);
+  assert.match(await sec.locator('.atrib-retencao').textContent(), /30 a 3650/, 'fora de 30..3650 mostra erro 400');
+  await sec.locator('input[name=guardar_atribuicao_dias]').fill('730');
+  await sec.getByText('Salvar prazo').click(); await t.pg.waitForTimeout(200);
+  assert.deepEqual(t.ultimo().corpo, { guardar_atribuicao_dias: 730 });
+  assert.equal(await sec.locator('.atrib-sem-prazo').count(), 0, 'aviso some depois de ligar o prazo');
+  await sec.locator('input[name=guardar_atribuicao_dias]').fill('');
+  await sec.getByText('Salvar prazo').click(); await t.pg.waitForTimeout(200);
+  assert.deepEqual(t.ultimo().corpo, { guardar_atribuicao_dias: null });
+  assert.equal(await sec.locator('.atrib-sem-prazo').count(), 1, 'vazio desliga e volta o aviso');
+  await sec.locator('input[name=guardar_atribuicao_dias]').fill('365');
+  await sec.getByText('Salvar prazo').click(); await t.pg.waitForTimeout(200);
+  assert.deepEqual(t.ultimo().corpo, { guardar_atribuicao_dias: 365 });
+
+  // 12b) campanhas + EMENDA 1 item 9: utm duplicado, XSS sem innerHTML, e edição com canal/utm_campaign só leitura
+  await sec.locator('input[name=campanha_nome]').fill('Duplicada');
+  await sec.locator('input[name=utm_campaign]').fill('VERAO-2020');
+  await sec.locator('input[name=campanha_inicio]').fill('2026-01-01');
+  await sec.getByText('Criar campanha').click(); await t.pg.waitForTimeout(200);
+  assert.match(await sec.locator('.atrib-campanhas').textContent(), /utm_campaign/);
+
+  await sec.locator('select[name=campanha_canal]').selectOption('offline');
+  await sec.locator('input[name=campanha_nome]').fill('Panfleto <img src=x onerror="window.__xss=1">');
+  await sec.locator('input[name=utm_campaign]').fill('');
+  await sec.locator('input[name=proxy]').fill('QR balcão <b>1</b>');
+  await sec.locator('input[name=campanha_inicio]').fill('2026-06-01');
+  await sec.locator('input[name=campanha_fim]').fill('');
+  await sec.getByText('Criar campanha').click(); await t.pg.waitForTimeout(200);
+  assert.equal(t.ultimo().corpo.campanha.utm_campaign, null);
+  assert.equal(t.ultimo().corpo.campanha.fim, null);
+  assert.match(await sec.locator('.atrib-campanhas tbody tr').nth(1).textContent(), /ativa/);
+  assert.equal(await t.pg.evaluate(() => window.__xss), undefined, 'campanha maliciosa não executou HTML');
+
+  // editar campanha existente: canal e utm_campaign ficam só leitura com explicação "para mudar, crie outra campanha"
+  await sec.locator('.atrib-campanhas tbody tr').nth(0).getByText('Editar').click();
+  assert.ok(await sec.locator('select[name=campanha_canal]').isDisabled(), 'canal só leitura ao editar');
+  assert.notEqual(await sec.locator('input[name=utm_campaign]').getAttribute('readonly'), null, 'utm_campaign só leitura ao editar');
+  assert.match(await sec.locator('.atrib-campanhas').textContent(), /para mudar, crie outra campanha/, 'texto explicativo visível');
+  await sec.getByText('Cancelar edição').click();
+  assert.ok(!(await sec.locator('select[name=campanha_canal]').isDisabled()), 'canal volta a ser editável ao cancelar');
+  assert.equal(await sec.locator('input[name=utm_campaign]').getAttribute('readonly'), null, 'utm_campaign volta a ser editável ao cancelar');
+
+  await sec.locator('.atrib-campanhas tbody tr').nth(0).getByText('Editar').click();
+  await sec.locator('input[name=campanha_nome]').fill('Campanha Verão (ajustada)');
+  await sec.locator('input[name=campanha_fim]').fill('2099-12-31');
+  await sec.getByText('Salvar campanha').click(); await t.pg.waitForTimeout(200);
+  assert.equal(t.ultimo().corpo.campanha.id, 1);
+  assert.equal(t.ultimo().corpo.campanha.canal, 'social');
+  assert.equal(t.ultimo().corpo.campanha.utm_campaign, 'verao-2020');
+  assert.equal(t.ultimo().corpo.campanha.nome, 'Campanha Verão (ajustada)');
+  assert.match(await sec.locator('.atrib-campanhas tbody tr').nth(0).textContent(), /Campanha Verão \(ajustada\).*ativa/);
+
+  // 12c) investimentos + EMENDA 1 item 10: chave = crypto.randomUUID() reaproveitada em falha; correção exige motivo
+  await sec.locator('select[name=investimento_campanha]').selectOption('1');
+  await sec.locator('input[name=investimento_inicio]').fill('2026-06-10');
+  await sec.locator('input[name=investimento_fim]').fill('2026-06-01');
+  await sec.locator('input[name=investimento_valor]').fill('500');
+  await sec.locator('input[name=lancado_por]').fill('Equipe');
+  await sec.getByText('Lançar investimento').click(); await t.pg.waitForTimeout(200);
+  assert.match(await sec.locator('.atrib-investimentos').textContent(), /período/);
+  const chave1 = t.ultimo().corpo.investimento.chave;
+  assert.match(chave1, UUID_RE, 'lançamento manda chave UUID');
+
+  // repetir o envio após falha reaproveita a mesma chave
+  await sec.locator('input[name=investimento_fim]').fill('2026-06-30');
+  await sec.getByText('Lançar investimento').click(); await t.pg.waitForTimeout(200);
+  assert.deepEqual(t.ultimo().corpo, {
+    investimento: { campanha: 1, inicio: '2026-06-10', fim: '2026-06-30', valor: 500, lancado_por: 'Equipe', chave: chave1 }
+  });
+  assert.equal(await sec.locator('.atrib-investimentos tbody tr').count(), 1);
+  assert.equal(await sec.locator('.atrib-investimentos tr.substituido').count(), 0);
+
+  // corrigir o lançamento #1 -> campo motivo obrigatório, chave nova (e reaproveitada se falhar), antigo riscado
+  await sec.locator('.atrib-investimentos tbody tr').nth(0).getByText('Corrigir').click();
+  assert.ok(await sec.locator('.atrib-investimentos .config-aviso').isVisible(), 'aviso de correção visível');
+  assert.ok(await sec.locator('input[name=investimento_motivo]').isVisible(), 'campo motivo aparece na correção');
+  assert.notEqual(await sec.locator('input[name=investimento_motivo]').getAttribute('required'), null, 'motivo é obrigatório');
+  assert.ok(await sec.locator('select[name=investimento_campanha]').isDisabled(), 'campanha travada na correção');
+
+  // motivo só com espaços falha no servidor e reaproveita a chave da correção ao repetir
+  await sec.locator('input[name=investimento_valor]').fill('750.50');
+  await sec.locator('input[name=lancado_por]').fill('Coordenação');
+  await sec.locator('input[name=investimento_motivo]').fill('   ');
+  await sec.getByText('Salvar correção').click(); await t.pg.waitForTimeout(200);
+  assert.match(await sec.locator('.atrib-investimentos').textContent(), /motivo/);
+  const chaveCorr = t.ultimo().corpo.investimento.chave;
+  assert.match(chaveCorr, UUID_RE);
+  assert.notEqual(chaveCorr, chave1, 'novo formulário gera nova chave');
+
+  await sec.locator('input[name=investimento_motivo]').fill('Nota fiscal ajustada');
+  await sec.getByText('Salvar correção').click(); await t.pg.waitForTimeout(200);
+  assert.deepEqual(t.ultimo().corpo, {
+    investimento: { substitui: 1, campanha: 1, inicio: '2026-06-10', fim: '2026-06-30', valor: 750.5, lancado_por: 'Coordenação', motivo: 'Nota fiscal ajustada', chave: chaveCorr }
+  });
+  assert.equal(await sec.locator('.atrib-investimentos tbody tr').count(), 2, 'histórico mantém o antigo e o novo');
+  assert.equal(await sec.locator('.atrib-investimentos tr.substituido').count(), 1, 'antigo marcado como substituído');
+  assert.equal(await sec.locator('.atrib-investimentos tr.substituido button').count(), 0, 'substituído não pode ser corrigido de novo');
+  const decoracao = await sec.locator('.atrib-investimentos tr.substituido td').first()
+    .evaluate((el) => getComputedStyle(el).textDecorationLine);
+  assert.ok(decoracao.includes('line-through'), 'substituído fica riscado');
+  assert.match(await sec.locator('.atrib-investimentos tbody tr').nth(1).textContent(), /750,50.*Coordenação.*Nota fiscal ajustada.*vigente/);
+  await t.c.close();
 }
 
 await navegador.close();

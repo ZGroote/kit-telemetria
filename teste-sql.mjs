@@ -220,9 +220,110 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   assert.deepEqual((await verificar('pouco')).alertas, [], 'menos de 100 visitas: sem alerta');
 }
 
+// atribuição: identidade imutável, escopo por projeto, idempotência e correção concorrente.
+{
+  await db.exec("insert into projetos(id,nome) values ('outro-projeto','Outro')");
+  const camp = await um(`select campanha_salvar('teste',null,'social','Campanha antiga','camp-atrib','QR',current_date-20,current_date-5) x`);
+  const campanha = camp.x;
+  await assert.rejects(db.query(`insert into investimentos(projeto,campanha,inicio,fim,valor,lancado_por,chave) values ('outro-projeto',$1,current_date,current_date,1,'Teste','fk')`, [campanha.id]), /foreign key/i, 'campanha não pode ser usada por outro projeto');
+  await assert.rejects(db.query(`select campanha_salvar('teste',$1,'busca','Nome','camp-atrib',null,current_date-20,null)`, [campanha.id]), /imutaveis/i);
+  await assert.rejects(db.query(`select campanha_salvar('teste',$1,'social','Nome','utm-diferente',null,current_date-20,current_date-5)`, [campanha.id]), /imutaveis/i, 'utm_campaign também é imutável');
+  await assert.rejects(db.query(`select investimento_lancar('teste',$1,current_date-10,current_date-8,100,'Teste',null,null,null)`, [campanha.id]), /chave obrigatoria/, 'sem chave não lança');
+  const original = await um(`select investimento_lancar('teste',$1,current_date-10,current_date-8,100,'Teste',null,null,'chave-atrib') x`, [campanha.id]);
+  const mesmo = await um(`select investimento_lancar('teste',$1,current_date-10,current_date-8,100,'Teste',null,null,'chave-atrib') x`, [campanha.id]);
+  assert.equal(mesmo.x.id, original.x.id, 'reenvio idempotente devolve a linha existente');
+  await assert.rejects(db.query(`select investimento_lancar('teste',$1,current_date-10,current_date-8,999,'Teste',null,null,'chave-atrib')`, [campanha.id]), /chave ja usada/, 'mesma chave com outro valor é conflito, não sucesso');
+  await assert.rejects(db.query(`select investimento_lancar('teste',$1,current_date-10,current_date-8,100,'Outra pessoa',null,null,'chave-atrib')`, [campanha.id]), /chave ja usada/, 'mesma chave com outro autor também');
+  await assert.rejects(db.query(`insert into investimentos(projeto,campanha,inicio,fim,valor,lancado_por) values ('teste',$1,current_date,current_date,1,'x')`, [campanha.id]), /null/i, 'chave obrigatória no esquema');
+  const corrigir = () => um(`select investimento_lancar('teste',$1,current_date-10,current_date-8,120,'Teste',$2,'ajuste','correcao-' || $3) x`, [campanha.id, original.x.id, Math.random().toString(36).slice(2)]);
+  const correcoes = await Promise.allSettled([corrigir(), corrigir()]);
+  assert.equal(correcoes.filter((x) => x.status === 'fulfilled').length, 1, 'uma correção concorrente vence');
+  assert.equal((await um('select count(*)::int n from investimentos where projeto=$1 and substituido_por is null', ['teste'])).n, 1);
+  // R$ 100 em 3 dias: cada dia leva 33,33
+  const tres = (await um(`select investimento_lancar('teste',$1,current_date-200,current_date-198,100,'Teste',null,null,'tres-dias') x`, [campanha.id])).x;
+  assert.equal(Number((await um(`select investimento_periodo('teste',current_date-199,current_date-199) x`)).x[0].valor), 33.33, 'rateio fracionário');
+  assert.ok(tres.id);
+  assert.ok((await db.query(`select investimento_periodo('teste',current_date-30,current_date) x`)).rows[0].x.some((x) => x.campanha === campanha.id), 'investimento aparece sem exigir visitas');
+  // rateio: R$ 120 em 3 dias; um período que pega 1 dia leva R$ 40 (e diz que foi rateado)
+  const umDia = (await um(`select investimento_periodo('teste',current_date-10,current_date-10) x`)).x.find((x) => x.campanha === campanha.id);
+  assert.deepEqual([Number(umDia.valor), umDia.rateado], [40, true], 'rateio por dias');
+  const doisDias = (await um(`select investimento_periodo('teste',current_date-9,current_date) x`)).x.find((x) => x.campanha === campanha.id);
+  assert.equal(Number(doisDias.valor), 80, 'interseção parcial no fim');
+  for (const f of ['investimento_periodo', 'campanhas_periodo']) {
+    await assert.rejects(db.query(`select ${f}('teste',current_date,current_date-5)`), /periodo invalido/, `${f}: período invertido é recusado (nunca valor negativo)`);
+    await assert.rejects(db.query(`select ${f}('teste',null,current_date)`), /periodo invalido/, `${f}: período sem data é recusado`);
+  }
+
+  await db.query(`update projetos set atribuicao=$1::jsonb where id='teste'`, [JSON.stringify({ conversoes: ['lead', 'orcamento'] })]);
+  await db.exec(`update projetos set eventos_desde = now() - interval '400 days' where id='teste'`);   // projeto antigo
+  await db.exec(`update projetos set guardar_atribuicao_dias=730 where id='teste'`);
+  const dia = (n) => `now() - interval '${n} days'`;
+  await db.exec(`insert into eventos(projeto,sessao,tipo,caminho,dados,criado) values
+    ('teste','atrib-s1','view','/','{"campanha":"camp-atrib"}',${dia(2)}),
+    ('teste','atrib-s1','view','/segunda','{"campanha":"outra-campanha"}',${dia(1)}),
+    ('teste','atrib-s1','goal','/','{"nome":"lead"}',${dia(1)}),
+    ('teste','atrib-s1','goal','/','{"nome":"orcamento"}',${dia(1)}),
+    ('teste','atrib-s2','view','/','{"campanha":"camp-atrib"}',${dia(12)}),
+    ('teste','atrib-s2','view','/segunda','{"campanha":"outra-campanha"}',${dia(1)}),
+    ('teste','atrib-s2','goal','/','{"nome":"lead"}',${dia(1)}),
+    ('teste','atrib-s3','view','/','{"campanha":"camp-atrib"}',${dia(2)}),
+    ('teste','atrib-s3','goal','/','{"nome":"crm","props":{"origem":"crm"}}',${dia(1)})`);
+  const metricas = await um(`select campanhas_periodo('teste',current_date-4,current_date) x`);
+  const m = metricas.x.campanhas.find((x) => x.campanha === campanha.id);
+  assert.equal(m.visitas, 2, 'visita atribuída pela primeira view, inclusive se outra view muda utm; duas metas não contam a visita duas vezes');
+  assert.equal(m.contatos, 1, 'goal CRM não conta e conversão conta na data do goal');
+  assert.equal(m.contatos_pos_campanha, 1, 'contato posterior ao fim mantém a campanha original');
+  // A faxina curta remove os eventos, mas a origem e as metas seguem na retenção declarada para atribuição.
+  await db.exec(`update projetos set guardar_dias=1 where id='teste'; update sais set dia=dia-1`);
+  await porteiro('teste','5.5.5.5','faxina');
+  assert.equal((await um(`select count(*)::int n from eventos where projeto='teste' and sessao like 'atrib-s%'`)).n, 0, 'faxina remove eventos vencidos');
+  const aposFaxina = await um(`select campanhas_periodo('teste',current_date-4,current_date) x`);
+  const retido = aposFaxina.x.campanhas.find((x) => x.campanha === campanha.id);
+  assert.equal(retido.visitas, m.visitas, 'faxina não altera visitas atribuídas');
+  assert.equal(retido.contatos, m.contatos, 'faxina não altera contatos atribuídos');
+  assert.equal(metricas.x.cobertura.estado, 'completa');
+
+  // safra: a visita conta no período em que ENTROU, com os contatos que vieram depois (até hoje); pós-campanha é
+  // decidido pela 1ª meta da visita, não pela última
+  const safra = (await um(`select campanha_salvar('teste',null,'busca','Safra','safra26',null,current_date-60,current_date-30) x`)).x;
+  const sp = (d, h) => `((current_date-${d})::timestamp + interval '${h} hours') at time zone 'America/Sao_Paulo'`;
+  await db.exec(`insert into eventos(projeto,sessao,tipo,caminho,dados,criado) values
+    ('teste','safra-s1','view','/','{"campanha":"safra26","entrada":1}',${sp(40, 10)}),
+    ('teste','safra-s1','goal','/','{"nome":"lead"}',now()),
+    ('teste','safra-s2','view','/','{"campanha":"safra26","entrada":1}',${sp(40, 11)}),
+    ('teste','safra-s2','goal','/','{"nome":"lead"}',${sp(35, 9)}),
+    ('teste','safra-s2','goal','/','{"nome":"orcamento"}',${sp(1, 9)}),
+    ('teste','safra-s3','view','/','{"campanha":"safra26","entrada":1}',${sp(21, 23.5)})`);
+  const periodo = async (a, b) => (await um(`select campanhas_periodo('teste',current_date-${a},current_date-${b}) x`)).x.campanhas.find((x) => x.campanha === safra.id);
+  assert.deepEqual(await periodo(45, 35), { campanha: safra.id, visitas: 2, contatos: 2, contatos_pos_campanha: 1 },
+    'visita de um mês com contato no outro conta na safra da entrada; 1ª meta durante a campanha não é pós-campanha');
+  assert.equal((await periodo(5, 0)).contatos, 0, 'o contato não conta de novo no mês em que aconteceu');
+  // meia-noite em São Paulo: 23h30 de lá é o dia anterior, mesmo já sendo o dia seguinte em UTC
+  assert.equal((await periodo(21, 21)).visitas, 1, '23h30 em São Paulo conta no próprio dia');
+  assert.equal((await periodo(20, 20)).visitas, 0, 'e não no dia seguinte (UTC)');
+
+  // cobertura: sem prazo é "desligada"; ligado há pouco, o período anterior aos eventos guardados é "parcial"
+  await db.exec(`insert into campanhas(projeto,canal,nome,utm_campaign,inicio) values ('outro-projeto','social','X','x1',current_date)`);
+  const cob = async (d) => (await um(`select campanhas_periodo('outro-projeto',current_date-${d},current_date) x`)).x.cobertura;
+  assert.equal((await cob(30)).estado, 'desligada', 'sem prazo, zero não quer dizer sem visitas');
+  await db.exec(`update projetos set guardar_dias=10, eventos_desde = now() - interval '10 days' where id='outro-projeto'; update projetos set guardar_atribuicao_dias=30 where id='outro-projeto'`);
+  assert.equal((await cob(30)).estado, 'parcial', 'os eventos só tinham 10 dias quando o prazo foi ligado');
+  assert.equal((await cob(5)).estado, 'completa');
+  // desligada: nenhum número, nem o que ainda não foi apagado
+  await db.exec(`update projetos set guardar_atribuicao_dias=null where id='outro-projeto'`);
+  assert.deepEqual((await um(`select campanhas_periodo('outro-projeto',current_date-5,current_date) x`)).x,
+    { cobertura: { estado: 'desligada', desde: null, metas: null }, campanhas: null }, 'desligada não devolve números');
+  // coleta de metas desligada: contatos desconhecidos (null), não zero
+  await db.exec(`update projetos set config = config || '{"metas": false}' where id='teste'`);
+  const semMetas = (await um(`select campanhas_periodo('teste',current_date-45,current_date-35) x`)).x;
+  assert.equal(semMetas.cobertura.metas, false);
+  assert.equal(semMetas.campanhas.find((x) => x.campanha === safra.id).contatos, null, 'sem metas coletadas, contatos null');
+  await db.exec(`update projetos set config = config - 'metas' where id='teste'`);
+}
+
 // ninguém de fora executa as funções
 for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado', 'campos_erros',
-  'alertas_verificar', 'alertas_confirmar']) {
+  'alertas_verificar', 'alertas_confirmar', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'campanha_salvar']) {
   const { rows } = await db.query(`select has_function_privilege('anon', p.oid, 'execute') ok from pg_proc p where proname = $1`, [f]);
   assert.equal(rows[0].ok, false, `anon não pode executar ${f}`);
 }

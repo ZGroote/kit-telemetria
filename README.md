@@ -14,7 +14,7 @@ Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratu
 ![Sem guardar IP](https://img.shields.io/badge/IP-n%C3%A3o%20%C3%A9%20gravado-brightgreen)
 ![Supabase grátis](https://img.shields.io/badge/custo-plano%20gr%C3%A1tis%20do%20Supabase-3ecf8e)
 ![Script de 1 linha](https://img.shields.io/badge/site-1%20linha%20de%20script-orange)
-[![Script até 8 KB compactado](https://img.shields.io/badge/script-at%C3%A9%208%20KB%20gzip-brightgreen)](teste-sdk.mjs)
+[![Script até 10 KB compactado](https://img.shields.io/badge/script-at%C3%A9%2010%20KB%20gzip-brightgreen)](teste-sdk.mjs)
 [![Roda em até 50 ms](https://img.shields.io/badge/execu%C3%A7%C3%A3o-at%C3%A9%2050%20ms-brightgreen)](teste-sdk.mjs)
 [![Script sem dependências](https://img.shields.io/badge/depend%C3%AAncias-0-brightgreen)](teste-sdk.mjs)
 
@@ -485,7 +485,7 @@ Toda tabela tem **Exportar CSV**, que abre certo no Excel.
 
 | No painel | Significado |
 |---|---|
-| **Visitas** | Uma aba aberta no site. Fechou a aba e voltou depois = nova visita. |
+| **Visitas** | Uma aba aberta no site. Fechou a aba e voltou depois, ficou 30 minutos parada ou chegou por outra campanha (outro `utm_*` ou clique de anúncio) = nova visita. A que começa depois de 30 minutos parada entra sem campanha nem site anterior. |
 | **Visitantes únicos** | Pessoas diferentes em cada dia, somadas no período. Sem cookie, a mesma pessoa em dias diferentes conta uma vez por dia (veja seção 7). "—" = sem dado (coletado antes da v2), não zero. |
 | **Porcentagens** | Sempre com o n ao lado: `42,9% (3 de 7)`. Com "~" na frente, a base tem menos de 30 visitas: é uma pista, não uma conclusão. |
 | **Páginas abertas** | Total de páginas carregadas (inclui troca de rota em React/Next). |
@@ -520,12 +520,66 @@ seu CRM e conta como meta **da visita que trouxe a pessoa**, com valor, para a f
      -d '{"visita":"CODIGO","nome":"contrato assinado","valor":4800}' \
      "https://SEU-ID.supabase.co/functions/v1/relatorio?projeto=meu-site&resultado=1"
    ```
-   Responde `404` se a visita não existe (código errado ou já apagado pela retenção).
+   Responde `404` se a visita não existe (já apagada pela retenção) e `422` se o código foi copiado errado: o código
+   termina num dígito verificador (`…-x`) que pega a troca de um caractere e a inversão de dois vizinhos (menos a de
+   "0z" com "z0", limite da conta). Maiúsculas e
+   espaços em volta não atrapalham.
+
+**Contato pelo WhatsApp:** ponha `data-tel-visita` no link do WhatsApp do site (`wa.me` ou `whatsapp.com`). No clique, o código da visita entra no
+fim do texto inicial da conversa ("Código da visita: …"; para trocar o rótulo, use `data-tel-visita="Seu código:"`).
+O atendente copia o código para o campo do CRM ao abrir o contato. A pessoa pode apagar o código antes de enviar.
+
+```html
+<a href="https://wa.me/5500000000000?text=Oi%2C%20quero%20saber%20mais" data-tel-visita>Falar no WhatsApp</a>
+```
 
 No painel, cada resultado aparece em **Metas** com o valor somado, e a tabela **Fontes** ganha a coluna **Valor**.
 **Privacidade:** sozinho, o código da visita não identifica ninguém; guardado no CRM ao lado do nome e do e-mail,
 passa a ser dado pessoal. Avise no formulário (ex.: "usamos o registro desta visita para saber como você nos
 encontrou") e cite na política de privacidade.
+
+### Atribuição e investimento: de onde veio a receita (opcional, em construção)
+
+Para comparar o que cada campanha custou com os contatos que trouxe, configure em **Configurações → Atribuição e
+investimento**:
+
+- **Regras do negócio**: quais metas contam como contato (sem nenhuma, a atribuição fica "não configurada" e não
+  conta contatos), o tipo de receita (bruta, líquida ou comissão), estágios (sempre com "fechado" e "perdido") e
+  motivos de perda.
+- **Campanhas**: canal, nome, `utm_campaign` e o meio físico (QR, link curto, telefone, cupom), com início e fim. A
+  `utm_campaign` e o canal não mudam depois de criados; para mudar, crie outra campanha, e assim as visitas antigas
+  não trocam de campanha. Evite datas e números longos na `utm_campaign` (`natal26`, não `natal-2026-12-24`): a
+  coleta os mascara, e o cadastro recusa.
+- **Investimentos**: valor por campanha e período. Uma correção vira um lançamento novo com motivo, e o anterior fica
+  no histórico. No relatório, um período que corta o lançamento recebe a parte proporcional aos dias. Cada
+  lançamento leva uma `chave`: reenviar o mesmo lançamento (a internet caiu no meio) não duplica, e a mesma chave
+  com outro valor ou outro autor é recusada (`409`), em vez de devolver o lançamento antigo como se fosse o novo.
+- **Guardar a origem das visitas por**: veja "Retenção da atribuição" na seção 9. Sem esse prazo, a origem some
+  junto com as medições.
+
+Como as contas são feitas:
+
+- **Por safra.** O período escolhe as visitas pela data em que **entraram** no site (no fuso de São Paulo), e conta
+  os contatos dessas visitas até hoje, mesmo que o contato tenha vindo no mês seguinte. Assim a visita de novembro
+  com contato em dezembro conta em novembro, uma vez só.
+- **Contato** é a primeira meta configurada que a visita atingiu. Se essa primeira meta veio depois do fim da
+  campanha, ele continua contando para ela, marcado como pós-campanha. A meta que vem do CRM ("Ligar com o CRM")
+  nunca conta como contato do site.
+- **A entrada da visita** é a página que o script marca como a primeira, mesmo quando os envios chegam fora de ordem.
+- Visitas de antes do início cadastrado contam para a campanha (vieram daquela `utm_campaign`). Mudar o fim da
+  campanha recalcula o pós-campanha de todo o histórico.
+- **Cobertura.** Com o prazo desligado, ou com um período anterior ao que ficou guardado, o relatório diz
+  "desligada" (sem nenhum número) ou "parcial", em vez de mostrar zero como se fosse "nenhuma visita". O que a
+  limpeza apagou não volta a contar como guardado, nem se o prazo aumentar depois. Desligar o prazo apaga a origem
+  das visitas na hora. Com a coleta de metas desligada, os contatos aparecem como desconhecidos, não como zero. A
+  cobertura diz o que ficou guardado, não prova que toda visita foi coletada.
+- O clique de anúncio (`gclid`, `fbclid`…) é guardado só pelo nome, nunca pelo valor: dois anúncios com as mesmas
+  UTMs não se distinguem. Use `utm_content` para separá-los.
+
+A tabela de decisão com receita, CAC e ROI por campanha é a próxima etapa.
+
+**Uma instância por cliente.** A chave do painel abre todos os projetos da instalação. Use uma instalação
+(Supabase ou servidor) por cliente, e nunca a mesma para clientes diferentes.
 
 ### Alertas: o kit avisa quando algo muda de verdade (opcional)
 
@@ -614,6 +668,7 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 - Configurações: `GET ?projeto=loja&config=1` lê; `POST ?projeto=loja` com `{ origens, guardar_dias, config, alertas }` (JSON) salva. Os dois exigem a mesma chave. `alertas` é `{ webhook, painel }` (`webhook` vazio desliga).
 - Teste dos alertas: `POST ?projeto=loja&alertas=teste` manda uma mensagem ao webhook salvo.
 - Resultado do CRM: `POST ?projeto=loja&resultado=1` com `{ visita, nome, valor }` (veja "Ligar com o CRM").
+- Atribuição: `GET ?projeto=loja&atribuicao=1` devolve `{ atribuicao, guardar_atribuicao_dias, campanhas, investimentos }`; `POST ?projeto=loja&atribuicao=1` com exatamente um de `{ atribuicao }`, `{ guardar_atribuicao_dias }`, `{ campanha }` ou `{ investimento }` (`chave` obrigatória: o reenvio igual devolve o mesmo lançamento e outro conteúdo com a mesma chave dá `409`; `substitui` e `motivo` para corrigir; `valor` em número, arredondado a centavos).
 
 O JSON traz `resumo`, `anterior`, `pessoas` (null se a identificação opcional estiver desligada), `por_dia`, `fontes`, `campanhas`, `dispositivos`, `paginas`, `vitals`,
 `secoes`, `cliques`, `nunca_clicados`, `funil`, `entradas_funil`, `goals`, `eventos`, `erros`, `entradas`, `funil_por_entrada`,
@@ -700,6 +755,14 @@ jurídico do site.
 
 **Limpeza automática.** Uma vez por dia (na primeira visita do dia), o kit apaga os eventos mais antigos que
 `guardar_dias` de cada projeto (padrão 400 dias). Para mudar: Configurações → Guardar dados por.
+
+**Retenção da atribuição (opcional).** Uma venda pode fechar meses depois da visita, e a limpeza acima apaga junto a
+informação de onde a visita veio. Com **Guardar a origem das visitas por** ligado (Configurações → Atribuição e
+investimento; de 30 a 3.650 dias, sugestão 730), o kit guarda à parte, por esse prazo, só a entrada de cada visita
+(quando, fonte, meio, campanha e página de entrada) e as metas que ela atingiu, sem visitante, pessoa, IP ou meta
+vinda do CRM. A entrada é a primeira página da visita, mesmo que os envios cheguem fora de ordem. Ao ligar, o que
+ainda está nos eventos é aproveitado; ao desligar, tudo isso é apagado na limpeza seguinte. O prazo aparece
+sozinho na página de transparência do site.
 
 **Limite de envios.** Para ninguém encher o banco de lixo, a coleta aceita por minuto até 200 eventos por visitante
 e 1.000 por IP (várias pessoas de celular podem dividir o mesmo IP). Para mudar:

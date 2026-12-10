@@ -12,7 +12,7 @@ Data stays in **your** [Supabase](https://supabase.com) database on the free pla
 ![No IP stored](https://img.shields.io/badge/IP-not%20stored-brightgreen)
 ![Free Supabase](https://img.shields.io/badge/cost-free%20Supabase%20tier-3ecf8e)
 ![1-line script](https://img.shields.io/badge/site-1%20script%20line-orange)
-[![Script up to 8 KB gzipped](https://img.shields.io/badge/script-%E2%89%A4%208%20KB%20gzip-brightgreen)](teste-sdk.mjs)
+[![Script up to 10 KB gzipped](https://img.shields.io/badge/script-%E2%89%A4%2010%20KB%20gzip-brightgreen)](teste-sdk.mjs)
 [![Runs in up to 50 ms](https://img.shields.io/badge/runs%20in-%E2%89%A4%2050%20ms-brightgreen)](teste-sdk.mjs)
 [![No dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](teste-sdk.mjs)
 

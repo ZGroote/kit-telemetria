@@ -160,13 +160,20 @@ for (const caso of [{ url: 'https://site.teste/?telemetria=off' }, { ua: 'Mozill
 {
   const t = await abrir({ html: pagina(`<form name="agenda"><input name="nome"><input name="email" type="email" required>
     <input type="hidden" name="h" value="oculto"><button>Enviar</button></form><a href="https://wa.me/5511999999999">Zap</a>
+    <a href="https://wa.me/5511999999999?text=Oi%2C%20quero%20saber%20mais" data-tel-visita>Falar no WhatsApp</a>
+    <a href="https://wa.me/5511999999999" data-tel-visita="Atendimento:">Zap sem texto</a>
+    <div data-telemetry-mask><a href="https://wa.me/5511999999999?text=Oi" data-tel-visita>Zap mascarado</a></div>
+    <a href="https://exemplo.com/contato?text=Oi" data-tel-visita>Outro site</a>
     <p style="margin-top:300px">Texto solto</p>`) });
   await t.pg.fill('input[name=nome]', 'Fulano Secreto'); await t.pg.fill('input[name=email]', 'nao-e-email');
   await t.pg.click('text=Enviar');   // o navegador recusa o e-mail
   await t.pg.focus('input[name=nome]');   // voltar a um campo não repete
-  await t.pg.evaluate(() => document.querySelector('a').addEventListener('click', (e) => e.preventDefault()));
+  await t.pg.evaluate(() => document.querySelectorAll('a').forEach((a) => a.addEventListener('click', (e) => e.preventDefault())));
   await t.pg.click('text=Zap'); await t.pg.click('text=Texto solto');
+  await t.pg.click('text=Falar no WhatsApp'); await t.pg.click('text=Falar no WhatsApp');   // 2 cliques: o código entra 1 vez
+  await t.pg.click('text=Zap sem texto'); await t.pg.click('text=Zap mascarado'); await t.pg.click('text=Outro site');
   const visita = await t.pg.evaluate(() => Telemetria.visita());
+  const textos = await t.pg.evaluate(() => [...document.querySelectorAll('a[data-tel-visita]')].map((a) => new URL(a.href).searchParams.get('text')));
   await t.fechar();
   assert.deepEqual(t.eventos().filter((e) => e.tipo === 'campo').map((e) => e.dados), [
     { campo: 'nome', form: 'agenda', acao: 'foco' }, { campo: 'email', form: 'agenda', acao: 'foco' },
@@ -175,12 +182,70 @@ for (const caso of [{ url: 'https://site.teste/?telemetria=off' }, { ua: 'Mozill
   assert.equal(zap.destino, 'wa.me');
   assert.ok(zap.x > 0 && zap.x <= 100 && zap.y > 0 && zap.h >= zap.y, 'posição do clique para o mapa de calor');
   assert.ok(t.eventos().some((e) => e.tipo === 'clique' && e.dados.alvo === '(fora de botão)' && e.dados.y > 300), 'clique fora de botão');
-  assert.equal(visita, t.lotes[0].sessao, 'Telemetria.visita() = código da visita');
+  const R = await import(new URL('./supabase/functions/_shared/regras.ts', import.meta.url));
+  assert.equal(visita, `${t.lotes[0].sessao}-${R.digito(t.lotes[0].sessao)}`, 'Telemetria.visita() = código da visita + dígito, a mesma conta do servidor');
+  assert.equal(R.lerVisita(visita), t.lotes[0].sessao, 'o servidor aceita o código que o script gera');
+  assert.deepEqual(textos, [`Oi, quero saber mais\n\nCódigo da visita: ${visita}`, `Atendimento: ${visita}`, 'Oi', 'Oi'], 'código no texto do WhatsApp (mascarado e fora do WhatsApp ficam intactos)');
+  // o site troca o link depois do 1º clique: vale o endereço novo, com o código uma vez só
+  const depois = await t.pg.evaluate(async () => {
+    const a = document.querySelector('a[data-tel-visita]');
+    a.href = 'https://wa.me/5521888888888?text=Novo';
+    a.click();
+    const z = document.querySelectorAll('a[data-tel-visita]')[1];   // e um link que passa a ser mascarado volta ao original
+    z.setAttribute('data-telemetry-mask', ''); z.click();
+    return [a.href, z.href];
+  });
+  assert.equal(new URL(depois[0]).pathname, '/5521888888888', 'link trocado pelo site');
+  assert.equal(new URL(depois[0]).searchParams.get('text'), `Novo\n\nCódigo da visita: ${visita}`);
+  assert.equal(depois[1], 'https://wa.me/5511999999999', 'mascarado depois: sem o código');
+  assert.ok(!JSON.stringify(t.lotes).includes(visita), 'o link com o código não vai para a coleta');
   const v = t.eventos().find((e) => e.tipo === 'view').dados;
   assert.ok(v.fuso && v.idioma, 'fuso e idioma');
   const tudo = JSON.stringify(t.lotes);
   assert.ok(!tudo.includes('Fulano') && !tudo.includes('nao-e-email') && !tudo.includes('oculto') && !tudo.includes('99999'), 'valor vazou');
   await t.c.close();
+}
+// 9c) ciclo da visita: mesma visita entre páginas; outra campanha, 30 min parada na página ou voltar depois de 30 min
+//     = visita nova (código novo, com a sua própria entrada); a nova por inatividade entra sem campanha
+{
+  const ctx = await navegador.newContext({ viewport: { width: 1000, height: 700 }, ...perfil, userAgent: perfil.userAgent ?? CHROME });
+  await ctx.clock.install();
+  const t = await abrir({ ctx, url: 'https://site.teste/?utm_source=ig&utm_campaign=a', html: pagina('<a href="https://wa.me/5511999999999?text=Oi" data-tel-visita>Zap</a>') });
+  const cod = () => t.pg.evaluate(() => Telemetria.visita());
+  const zap = async () => {
+    await t.pg.evaluate(() => document.querySelector('a').addEventListener('click', (e) => e.preventDefault()));
+    await t.pg.click('text=Zap');
+    return t.pg.evaluate(() => new URL(document.querySelector('a').href).searchParams.get('text'));
+  };
+  const ir = async (url) => { await t.fechar(); await t.pg.goto(url); await t.pg.waitForTimeout(300); };   // o envio da saída da página some na navegação automatizada
+  const v1 = await cod();
+  await t.pg.clock.fastForward('20:00'); await ir('https://site.teste/precos');
+  assert.equal(await cod(), v1, 'outra página em 20 min: mesma visita');
+  await ir('https://site.teste/?utm_source=ig&utm_campaign=a');
+  assert.equal(await cod(), v1, 'mesma campanha de novo: mesma visita');
+  await ir('https://site.teste/?utm_source=ig&utm_campaign=b');
+  const v2 = await cod();
+  assert.notEqual(v2, v1, 'outra campanha: visita nova');
+  assert.equal(await zap(), `Oi\n\nCódigo da visita: ${v2}`);
+  await t.pg.clock.fastForward('31:00'); await t.pg.mouse.move(50, 50); await t.pg.mouse.move(60, 60);
+  const v3 = await cod();
+  assert.notEqual(v3, v2, '31 min parada na página e voltou a mexer: visita nova');
+  assert.equal(await zap(), `Oi\n\nCódigo da visita: ${v3}`, 'WhatsApp depois da visita nova: troca o código, não acumula');
+  await t.pg.clock.fastForward('31:00'); await ir('https://site.teste/precos');
+  const v4 = await cod();
+  assert.notEqual(v4, v3, 'abriu outra página 31 min depois: visita nova');
+  await ir('https://site.teste/?utm_source=ig&utm_campaign=b');
+  assert.notEqual(await cod(), v4, 'campanha b → parada → direto → campanha b de novo: visita nova');
+  await t.fechar();
+  const s3 = v3.split('-')[0], views3 = t.lotes.filter((l) => l.sessao === s3).flatMap((l) => l.eventos).filter((e) => e.tipo === 'view');
+  assert.ok(views3.length === 1 && !views3[0].dados.ref && !views3[0].dados.utm, 'a visita nova por inatividade começa com uma view, sem origem (direto)');
+  const sessoes = new Set(t.lotes.map((l) => l.sessao));
+  assert.equal(sessoes.size, 5, 'cinco visitas');
+  for (const s of sessoes) {
+    const views = t.lotes.filter((l) => l.sessao === s).flatMap((l) => l.eventos).filter((e) => e.tipo === 'view');
+    assert.deepEqual(views.map((e) => e.dados.entrada ?? 0), [1, ...Array(views.length - 1).fill(0)], 'só a 1ª view da visita vai com entrada: 1');
+  }
+  await ctx.close();
 }
 // 10) sem data-endpoint (e sem trocar SEU-PROJETO no arquivo): avisa no console, não envia nada e a API existe
 {
@@ -215,7 +280,7 @@ for (const caso of [{ url: 'https://site.teste/?telemetria=off' }, { ua: 'Mozill
 }
 
 const kb = gzipSync(SDK).length / 1024;
-assert.ok(kb < 8, `telemetria.js tem ${kb.toFixed(1)} KB compactado (limite 8 KB)`);   // selo do README
+assert.ok(kb < 10, `telemetria.js tem ${kb.toFixed(1)} KB compactado (limite 10 KB)`);   // selo do README
 assert.ok(!/\bimport\b|\brequire\s*\(/.test(SDK), 'telemetria.js sem dependências (selo do README)');
 for (const nome of (process.env.NAVEGADORES || Object.keys(PERFIS).join(',')).split(',')) {
   const [tipo, p] = PERFIS[nome];

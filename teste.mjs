@@ -126,6 +126,27 @@ assert.deepEqual(status, [204, 204, 204, 429], 'quarto lote passa do limite');
 
 // ---- configurações (aba do painel): salvar, validar e o servidor obedecer ----
 const cfgUrl = `${BASE}/relatorio?projeto=teste`;
+const atribUrl = `${cfgUrl}&atribuicao=1`;
+const atribReq = (corpo) => fetch(atribUrl, { method: corpo ? 'POST' : 'GET', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' }, body: corpo && JSON.stringify(corpo) });
+const atribuicaoOriginal = await (await atribReq()).json();
+assert.ok(Object.hasOwn(atribuicaoOriginal, 'guardar_atribuicao_dias'));
+assert.equal((await atribReq({ guardar_atribuicao_dias: 29 })).status, 400, 'prazo de retenção abaixo do mínimo');
+const atribuicaoTeste = { conversoes: [`lead${run}`], receita: { tipo: 'bruta', unidade: 'venda', base: 'valor vendido' }, estagios: ['lead', 'fechado', 'perdido'], motivos_perda: [], maturacao_percentil: 80 };
+assert.equal((await atribReq({ atribuicao: { ...atribuicaoTeste, estagios: ['lead'] } })).status, 400, 'atribuição inválida');
+assert.equal((await atribReq({ atribuicao: atribuicaoTeste, guardar_atribuicao_dias: 730 })).status, 400, 'uma operação por POST');
+assert.equal((await atribReq({ atribuicao: atribuicaoTeste })).status, 200);
+assert.equal((await atribReq({ guardar_atribuicao_dias: 730 })).status, 200);
+const novaCampanha = await (await atribReq({ campanha: { canal: 'social', nome: 'E2E', utm_campaign: `e2e${run}`, inicio: '2026-01-01' } })).json();
+assert.ok(novaCampanha.campanha.id, 'campanha criada é devolvida com id');
+assert.equal((await atribReq({ campanha: { ...novaCampanha.campanha, canal: 'busca' } })).status, 400, 'canal não pode mudar');
+const lancamento = await (await atribReq({ investimento: { campanha: novaCampanha.campanha.id, inicio: '2026-01-01', fim: '2026-01-02', valor: 10, lancado_por: 'Teste', chave: `lanc${run}` } })).json();
+assert.ok(lancamento.investimento.id);
+const inv = { campanha: novaCampanha.campanha.id, inicio: '2026-01-01', fim: '2026-01-02', valor: 10, lancado_por: 'Teste', chave: `lanc${run}` };
+const idempotente = await (await atribReq({ investimento: inv })).json();
+assert.equal(idempotente.investimento.id, lancamento.investimento.id, 'reenvio igual devolve o mesmo lançamento');
+assert.equal((await atribReq({ investimento: { ...inv, valor: 99 } })).status, 409, 'mesma chave, outro valor: conflito');
+assert.equal((await atribReq({ investimento: { ...inv, chave: undefined } })).status, 400, 'sem chave');
+assert.equal((await atribReq({ investimento: { ...inv, valor: null, chave: `nulo${run}` } })).status, 400, 'valor null não vira zero');
 const cfgReq = (corpo) => fetch(corpo ? cfgUrl : cfgUrl + '&config=1', {
   method: corpo ? 'POST' : 'GET', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' }, body: corpo && JSON.stringify(corpo) });
 const original = await (await cfgReq()).json();
@@ -193,6 +214,7 @@ try {
     assert.ok(recebidos.some((r) => r.text.includes(msg) && r.content === r.text), 'texto pronto para Slack e Discord');
   }
 } finally {
+  await atribReq({ atribuicao: atribuicaoOriginal.atribuicao, guardar_atribuicao_dias: atribuicaoOriginal.guardar_atribuicao_dias });
   await cfgReq({ origens: original.origens, config: original.config, ...(ouvinte ? { alertas: original.alertas } : {}) });   // devolve como estava
   ouvinte?.close();
 }

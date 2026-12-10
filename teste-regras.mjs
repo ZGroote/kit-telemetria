@@ -2,9 +2,42 @@
 // Uso: node teste-regras.mjs   (Node 23.6 ou mais novo, que lê TypeScript direto)
 import assert from 'node:assert/strict';
 const R = await import(new URL('./supabase/functions/_shared/regras.ts', import.meta.url));
+const atribuicao = { conversoes: ['whatsapp'], receita: { tipo: 'liquida', unidade: 'contrato', base: 'valor pago' }, estagios: ['lead', 'fechado', 'perdido'], motivos_perda: ['preço'], maturacao_percentil: 90 };
+assert.deepEqual(R.lerAtribuicao(atribuicao), atribuicao);
+assert.equal(R.lerAtribuicao({ ...atribuicao, estagios: ['lead'] }), null);
+assert.equal(R.lerAtribuicao({ ...atribuicao, motivos_perda: Array(13).fill('x') }), null);
+assert.equal(R.lerAtribuicao({ ...atribuicao, receita: { ...atribuicao.receita, tipo: 'errado' } }), null);
+assert.deepEqual(R.lerAtribuicao({ ...atribuicao, extra: 'ignorar?' }), atribuicao);
 const o = (d, ua = 'Mozilla/5.0 Chrome/131') => { const x = R.origemDaVisita(d, ua); return `${x.fonte}/${x.meio}/${x.campanha}`; };
 const IG = 'Mozilla/5.0 (iPhone) Mobile/15E148 Instagram 350.0.0.0';
 const FB = 'Mozilla/5.0 (Linux; Android 14) [FBAN/EMA;FBLC/pt_BR;FBAV/400.0]';
+// código da visita com dígito verificador: confere, pega a troca de 1 caractere e quase toda inversão de vizinhos
+{
+  const c = 'k3j9x0a1bqmif8zq2c', v = `${c}-${R.digito(c)}`;
+  assert.equal(R.lerVisita(v), c);
+  assert.equal(R.lerVisita(` ${v.toUpperCase()} `), c, 'maiúscula e espaço de quem cola no CRM');
+  assert.equal(R.lerVisita(c), c, 'código antigo, sem dígito, continua aceito');
+  assert.equal(R.lerVisita('curto-1'), '', 'formato inválido');
+  assert.equal(R.lerVisita(42), '');
+  let trocas = 0, inversoes = 0, pegas = 0, pegasInv = 0;
+  for (let i = 0; i < c.length; i++) {
+    for (const x of '0123456789abcdefghijklmnopqrstuvwxyz') {
+      if (x === c[i]) continue;
+      trocas++; if (R.lerVisita(`${c.slice(0, i)}${x}${c.slice(i + 1)}-${R.digito(c)}`) === null) pegas++;
+    }
+    if (i + 1 < c.length && c[i] !== c[i + 1]) {
+      inversoes++; if (R.lerVisita(`${c.slice(0, i)}${c[i + 1]}${c[i]}${c.slice(i + 2)}-${R.digito(c)}`) === null) pegasInv++;
+    }
+  }
+  assert.equal(pegas, trocas, 'toda troca de 1 caractere é pega');
+  assert.equal(pegasInv, inversoes, 'inversão de vizinhos é pega (neste código, que não tem "0z" nem "z0" lado a lado)');
+  // limite conhecido do Luhn mod 36: inverter "0z" ↔ "z0" não muda a soma (README não promete esse caso)
+  assert.equal(R.digito('ab0zcd'), R.digito('abz0cd'));
+}
+assert.ok(R.validarAtribuicao({ ...atribuicao, conversoes: ['pedido 11999998888'] }).erro.includes('mascara'), 'meta que a coleta mascararia é recusada');
+assert.ok(R.validarAtribuicao({ ...atribuicao, conversoes: [' lead'] }).erro, 'meta com espaço na ponta nunca casaria');
+assert.ok(R.validarAtribuicao({ ...atribuicao, receita: { ...atribuicao.receita, tipo: ['bruta'] } }).erro, 'tipo da receita só como texto');
+assert.deepEqual(R.limpar(R.TIPOS.view, { entrada: 1 }), { entrada: 1 }, 'a marca de entrada da visita passa pela coleta');
 assert.equal(o({}, IG), 'instagram/social/', 'navegador do Instagram sem site anterior');
 assert.equal(o({}, FB), 'facebook/social/');
 assert.equal(o({ ref: '' }), 'direto/direto/');
@@ -117,4 +150,15 @@ assert.match(R.mensagemAlertas('loja', [{ regra: 'lcp', chave: '/', caminho: '/'
   assert.match(r.stdout, /::error::o servidor não respondeu/);
 }
 
+// utm_campaign cadastrada: toda UTM aceita chega igual pelo caminho real da coleta (limpar → origemDaVisita);
+// a que a máscara mudaria (data longa, telefone) é recusada, para a campanha não ficar sem visitas em silêncio
+for (const c of ['natal26', 'Black-Friday', ' outdoor_a ', 'promo.v2', 'bf 2026', 'lista-vip']) {
+  const u = R.lerUtmCampanha(c);
+  assert.ok(u, `aceita: ${c}`);
+  const coletada = R.origemDaVisita(R.limpar(R.TIPOS.view, { utm: { source: 'ig', campaign: c } }), 'Mozilla/5.0 Chrome/131').campanha;
+  assert.equal(coletada, u, `a coleta grava "${c}" igual à campanha cadastrada`);
+}
+for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7y8z9w', '-comeca-com-traco', 'acentuação', '', 42]) {
+  assert.equal(R.lerUtmCampanha(c), null, `recusa: ${c}`);
+}
 console.log('ok — regras conferem');

@@ -22,13 +22,13 @@ painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio �
 |---|---|---|
 | `sdk/telemetria.js` | Script do site, JS ES5 sem dependências. Coleta, junta em lotes de até 60 eventos e envia com `sendBeacon`. | `abrirPagina`, `fecharPagina`, `por(tipo, dados)`, `enviar`, `permitido`, `window.Telemetria` |
 | `sdk/transparencia.js` | Seção de transparência para a página de privacidade do site: lê `GET ?projeto=` da coleta e escreve só o que está ligado, sem `innerHTML`. | `montar(config)` |
-| `supabase/functions/_shared/regras.ts` | Regras puras, sem I/O: campos aceitos por tipo, máscara de textos, robôs, origem da visita, configurações. | `TIPOS`, `limpar`, `texto`, `eRobo`, `origemDaVisita`, `lerConfig`, `permitidoPelaConfig`, `mensagemAlertas`, `enviarAlertas` |
+| `supabase/functions/_shared/regras.ts` | Regras puras, sem I/O: campos aceitos por tipo, máscara de textos, robôs, origem da visita, configurações. | `TIPOS`, `limpar`, `texto`, `eRobo`, `origemDaVisita`, `lerConfig`, `permitidoPelaConfig`, `mensagemAlertas`, `enviarAlertas`, `digito`/`lerVisita` (dígito verificador do código da visita; o `telemetria.js` tem a mesma conta) |
 | `supabase/functions/coletar/index.ts` | Recebe os lotes. Ordem das barreiras: tamanho → formato → robô → projeto/origem → limite (`porteiro`) → campos → configuração → insert. `GET ?projeto=` devolve a configuração e `guardar_dias` (lidos pelo script e pela página de transparência). Depois de responder, se o projeto tem webhook, verifica os alertas (`alertas_verificar`, no máximo 1x por `ALERTAS_MINUTOS`). | `Deno.serve`, `verificarAlertas` |
 | `supabase/functions/relatorio/index.ts` | Relatório e configurações, protegido por `x-chave` (segredo `RELATORIO_CHAVE`). Resultados do CRM com `RESULTADO_CHAVE`. | `Deno.serve` |
 | `supabase/migrations/*.sql` | Esquema e relatório em SQL. Rodam em ordem de nome. | `porteiro()`, `eventos_filtrados()`, `relatorio_periodo()`, `relatorio_extra()`, `relatorio()`, `pessoas_periodo()`, `campos_erros()`, `projetos_resumo()`, `registrar_resultado()`, `alertas_verificar()`, `alertas_confirmar()` |
 | `painel/index.html` | Painel em um arquivo (HTML + CSS + JS). Modo demonstração com `?demo`. Relatório em abas (`ABAS`, link `#aba`), cada uma montada só quando aberta. | `h()`, `bloco()`, `tabela()`, `carregar()` (monta `abas` e `desenhar`), `gerarDemo()`, listas `coleta` e `modos`, `linksCurtos()` (Links de divulgação; `paginaLinkCurto()` monta o arquivo do link curto; `qrMatriz()` gera o QR code, sem dependência), `mapaCalor()` (abre a página num iframe da altura de uma tela, `?telemetria=off&mapa`, e manda `postMessage({telMapa: y})` ao rolar; o script do site, com `?mapa`, rola até `y`) |
 | `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e banner de consentimento. `monitorar/`: tarefa do GitHub Actions que vigia o sistema de fora (falha = e-mail do GitHub). | `silenciosos()` em `monitorar.mjs` (testado em `teste-regras.mjs`) |
-| `teste-regras.mjs`, `teste-instalar.mjs`, `teste-sql.mjs`, `teste-sdk.mjs`, `teste-painel.mjs`, `teste-transparencia.mjs` | Testes sem servidor (rodam no CI). | |
+| `teste-regras.mjs`, `teste-instalar.mjs`, `teste-sql.mjs`, `teste-retencao.mjs`, `teste-sdk.mjs`, `teste-painel.mjs`, `teste-transparencia.mjs` | Testes sem servidor (rodam no CI). | |
 | `teste.mjs` | Teste de ponta a ponta contra um Supabase de verdade (precisa de `TEL_URL` e `TEL_CHAVE`). | |
 | `servidor/` | Opção sem Supabase (VPS): `main.ts` roda as mesmas `coletar` e `relatorio`; `supabase-pg.ts` faz o papel do supabase-js num Postgres comum (o `deno.json` troca o import); `migrar.ts` aplica as migrações ao subir; `compose.yml` com Postgres e Caddy. | Função nova usando outra parte do supabase-js? Implemente em `supabase-pg.ts`. Mudou a versão do supabase-js nas funções? Mude a chave do `deno.json` junto. |
 | `instalar.mjs` | Instalação automática do servidor (cadastra o site, migrações, chave e funções). `--simular` só mostra; `--testar` roda o `teste.mjs` no fim. | |
@@ -38,7 +38,16 @@ painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio �
 - `projetos (id, nome, origens text[], guardar_dias, config jsonb, alertas jsonb, alertas_checado)`: um por site. `config` vazio = padrão (`CONFIG_PADRAO` em `regras.ts`); é público (o script lê). `alertas` = `{ webhook, painel }`, segredo: nunca entra no `GET` da coleta.
 - `alertas_estado (projeto, regra, chave, desde)`: alertas já enviados e ainda ativos (o silêncio até a condição limpar).
 - `eventos (id, criado, projeto, sessao, pv, tipo, caminho, dados jsonb, visitante, pessoa)`: tudo que o site manda.
-  `sessao` = aba (sessionStorage); `pv` = uma abertura de página; `visitante` = código do dia; `pessoa` = só com consentimento.
+  `sessao` = aba (sessionStorage), renovada depois de 30 min parada ou ao chegar por outra campanha (`novaVisita()` no script); `pv` = uma abertura de página; `visitante` = código do dia; `pessoa` = só com consentimento.
+- `visitas_origem (projeto, sessao, entrada, fonte, meio, campanha, caminho, marcada)` e `visitas_metas (projeto, sessao, nome, primeiro)`:
+  retenção própria da atribuição (`projetos.guardar_atribuicao_dias`; null = desligado e apagado na faxina). Gravadas pelo
+  gatilho `eventos_atribuicao` (a view com `entrada: 1` vence; `eventos.criado` é a hora de chegada, não do clique); ao
+  ligar o prazo, `projetos_atribuicao_ligada` aproveita os eventos dentro do prazo e `atribuicao_desde` marca a cobertura.
+  Sem visitante, pessoa ou meta do CRM. Atribuição e ROI leem destas tabelas, nunca de `eventos` (que a faxina apaga).
+- `campanhas (id, projeto, canal, nome, utm_campaign, proxy, inicio, fim)`: `utm_campaign` e `canal` imutáveis (`campanha_salvar()`);
+  UTM validada por `lerUtmCampanha()` (recusa o que `texto()` mascararia). `investimentos (…, substituido_por, motivo, chave)`:
+  só por `investimento_lancar()` (correção transacional, idempotente pela `chave`), FK `(projeto, campanha)`.
+  `projetos.atribuicao` (privado, nunca no GET da coleta) é lido por `lerAtribuicao()`.
 - `sais (dia, sal)`: sal aleatório do dia; o de ontem é apagado na primeira coleta do dia.
 - `limites (chave, minuto, n)`: contador por minuto, `unlogged`. Chaves são hashes com sal, nunca IP.
 
@@ -99,9 +108,10 @@ deno check --node-modules-dir=none supabase/functions/coletar/index.ts supabase/
 
 - `teste-regras.mjs`: `regras.ts` (Node 23.6+, lê TypeScript direto).
 - `teste-sql.mjs`: migrações e relatório num Postgres em memória (PGlite).
+- `teste-retencao.mjs`: retenção própria da atribuição (gatilho, entrada fora de ordem, faxina, desligar apaga) no mesmo PGlite.
 - `teste-instalar.mjs`: o `instalar.mjs` em modo simulação (SQL, comandos, validações), sem rede.
 - `teste-sdk.mjs`: o script em Chromium, Firefox, WebKit (Safari), Android e iPhone simulados, com site e coleta simulados;
-  inclui o orçamento de desempenho (até 8 KB compactado, até 50 ms para rodar, nenhuma tarefa longa durante o uso).
+  inclui o orçamento de desempenho (até 10 KB compactado, até 50 ms para rodar, nenhuma tarefa longa durante o uso).
 - `teste-painel.mjs`: o painel com a função `relatorio` simulada: entrada, números, filtros, período, CSV
   (BOM, `;` e fórmulas neutralizadas), texto malicioso, Configurações, links de divulgação (link completo, arquivo do curto com a prévia escapada, QR code lido pelo `jsqr` nas versões 1 a 40) e abas (Essencial primeiro, nenhuma seção perdida,
   link direto, sem buscar de novo ao trocar, celular sem rolagem infinita).

@@ -6,9 +6,10 @@
 //   GET  /relatorio?projeto=meu-site&config=1        -> { origens, guardar_dias, config }
 //   POST /relatorio?projeto=meu-site  { origens?, guardar_dias?, config? }  -> salva (aba Configurações)
 //   POST /relatorio?projeto=meu-site&resultado=1  { visita, nome, valor? }  -> o CRM avisa o que a visita virou
+//                                                  (422 se o dígito verificador do código não confere)
 //   POST /relatorio?projeto=meu-site&alertas=teste                -> manda uma mensagem de teste ao webhook salvo
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
-import { ORIGEM_VALIDA, enviarAlertas, lerConfig, texto, urlValida } from '../_shared/regras.ts';
+import { ORIGEM_VALIDA, enviarAlertas, lerAtribuicao, lerConfig, lerUtmCampanha, lerVisita, texto, urlValida, validarAtribuicao } from '../_shared/regras.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -44,9 +45,11 @@ Deno.serve(async (req) => {
     if (req.method !== 'POST') return json({ erro: 'use POST' }, 405);
     let b: Record<string, unknown>;
     try { b = await req.json(); } catch { return json({ erro: 'JSON inválido' }, 400); }
-    const visita = typeof b.visita === 'string' && /^[a-z0-9]{8,40}$/.test(b.visita) ? b.visita : '';
+    const visita = lerVisita(b.visita);
     const nome = typeof b.nome === 'string' ? texto(b.nome.trim(), 60) : '';
     const valor = typeof b.valor === 'number' && Number.isFinite(b.valor) ? Math.max(-1e9, Math.min(b.valor, 1e9)) : undefined;
+    // dígito que não confere = código copiado errado: avisa com status próprio, em vez de procurar outra visita
+    if (visita === null) return json({ erro: 'código da visita inválido (dígito verificador não confere)' }, 422);
     if (!q('projeto') || !visita || !nome) return json({ erro: 'precisa de projeto, visita e nome' }, 400);
     const { data, error } = await db.rpc('registrar_resultado', {
       p_projeto: q('projeto'), p_sessao: visita, p_nome: nome, p_props: valor === undefined ? {} : { valor },
@@ -68,6 +71,74 @@ Deno.serve(async (req) => {
     const ok = await enviarAlertas(webhook, { text: t, content: t, allowed_mentions: { parse: [] }, projeto: id, teste: true, alertas: [] })
       .catch((e) => { console.error('alertas:', (e as Error).message); return false; });
     return ok ? json({ ok: true }) : json({ erro: 'o webhook não aceitou o envio (confira o endereço)' }, 502);
+  }
+
+  // ---- atribuição, campanhas e investimentos ----
+  if (q('atribuicao') === '1') {
+    const id = q('projeto');
+    if (!id) return json({ erro: 'falta projeto' }, 400);
+    if (req.method === 'GET') {
+      const [{ data: projeto, error: ep }, { data: campanhas, error: ec }, { data: investimentos, error: ei }] = await Promise.all([
+        db.from('projetos').select('atribuicao, guardar_atribuicao_dias').eq('id', id).maybeSingle(),
+        db.from('campanhas').select('*').eq('projeto', id), db.from('investimentos').select('*').eq('projeto', id),
+      ]);
+      if (ep || ec || ei) return json({ erro: 'falha ao consultar atribuição' }, 500);
+      if (!projeto) return json({ erro: 'projeto não existe' }, 404);
+      return json({ atribuicao: projeto.atribuicao, guardar_atribuicao_dias: projeto.guardar_atribuicao_dias, campanhas, investimentos });
+    }
+    if (req.method !== 'POST') return json({ erro: 'use GET ou POST' }, 405);
+    let b: Record<string, any>;
+    try { b = await req.json(); } catch { return json({ erro: 'JSON inválido' }, 400); }
+    // uma operação por POST: nada de salvar o prazo e depois falhar na campanha
+    const ops = ['atribuicao', 'guardar_atribuicao_dias', 'campanha', 'investimento'].filter((k) => b && typeof b === 'object' && Object.hasOwn(b, k));
+    if (ops.length !== 1) return json({ erro: 'envie exatamente um de: atribuicao, guardar_atribuicao_dias, campanha, investimento' }, 400);
+    if (ops[0] === 'guardar_atribuicao_dias') {
+      const prazo = b.guardar_atribuicao_dias;
+      if (prazo !== null && (!Number.isInteger(prazo) || prazo < 30 || prazo > 3650)) return json({ erro: 'guardar_atribuicao_dias deve ser null ou inteiro de 30 a 3650' }, 400);
+      const { data, error } = await db.from('projetos').update({ guardar_atribuicao_dias: prazo }).eq('id', id).select('id');
+      if (error) return json({ erro: 'falha ao salvar prazo da atribuição' }, 500);
+      if (!data?.length) return json({ erro: 'projeto não existe' }, 404);
+      return json({ guardar_atribuicao_dias: prazo });
+    }
+    if (b.atribuicao !== undefined) {
+      const limparAtribuicao = b.atribuicao && typeof b.atribuicao === 'object' && !Array.isArray(b.atribuicao) && Object.keys(b.atribuicao).length === 0;
+      const validacao = limparAtribuicao ? null : validarAtribuicao(b.atribuicao);
+      const atribuicao = limparAtribuicao ? {} : validacao?.atribuicao;
+      if (!atribuicao) return json({ erro: validacao?.erro ?? 'atribuição inválida' }, 400);
+      const { data, error } = await db.from('projetos').update({ atribuicao }).eq('id', id).select('id');
+      if (error) return json({ erro: 'falha ao salvar atribuição' }, 500);
+      return data?.length ? json({ atribuicao }) : json({ erro: 'projeto não existe' }, 404);
+    }
+    if (b.campanha && typeof b.campanha === 'object') {
+      const c = b.campanha, canais = ['busca', 'social', 'video', 'offline', 'indicacao', 'direto', 'outro'];
+      if (!canais.includes(c.canal) || (c.id != null && !(typeof c.id === 'number' && Number.isSafeInteger(c.id) && c.id > 0)) || typeof c.nome !== 'string' || !c.nome.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(c.inicio) || (c.fim && !/^\d{4}-\d{2}-\d{2}$/.test(c.fim))) return json({ erro: 'dados da campanha inválidos' }, 400);
+      const utm = c.utm_campaign == null || c.utm_campaign === '' ? null : lerUtmCampanha(c.utm_campaign);
+      if (c.utm_campaign != null && c.utm_campaign !== '' && !utm) return json({ erro: 'utm_campaign inválida: use letras, números, "-", "_" ou "." e evite datas e números longos (a coleta os mascara, ex.: natal-2026-12-24 → use natal26)' }, 400);
+      const row = { projeto: id, canal: c.canal, nome: texto(c.nome.trim(), 100), utm_campaign: utm, proxy: c.proxy ? texto(c.proxy, 100) : null, inicio: c.inicio, fim: c.fim || null };
+      const { data, error } = await db.rpc('campanha_salvar', { p_projeto: id, p_id: c.id == null ? null : c.id, p_canal: row.canal, p_nome: row.nome, p_utm_campaign: row.utm_campaign, p_proxy: row.proxy, p_inicio: row.inicio, p_fim: row.fim });
+      if (error) {
+        const mensagem = /imutaveis/i.test(error.message) ? 'canal e utm_campaign são imutáveis; crie outra campanha' : /nao encontrada/i.test(error.message) ? 'campanha não encontrada' : 'não foi possível salvar a campanha (confira os dados e a utm_campaign)';
+        return json({ erro: mensagem }, 400);
+      }
+      return json({ campanha: data });
+    }
+    if (b.investimento && typeof b.investimento === 'object') {
+      const i = b.investimento;
+      // números de verdade: Number(null), Number('') e Number(false) dariam 0 e passariam como valor válido
+      const inteiro = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+      if (!inteiro(i.campanha) || !/^\d{4}-\d{2}-\d{2}$/.test(i.inicio) || !/^\d{4}-\d{2}-\d{2}$/.test(i.fim) || i.fim < i.inicio) return json({ erro: 'investimento: informe campanha, inicio e fim (AAAA-MM-DD)' }, 400);
+      if (typeof i.valor !== 'number' || !Number.isFinite(i.valor) || i.valor < 0 || i.valor >= 1e12) return json({ erro: 'investimento: valor deve ser um número de 0 a 999.999.999.999,99 (arredondado a centavos)' }, 400);
+      if (typeof i.chave !== 'string' || !i.chave.trim() || i.chave.length > 100) return json({ erro: 'investimento: chave obrigatória (até 100 caracteres), a mesma ao reenviar' }, 400);
+      if (typeof i.lancado_por !== 'string' || !i.lancado_por.trim() || (i.substitui != null && (!inteiro(i.substitui) || typeof i.motivo !== 'string' || !i.motivo.trim()))) return json({ erro: 'investimento: informe lancado_por e, numa correção, substitui e motivo' }, 400);
+      const { data, error } = await db.rpc('investimento_lancar', { p_projeto: id, p_campanha: i.campanha, p_inicio: i.inicio, p_fim: i.fim, p_valor: i.valor, p_lancado_por: texto(i.lancado_por.trim(), 80), p_substitui: i.substitui ?? null, p_motivo: i.motivo ? texto(i.motivo.trim(), 200) : null, p_chave: i.chave });
+      if (error) {
+        if (/chave ja usada/i.test(error.message)) return json({ erro: 'esta chave já foi usada num lançamento diferente; para um lançamento novo, gere outra chave' }, 409);
+        const mensagem = /motivo/i.test(error.message) ? 'informe o motivo da correção' : /substituido|inexistente/i.test(error.message) ? 'investimento já corrigido ou não encontrado' : 'não foi possível lançar o investimento (confira campanha e dados)';
+        return json({ erro: mensagem }, 400);
+      }
+      return json({ investimento: data });
+    }
+    return json({ erro: 'informe atribuição, campanha ou investimento' }, 400);
   }
 
   // ---- configurações de um projeto ----

@@ -19,13 +19,14 @@ const ALERTAS_MINUTOS = Number(Deno.env.get('ALERTAS_MINUTOS') ?? 60);
 const ID = /^[a-z0-9]{8,40}$/;
 
 // origens e configurações de cada projeto, relidas do banco no máximo 1x por minuto
-let cache = { t: 0, projetos: new Map<string, { origens: string[]; config: Config; guardar_dias: number; alertas: boolean }>() };
+let cache = { t: 0, projetos: new Map<string, { origens: string[]; config: Config; guardar_dias: number; guardar_atribuicao_dias: number | null; alertas: boolean }>() };
 async function projetoDe(projeto: string) {
   if (Date.now() - cache.t > 60_000) {
-    const { data, error } = await db.from('projetos').select('id, origens, config, guardar_dias, alertas');
+    const { data, error } = await db.from('projetos').select('id, origens, config, guardar_dias, guardar_atribuicao_dias, alertas');
     if (error) throw error;
     cache = { t: Date.now(), projetos: new Map(data.map((p) => [p.id, {
-      origens: p.origens, config: lerConfig(p.config), guardar_dias: p.guardar_dias, alertas: !!p.alertas?.webhook,
+      origens: p.origens, config: lerConfig(p.config), guardar_dias: p.guardar_dias,
+      guardar_atribuicao_dias: p.guardar_atribuicao_dias ?? null, alertas: !!p.alertas?.webhook,
     }])) };
   }
   return cache.projetos.get(projeto);
@@ -62,7 +63,8 @@ Deno.serve(async (req) => {
     try {
       const proj = await projetoDe(new URL(req.url).searchParams.get('projeto') ?? '');
       if (!proj) return resp(404);
-      return new Response(JSON.stringify({ ...proj.config, guardar_dias: proj.guardar_dias }), {
+      // guardar_atribuicao_dias: público como guardar_dias, porque a página de transparência declara os dois prazos
+      return new Response(JSON.stringify({ ...proj.config, guardar_dias: proj.guardar_dias, guardar_atribuicao_dias: proj.guardar_atribuicao_dias }), {
         headers: { ...cors, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' },
       });
     } catch (err) {

@@ -33,6 +33,8 @@ jobs:
         run: node teste-instalar.mjs
       - name: Banco e relatório
         run: node teste-sql.mjs
+      - name: Retenção da atribuição
+        run: node teste-retencao.mjs
       - name: Script nos navegadores (Chromium, Firefox, WebKit, Android, iPhone) e desempenho
         run: node teste-sdk.mjs
       - name: Painel
