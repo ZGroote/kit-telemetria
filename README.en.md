@@ -1,26 +1,23 @@
 # Website telemetry kit
 
-**Português:** [README.md](README.md)
+**Know where your customers come from and where your marketing spend is paying back — cookie-free, with all data in your own database.** · **Português:** [README.md](README.md)
 
-**Self-hosted, cookie-free, and free analytics that you can set up in 15 minutes and truly own.**
+> **1-click live demo:** [https://zgroote.github.io/kit-telemetria/](https://zgroote.github.io/kit-telemetria/) — full dashboard with mock data, nothing to install *(offline: `painel/index.html?demo`)*.
 
-A single `<script>` line on your website and a dashboard that answers what matters: how many people arrived, where they came from (including inside Instagram, Facebook, and TikTok), what they saw, where they clicked, where they dropped off, how many became customers, what errors occurred, and whether the site is fast.
-Data stays in **your** [Supabase](https://supabase.com) database on the free plan, with no server to maintain.
+[![Essential tab of the dashboard: visits, visitors, duration, conversions, returning users, and top sources](docs/painel.png)](https://zgroote.github.io/kit-telemetria/)
 
-[![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-![No cookies](https://img.shields.io/badge/cookies-none-brightgreen)
-![No IP stored](https://img.shields.io/badge/IP-not%20stored-brightgreen)
-![Free Supabase](https://img.shields.io/badge/cost-free%20Supabase%20tier-3ecf8e)
-![1-line script](https://img.shields.io/badge/site-1%20script%20line-orange)
-[![Script up to 10 KB gzipped](https://img.shields.io/badge/script-%E2%89%A4%2010%20KB%20gzip-brightgreen)](teste-sdk.mjs)
-[![Runs in up to 50 ms](https://img.shields.io/badge/runs%20in-%E2%89%A4%2050%20ms-brightgreen)](teste-sdk.mjs)
-[![No dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](teste-sdk.mjs)
+- **Real privacy:** no cookies, no IP stored, and no personal data by default.
+- **Conversion and forms:** shows where people drop off across funnel steps and individual form fields.
+- **Campaigns and return on your own data:** spend → contacts → CRM deals → revenue and return per $ (ROAS) by campaign.
 
-![Essential tab of the dashboard: visits, visitors, duration, conversions, returning users, and top sources](docs/painel.png)
+| Option | What you get and the trade-off |
+|---|---|
+| **Google Analytics** | Full-featured and free, but uses cookies, keeps data with Google, and is complex when you only want the essentials. |
+| **Plausible** | Simple and privacy-friendly, but the hosted service is paid and does not tie campaigns to closed deals and revenue. |
+| **Spreadsheet + gut feeling** | The real alternative for small businesses: costs nothing, but cannot tell where each customer came from. |
+| **This kit** | Privacy + campaign → revenue (ROAS) on your own data. In return, you set it up ([15 min](#quick-start)) and run it on your free [Supabase](https://supabase.com) tier or VPS; misses visitors who block scripts. |
 
-> **Want to preview before installing?** Open the [live demo](https://zgroote.github.io/kit-telemetria/):
-> the entire dashboard runs with mock data, with no server and nothing to download.
-> Offline, the same works with `painel/index.html?demo` from the downloaded repository.
+[![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![No cookies](https://img.shields.io/badge/cookies-none-brightgreen) ![No IP stored](https://img.shields.io/badge/IP-not%20stored-brightgreen) ![Free Supabase](https://img.shields.io/badge/cost-free%20Supabase%20tier-3ecf8e)
 
 ## Why use it
 

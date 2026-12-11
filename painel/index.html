@@ -85,7 +85,10 @@ tr.queda td{color:var(--ruim);font-weight:600}
 input[readonly]{background:var(--bg);color:var(--mut)}
 tr.substituido td{color:var(--mut);text-decoration:line-through}
 .camp-meta{display:block;font-size:12px;color:var(--mut)}
-tfoot tr.total td{font-weight:600;border-top:2px solid var(--linha);border-bottom:0}
+tfoot tr.total td,.camp-simples tr.total td{font-weight:600;border-top:2px solid var(--linha);border-bottom:0}
+.passos{margin:0;padding-inline-start:20px;display:grid;gap:6px}
+.camp-resumo{display:grid;gap:8px;margin:8px 0 12px}.camp-resumo .card b{white-space:normal}.camp-resumo p{margin:0}
+.camp-detalhes{margin-top:12px}.camp-detalhes summary{cursor:pointer;color:var(--cor);font-size:14px}
 .nota-rateado{margin:8px 0 0}
 .links form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:10px;align-items:end}
 .links label{display:grid;gap:4px;font-size:14px}
@@ -483,9 +486,30 @@ async function carregar() {
       ? h('div', { className: 'cards' }, L('goals').map((g) => card(g.nome, num(g.sessoes, 0),
           h('small', null, T(`${num(g.vezes, 0)} vezes · ${pct(g.sessoes, s.sessoes)} das visitas`, `${num(g.vezes, 0)} times · ${pct(g.sessoes, s.sessoes)} of visits`)), N(g.valor) != null && h('small', null, T('valor somado: ', 'total value: ') + num(g.valor, 2)))))
       : h('p', { className: 'vazio' }, T('Nenhuma meta registrada ainda.', 'No goals recorded yet.')));
+  // Primeiros passos até o primeiro número útil: cada um fica feito sozinho quando aparece nos dados do período
+  // (nada é medido sobre quem usa o painel). Some com os três feitos, com filtro ligado ou ao dispensar.
+  const README_KIT = 'https://github.com/ZGroote/kit-telemetria#';
+  const passos = () => {
+    if (DEMO || ler('tel-passos') || FILTROS.some((f) => $('f-' + f).value)) return '';
+    const irLinks = () => setTimeout(() => document.querySelector('.links')?.scrollIntoView());
+    const itens = [
+      [N(s.sessoes) > 0, T('O script está no ar: as visitas já chegam.', 'The script is live: visits are arriving.'),
+        T('Ponha o script no site (uma linha no <head>) e abra o site uma vez.', 'Add the script to your site (one line in <head>) and open the site once.'), h('a', { href: README_KIT + '5-instalar-no-site', target: '_blank', rel: 'noopener' }, T('Como', 'How'))],
+      [L('goals').length > 0, T('Uma meta já foi cumprida.', 'A goal has been completed.'),
+        T('Marque o que conta como resultado (clique no WhatsApp, envio do formulário) com Telemetria.goal(nome).', 'Mark what counts as a result (WhatsApp click, form submit) with Telemetria.goal(name).'), h('a', { href: README_KIT + 'recursos-extras-opcionais', target: '_blank', rel: 'noopener' }, T('Como', 'How'))],
+      [L('campanhas').length > 0, T('Um link de campanha já trouxe visitas.', 'A campaign link has brought visits.'),
+        T('Gere um link para cada lugar onde você divulga (bio, WhatsApp, anúncio, QR code).', 'Create a link for each place you promote (bio, WhatsApp, ad, QR code).'), h('a', { href: '#origem', onclick: irLinks }, T('Gerar link', 'Create link'))]];
+    if (itens.every(([ok]) => ok)) return '';
+    const caixa = bloco(T('Primeiros passos', 'First steps'), T('Até o primeiro número útil. Cada passo fica feito sozinho quando aparece nos dados do período.', 'Until your first useful number. Each step completes on its own once it shows up in this period\'s data.'),
+      h('ol', { className: 'passos' }, itens.map(([ok, feito, fazer, como]) => h('li', { className: ok ? 'bom' : '' }, ok ? '✓ ' + feito : [fazer, ' ', como])),
+        h('li', { className: 'dica' }, T('Opcional: ligue o CRM ou importe a planilha de negócios para ver quanto cada campanha trouxe em receita (Configurações → Atribuição e investimento).', 'Optional: connect your CRM or import a deals spreadsheet to see the revenue each campaign brought (Settings → Attribution and investment).'))),
+      h('button', { type: 'button', className: 'link', onclick: () => { gravar('tel-passos', '1'); caixa.remove(); } }, T('Dispensar', 'Dismiss')));
+    return caixa;
+  };
   // Abas: cada uma só é montada quando aberta (e guardada até o próximo carregamento).
   const abas = {
     essencial: () => [
+      passos(),
       h('div', { className: 'cards' },
         card(T('Visitas (sessões)', 'Visits (sessions)'), num(s.sessoes, 0), variacao(s.sessoes, a.sessoes)),
         card(T('Visitantes únicos', 'Unique visitors'), num(s.visitantes, 0), variacao(s.visitantes, a.visitantes)),
@@ -1489,8 +1513,39 @@ function abaCampanhas(projeto, per, n, feitas) {
         h('td', { className: 'n' }, til(tot.custo_por_contato, tot.incerto?.custo_por_contato, moeda)),
         h('td', { className: 'n' }, tot.contatos_pos_campanha != null ? num(tot.contatos_pos_campanha, 0) : '—'),
         celRec(tot, true).map((v) => h('td', { className: 'n' }, v))))));
-    corpo.replaceChildren(...[nota, ...avisos, tab,
-      linhas.some((c) => c.rateado) && h('p', { className: 'dica nota-rateado' }, T('proporcional = parte do investimento que cai nos dias do período.', 'proportional = the share of investment allocated to the days in this period.')), tabSem, tabFora].filter(Boolean));
+    // Resumo para ler em 10 segundos: quanto foi investido, quanto voltou e onde. Os números são os mesmos da tabela
+    // completa (o servidor já manda null quando não dá para concluir); quando o retorno some, os avisos dizem por quê.
+    const naoConclui = h('small', null, T('ainda não dá para concluir (veja abaixo)', 'not conclusive yet (see below)'));
+    const melhor = linhas.filter((c) => c.retorno != null).sort((a, b) => b.retorno - a.retorno)[0];
+    const parado = linhas.filter((c) => N(c.investimento) > 0 && !N(c.contatos));
+    const resumo = h('div', { className: 'camp-resumo' },
+      h('div', { className: 'cards' },
+        card(T('Investido', 'Spent'), tot.investimento == null ? T('não lançado', 'not entered') : moeda(tot.investimento)),
+        neg ? card(T('Voltou em receita', 'Revenue back'), comReceita ? moeda(tot.receita) : '—', comReceita && !neg.completo && h('small', null, T('observada, pode faltar negócio', 'observed, deals may be missing')))
+          : card(T('Contatos', 'Contacts'), num(tot.contatos, 0)),
+        neg ? card(T('Retorno', 'Return'), tot.retorno != null ? til(tot.retorno, tot.incerto?.retorno, retTxt) : '—', tot.retorno == null && comReceita && naoConclui)
+          : card(T('Custo por contato', 'Cost per contact'), til(tot.custo_por_contato, tot.incerto?.custo_por_contato, moeda))),
+      melhor && h('p', null, T('Onde mais voltou: ', 'Best return: '), h('strong', null, melhor.nome),
+        ` (${retTxt(melhor.retorno)}${melhor.incerto?.retorno ? T(', base pequena: pista', ', small base: a hint') : ''})`),
+      parado.length > 0 && h('p', null, T('Investimento sem nenhum contato: ', 'Spend with no contacts: '), parado.map((c) => c.nome).join(', ')),
+      !neg && h('p', { className: 'dica' }, T('Para ver quanto voltou em receita, ligue os negócios do CRM em ', 'To see revenue, connect CRM deals in '), linkConfig(T('Configurações', 'Settings')), '.'));
+    const simples = h('div', { className: 'tabela' }, h('table', { className: 'camp-simples' },
+      h('thead', null, h('tr', null, h('th', null, T('Campanha', 'Campaign')), h('th', { className: 'n' }, T('Investimento', 'Investment')), h('th', { className: 'n' }, T('Contatos', 'Contacts')),
+        neg ? [h('th', { className: 'n' }, T('Negócios ganhos', 'Won deals')), h('th', { className: 'n' }, T('Receita', 'Revenue')),
+          h('th', { className: 'n', title: T('Receita ÷ investimento (ROAS). Não é ROI: não desconta o custo do que foi vendido.', 'Revenue divided by investment (ROAS). Not ROI: it does not subtract the cost of what was sold.') }, T('Retorno por R$ 1', 'Return per 1')),
+          h('th', { className: 'n' }, T('Custo por negócio', 'Cost per deal'))]
+          : h('th', { className: 'n' }, T('Custo por contato', 'Cost per contact')))),
+      h('tbody', null, [...linhas, { ...tot, nome: T('Total', 'Total'), total: true }].map((c) => h('tr', { className: c.total ? 'total' : '' },
+        h('td', null, c.nome),
+        h('td', { className: 'n' }, c.investimento == null ? T('não lançado', 'not entered') : moeda(c.investimento)),
+        h('td', { className: 'n' }, num(c.contatos, 0)),
+        neg ? [h('td', { className: 'n' }, comReceita ? num(c.fechamentos, 0) : '—'), h('td', { className: 'n' }, comReceita ? moeda(c.receita) : '—'),
+          h('td', { className: 'n' }, til(c.retorno, c.incerto?.retorno, retTxt)), h('td', { className: 'n' }, til(c.custo_por_ganho, c.incerto?.custo_por_ganho, moeda))]
+          : h('td', { className: 'n' }, til(c.custo_por_contato, c.incerto?.custo_por_contato, moeda)))))));
+    const detalhes = h('details', { className: 'camp-detalhes' },
+      h('summary', null, T('Ver todos os números (visitas, contatos após o fim, taxa de fechamento, toques intermediários)', 'See all numbers (visits, contacts after end, win rate, middle touches)')),
+      nota, tab, linhas.some((c) => c.rateado) && h('p', { className: 'dica nota-rateado' }, T('proporcional = parte do investimento que cai nos dias do período.', 'proportional = the share of investment allocated to the days in this period.')));
+    corpo.replaceChildren(...[resumo, ...avisos, simples, detalhes, tabSem, tabFora].filter(Boolean));
   }).catch((e) => {
     if (n !== seq || e.message === 'chave') return;
     delete feitas.campanhas;

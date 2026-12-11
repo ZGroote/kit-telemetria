@@ -15,6 +15,9 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
 
 ### Adicionado
+- [JS] Aba Campanhas abre com o resumo para ler em 10 segundos: quanto foi investido, quanto voltou em receita e o retorno por R$ 1, onde mais voltou e onde o investimento não trouxe nenhum contato. Logo abaixo, uma tabela de 7 colunas (campanha, investimento, contatos, negócios ganhos, receita, retorno, custo por negócio). A tabela completa fica em "Ver todos os números". Os números são os mesmos e somem quando ainda não dá para concluir.
+- [JS] "Primeiros passos" na aba Essencial até o primeiro número útil: script no ar, primeira meta, primeiro link de campanha (e o CRM como opcional). Cada passo fica feito sozinho pelos dados do período, sem medir quem usa o painel. Some com tudo feito ou ao dispensar.
+- README: topo reescrito para quem decide (uma frase, demonstração em 1 clique, 3 tópicos e um comparativo honesto com Google Analytics, Plausible e planilha), em PT e EN.
 - [JS: `painel/index.html`] Manual "Como funciona" dentro do painel: botão no topo, aviso discreto na primeira vez e
   "?" em cada aba, que abre no trecho dela (o que cada aba mostra, o que cada número quer dizer, o que fazer quando
   algo cai, Configurações, chaves e privacidade), em português e inglês.

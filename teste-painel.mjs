@@ -756,6 +756,14 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.match(await secDemo.locator('table.camp-tab tfoot tr.total').textContent(), /Total das campanhas cadastradas.*1\.900,00.*1\.365.*78.*24,36/);
   assert.match(await secDemo.textContent(), /parte do investimento que cai nos dias do período/);
   assert.ok(!(await secDemo.textContent()).includes('false'), 'aviso que não se aplica não vira o texto "false"');
+  // Resumo para ler em 10 segundos: investido → voltou → retorno, onde mais voltou e onde nada voltou; tabela simples com total
+  assert.deepEqual(await secDemo.locator('.camp-resumo .card b').allTextContents(), [brl.format(1900), brl.format(18200), `${brl.format(9.58)} por ${brl.format(1)}`]);
+  assert.match(await secDemo.locator('.camp-resumo').textContent(), /Onde mais voltou: Black Friday Instagram.*base pequena.*Investimento sem nenhum contato: Vitrine QR Code/);
+  assert.deepEqual(await secDemo.locator('table.camp-simples thead th').allTextContents(), ['Campanha', 'Investimento', 'Contatos', 'Negócios ganhos', 'Receita', 'Retorno por R$ 1', 'Custo por negócio']);
+  assert.equal(await secDemo.locator('table.camp-simples tbody tr').count(), 5, '4 campanhas + total');
+  assert.ok(!(await secDemo.locator('table.camp-tab').isVisible()), 'a tabela completa fica em "Ver todos os números"');
+  await secDemo.locator('.camp-detalhes summary').click();
+  assert.ok(await secDemo.locator('table.camp-tab').isVisible());
   await cDemo.close();
 
   // API simulada: tabela, total, rateado, "—" para null, XSS e período selecionado
@@ -785,10 +793,10 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.equal(await sec.locator('.aviso').count(), 0, 'cobertura completa e configurada: nenhum aviso de pendência');
   assert.ok((await sec.textContent()).includes(
     'Visitas pela data em que entraram no site') && (await sec.textContent()).includes('Os filtros de página, fonte e aparelho não valem nesta aba'), 'nota discreta sempre visível');
-  assert.equal(await sec.locator('tbody tr').count(), 3);
+  assert.equal(await sec.locator('table.camp-tab tbody tr').count(), 3);
 
   // Linha 1: nome, encerrada, canal + meio físico, investimento rateado com explicação, métricas
-  const l0 = sec.locator('tbody tr').nth(0);
+  const l0 = sec.locator('table.camp-tab tbody tr').nth(0);
   assert.match(await l0.locator('td').nth(0).textContent(), /Outdoor av\. Brasil.*encerrada.*Offline · QR/);
   assert.match(await l0.locator('td').nth(1).textContent(), /1\.500,00.*proporcional/);
   assert.equal(await l0.locator('td').nth(1).locator('.rateado').getAttribute('title'), 'parte proporcional aos dias do período');
@@ -796,7 +804,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.deepEqual(await l0.locator('td').evaluateAll((tds) => tds.slice(2).map((x) => x.textContent)), ['120', '9', brl.format(166.67), '2']);
 
   // Linha 2: XSS nunca vira HTML; fim null não mostra encerrada; rateado false não marca rateado; null vira "—" e 0 continua "0"
-  const l1 = sec.locator('tbody tr').nth(1);
+  const l1 = sec.locator('table.camp-tab tbody tr').nth(1);
   assert.equal(await t.pg.evaluate(() => window.__xss), undefined, 'XSS no nome da campanha não executou');
   assert.ok((await l1.locator('td').nth(0).textContent()).includes('<img src=x'), 'nome malicioso aparece como texto');
   assert.ok(!(await l1.locator('td').nth(0).textContent()).includes('encerrada'));
@@ -804,9 +812,9 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.deepEqual(await l1.locator('td').evaluateAll((tds) => tds.slice(2).map((x) => x.textContent)), ['80', '0', '—', '0']);
 
   // Linha 3 (fim futuro não é encerrada, investimento 0) e linha de Total no fim
-  const l2 = sec.locator('tbody tr').nth(2);
+  const l2 = sec.locator('table.camp-tab tbody tr').nth(2);
   assert.ok(!(await l2.locator('td').nth(0).textContent()).includes('encerrada'));
-  assert.deepEqual(await sec.locator('tfoot tr.total td').allTextContents(),
+  assert.deepEqual(await sec.locator('table.camp-tab tfoot tr.total td').allTextContents(),
     ['Total das campanhas cadastradas', brl.format(1800), '240', '14', brl.format(128.57), '—']);
 
   // Período selecionado: trocar para 7 dias e para período personalizado busca campanhas=1 com o mesmo período
@@ -837,9 +845,9 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await t.pg.click('#atualizar'); await t.pg.waitForTimeout(250);
   assert.ok((await sec.textContent()).includes(
     "Para ver visitas e contatos por campanha, ligue 'Guardar a origem das visitas por' em Configurações."), 'aviso desligada');
-  assert.deepEqual(await sec.locator('tbody tr').nth(0).locator('td').evaluateAll((tds) => tds.slice(1).map((x) => x.textContent)),
+  assert.deepEqual(await sec.locator('table.camp-tab tbody tr').nth(0).locator('td').evaluateAll((tds) => tds.slice(1).map((x) => x.textContent)),
     [brl.format(1500), '—', '—', '—', '—']);
-  assert.deepEqual(await sec.locator('tfoot tr.total td').allTextContents(), ['Total das campanhas cadastradas', brl.format(1500), '—', '—', '—', '—']);
+  assert.deepEqual(await sec.locator('table.camp-tab tfoot tr.total td').allTextContents(), ['Total das campanhas cadastradas', brl.format(1500), '—', '—', '—', '—']);
 
   // Aviso 2: parcial + Aviso 3: contatos_configurados false
   t.definirCampanhas({
@@ -857,7 +865,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
     'A origem das visitas está guardada desde 25/11/2026. Antes disso, zero não quer dizer nenhuma visita, e por isso o custo por contato não aparece.'), 'aviso parcial');
   assert.ok((await sec.textContent()).includes(
     'Escolha em Configurações quais metas contam como contato.'), 'aviso contatos_configurados false');
-  assert.deepEqual(await sec.locator('tbody tr').nth(0).locator('td').evaluateAll((tds) => tds.slice(2).map((x) => x.textContent)),
+  assert.deepEqual(await sec.locator('table.camp-tab tbody tr').nth(0).locator('td').evaluateAll((tds) => tds.slice(2).map((x) => x.textContent)),
     ['120', '—', '—', '—']);
 
   // Aviso 4: cobertura.metas false
@@ -1285,6 +1293,27 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await Promise.all([prefpg.waitForNavigation(), prefpg.locator('#idioma-painel').selectOption('pt')]);
   assert.equal(await prefpg.locator('#idioma-painel').inputValue(), 'pt', 'language switch saves and reloads in the selected language');
   await pref.close();
+}
+
+// Primeiros passos: com metas e campanhas faltando, a Essencial mostra o que fazer; o que já aparece nos dados fica feito
+{
+  const metas = REL.goals, camps = REL.campanhas;
+  REL.goals = []; REL.campanhas = [];
+  const t = await abrir(); await entrar(t.pg); await t.pg.waitForSelector('.passos');
+  const itens = await t.pg.locator('.passos li').allTextContents();
+  assert.match(itens[0], /^✓ O script está no ar/); assert.match(itens[1], /Telemetria\.goal/); assert.match(itens[2], /Gerar link/);
+  await t.pg.locator('.passos li').nth(2).locator('a').click();
+  assert.equal(await t.pg.evaluate(() => location.hash), '#origem', 'o passo leva aos links de divulgação');
+  await t.pg.goto(PAINEL + '#essencial'); await t.pg.waitForSelector('.passos');
+  await t.pg.locator('.passos').locator('xpath=..').getByText('Dispensar').click();
+  assert.equal(await t.pg.locator('.passos').count(), 0, 'dispensar some na hora');
+  await t.pg.reload(); await t.pg.waitForSelector('#abas a[aria-current=page]');
+  assert.equal(await t.pg.locator('.passos').count(), 0, 'e não volta');
+  await t.c.close();
+  REL.goals = metas; REL.campanhas = camps;
+  const t2 = await abrir(); await entrar(t2.pg); await t2.pg.waitForSelector('#abas a[aria-current=page]');
+  assert.equal(await t2.pg.locator('.passos').count(), 0, 'com tudo nos dados, não aparece');
+  await t2.c.close();
 }
 
 // Manual "Como funciona": aviso só na primeira vez, "?" abre no trecho da aba atual sem trocar de aba, Esc fecha, em inglês também.

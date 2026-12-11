@@ -1,28 +1,23 @@
 # Kit de telemetria para sites
 
-**English:** [README.en.md](README.en.md)
+**Saiba de onde vêm seus clientes e onde o dinheiro de divulgação está voltando — sem cookies e com os dados no seu banco.** · **English:** [README.en.md](README.en.md)
 
-**Analytics próprio, sem cookies e de graça, que você monta em 15 minutos e é seu de verdade.**
+> **Demonstração em 1 clique:** [https://zgroote.github.io/kit-telemetria/](https://zgroote.github.io/kit-telemetria/) — painel completo com dados fictícios, sem instalar nada *(offline: `painel/index.html?demo`)*.
 
-Uma linha `<script>` no site e um painel que responde o que importa: quantas pessoas chegaram, de onde vieram
-(inclusive de dentro do Instagram, Facebook e TikTok), o que viram, onde clicaram, onde desistiram,
-quantas viraram cliente, que erros aconteceram e se o site está rápido.
-Os dados ficam no **seu** banco [Supabase](https://supabase.com), no plano gratuito, sem servidor para manter.
+[![Aba Essencial do painel: visitas, visitantes, tempo, conversões, quem volta e principais fontes](docs/painel.png)](https://zgroote.github.io/kit-telemetria/)
 
-[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)](LICENSE)
-![Sem cookies](https://img.shields.io/badge/cookies-nenhum-brightgreen)
-![Sem guardar IP](https://img.shields.io/badge/IP-n%C3%A3o%20%C3%A9%20gravado-brightgreen)
-![Supabase grátis](https://img.shields.io/badge/custo-plano%20gr%C3%A1tis%20do%20Supabase-3ecf8e)
-![Script de 1 linha](https://img.shields.io/badge/site-1%20linha%20de%20script-orange)
-[![Script até 10 KB compactado](https://img.shields.io/badge/script-at%C3%A9%2010%20KB%20gzip-brightgreen)](teste-sdk.mjs)
-[![Roda em até 50 ms](https://img.shields.io/badge/execu%C3%A7%C3%A3o-at%C3%A9%2050%20ms-brightgreen)](teste-sdk.mjs)
-[![Script sem dependências](https://img.shields.io/badge/depend%C3%AAncias-0-brightgreen)](teste-sdk.mjs)
+- **Privacidade de verdade:** sem cookies, sem guardar IP e sem dado pessoal por padrão (ver [Privacidade](#7-privacidade-lgpd--gdpr)).
+- **Conversão e formulário:** mostra onde as pessoas desistem, tanto no funil quanto em cada campo do formulário.
+- **Campanhas e retorno nos seus dados:** investimento → contatos → negócios do CRM → receita e retorno por R$ (ROAS) em cada campanha.
 
-![Aba Essencial do painel: visitas, visitantes, tempo, conversões, quem volta e principais fontes](docs/painel.png)
+| Alternativa | O que entrega e o que cobra em troca |
+|---|---|
+| **Google Analytics** | Completo e gratuito, mas usa cookies, os dados ficam com o Google e é complexo para quem só quer o essencial. |
+| **Plausible** | Simples e respeita a privacidade, mas o serviço pronto é pago e não liga campanha a negócio fechado e receita. |
+| **Planilha + feeling** | O concorrente real no pequeno negócio: não custa nada, mas não diz de onde veio cada cliente. |
+| **Este kit** | Privacidade + campanha → receita (retorno por R$ / ROAS) nos seus dados. Em troca, você monta ([15 min](#começo-rápido)) e mantém no seu [Supabase](https://supabase.com) grátis ou VPS; não mede quem bloqueia scripts. |
 
-> **Quer ver antes de instalar?** Abra a [demonstração ao vivo](https://zgroote.github.io/kit-telemetria/):
-> o painel inteiro funciona com dados fictícios, sem servidor e sem baixar nada.
-> Sem internet, o mesmo vale para `painel/index.html?demo` aberto do repositório baixado.
+[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)](LICENSE) ![Sem cookies](https://img.shields.io/badge/cookies-nenhum-brightgreen) ![Sem guardar IP](https://img.shields.io/badge/IP-n%C3%A3o%20%C3%A9%20gravado-brightgreen) ![Supabase grátis](https://img.shields.io/badge/custo-plano%20gr%C3%A1tis%20do%20Supabase-3ecf8e)
 
 ## Por que usar
 
