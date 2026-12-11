@@ -468,6 +468,29 @@ e `painel/index.html?idioma=en` fixa o inglês num link. Números e datas seguem
 (Atribuição). Em inglês, o painel pede ao servidor as mensagens de erro em inglês (cabeçalho `x-idioma: en`; a API
 sem ele continua em português).
 
+### Painel como aplicativo (Windows, Mac e Linux)
+
+Se preferir abrir o painel fora das abas do navegador, há dois caminhos (os dois usam o mesmo painel, sem conta extra):
+
+- **Pelo navegador (mais simples):** abra o painel publicado no Chrome ou no Edge e clique em **Instalar** (ícone na
+  barra de endereço). Ele vira um aplicativo com ícone próprio, abre em janela separada e atualiza sozinho quando o
+  painel publicado mudar.
+- **Executável pronto:** baixe na página de [Releases](https://github.com/ZGroote/kit-telemetria/releases):
+  - **Windows:** `.msi` ou `.exe`
+  - **Mac:** `.dmg`
+  - **Linux:** `.AppImage` ou `.deb`
+
+Como os arquivos não têm assinatura digital paga (projeto aberto), cada sistema avisa na **primeira abertura**:
+- **Windows (SmartScreen):** clique em *Mais informações* → *Executar assim mesmo*.
+- **Mac:** tente abrir uma vez, depois vá em *Ajustes do Sistema* → *Privacidade e Segurança* → *Abrir assim mesmo*
+  (em versões antigas do macOS, botão direito → *Abrir* também serve). Se aparecer "danificado", rode no Terminal
+  `xattr -dr com.apple.quarantine /Applications/Telemetria.app`.
+- **Linux (`.AppImage`):** dê permissão de execução antes de abrir (`chmod +x` no arquivo).
+
+O aplicativo guarda o endereço do projeto e a chave **só naquele computador**, como o navegador. Para entregar a
+clientes, use a chave de leitura (`LEITURA_CHAVE`, veja "Ler os dados por programa (API)" abaixo), que só consulta o
+relatório e não muda configurações.
+
 ### Configurações (botão no topo do painel)
 
 Para cada site, sem mexer em código e sem republicar o site:

@@ -3,3 +3,5 @@ supabase/.temp/
 node_modules/
 servidor/.env
 servidor/backups/
+app/src-tauri/target/
+app/src-tauri/icons/

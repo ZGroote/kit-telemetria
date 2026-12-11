@@ -15,6 +15,14 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
 
 ### Adicionado
+- [JS: `painel/index.html`] Manual "Como funciona" dentro do painel: botão no topo, aviso discreto na primeira vez e
+  "?" em cada aba, que abre no trecho dela (o que cada aba mostra, o que cada número quer dizer, o que fazer quando
+  algo cai, Configurações, chaves e privacidade), em português e inglês.
+- [JS: `painel/`] Instalar o painel como aplicativo pelo Chrome ou Edge: `manifest.webmanifest`, `icone.svg`,
+  `icone-192.png` e `icone-512.png`. Quem publica o painel numa hospedagem deve publicar esses arquivos junto.
+- Aplicativo de computador para Windows, Mac e Linux (`app/`, Tauri 2), que só embrulha o `painel/index.html`.
+  Gerado no GitHub Actions (`.github/workflows/app.yml`): a cada mudança em `app/` ou `painel/` como teste, e numa
+  etiqueta `v*` como Release em rascunho. Sem assinatura paga: o README explica o aviso de cada sistema.
 - [funções] Chave só de leitura (`LEITURA_CHAVE`, opcional): para entregar ao cliente ou a um painel embutido; consulta a
   lista de projetos, o relatório e as campanhas, e recebe `403` em configurações, negócios e qualquer gravação.
   Lista do que ela pode, não do que não pode: rota nova fica fechada para ela até alguém liberar.

@@ -77,6 +77,24 @@ dashboard (1 HTML file) ──GET + key───> "relatorio" function ──> s
 
 No kit files need to be edited: the server endpoint is provided in the `<script>` tag and upon dashboard login.
 
+### Dashboard as a desktop app (Windows, Mac, and Linux)
+
+If you prefer opening the dashboard outside browser tabs, there are two options (both wrap the exact same single-file dashboard):
+
+- **Install from the browser (simplest):** open the hosted dashboard in Chrome or Edge and click **Install** (icon in the address bar). It becomes an app with its own icon, opens in its own window, and updates automatically whenever the hosted dashboard changes.
+- **Standalone executable:** download from the repository's [Releases](https://github.com/ZGroote/kit-telemetria/releases) page:
+  - **Windows:** `.msi` or `.exe`
+  - **Mac:** `.dmg`
+  - **Linux:** `.AppImage` or `.deb`
+
+Because the files are not signed with a paid certificate (open-source project), each OS shows a notice on **first launch**:
+- **Windows (SmartScreen):** click *More info* → *Run anyway*.
+- **Mac:** try to open it once, then go to *System Settings* → *Privacy & Security* → *Open Anyway* (on older macOS,
+  right-click → *Open* also works). If it says the app is "damaged", run `xattr -dr com.apple.quarantine /Applications/Telemetria.app` in Terminal.
+- **Linux (`.AppImage`):** make it executable before opening (`chmod +x` on the file).
+
+The app stores the project URL and key **only on that computer**, just like the browser. Use the read-only key (`LEITURA_CHAVE`, see section 6 of [README.md](README.md)) when handing it to clients.
+
 ## Documentation
 
 The full documentation and operational manual (step-by-step setup, privacy, maintenance, troubleshooting, and configuration details) is available in Portuguese in [README.md](README.md).

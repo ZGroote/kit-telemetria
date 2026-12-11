@@ -1287,5 +1287,29 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await pref.close();
 }
 
+// Manual "Como funciona": aviso só na primeira vez, "?" abre no trecho da aba atual sem trocar de aba, Esc fecha, em inglês também.
+{
+  const c = await navegador.newContext({ locale: 'pt-BR', viewport: { width: 1200, height: 850 } });
+  const pg = await c.newPage();
+  await pg.goto(PAINEL + '?demo#conversao'); await pg.waitForSelector('#abas a[aria-current=page]');
+  assert.ok(await pg.isVisible('.aviso-manual'), 'aviso do manual na primeira vez');
+  await pg.click('#abas button');
+  assert.ok(await pg.evaluate(() => document.querySelector('#manual').open), '? abre o manual');
+  await pg.waitForTimeout(200);
+  assert.ok(await pg.evaluate(() => { const r = document.querySelector('#manual-conversao').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }), 'no trecho da aba atual');
+  await pg.keyboard.press('Escape');
+  assert.ok(!(await pg.evaluate(() => document.querySelector('#manual').open)), 'Esc fecha');
+  assert.equal(await pg.evaluate(() => location.hash), '#conversao', 'abrir o manual não troca de aba');
+  await pg.reload(); await pg.waitForSelector('#abas a[aria-current=page]');
+  assert.ok(!(await pg.isVisible('.aviso-manual')), 'o aviso não volta depois de visto');
+  await c.close();
+  const en = await navegador.newContext({ locale: 'en-US' });
+  const epg = await en.newPage(); await epg.goto(PAINEL + '?demo&idioma=en'); await epg.waitForSelector('#abas a');
+  await epg.click('text=How it works');
+  const t = await epg.locator('#manual').innerText();
+  assert.ok(t.includes('What each number means') && !/Primeiros passos|O que cada número/.test(t), 'manual em inglês');
+  await en.close();
+}
+
 await navegador.close();
 console.log('ok — painel confere');

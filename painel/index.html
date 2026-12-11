@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Painel de telemetria</title>
+<!-- Instalar como aplicativo (Chrome/Edge: ícone "Instalar" na barra de endereço) -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icone-192.png">
+<meta name="theme-color" content="#3d6ee8">
 <style>
 :root{--bg:#f6f6f4;--card:#fff;--tx:#1c1c1a;--mut:#6b6b66;--linha:#e4e4df;--cor:#3d6ee8;--ruim:#c8452c;--bom:#2f8a57;--med:#b7791f}
 @media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--tx:#ecece8;--mut:#9a9a94;--linha:#2e2e2b;--cor:#7da0ff;--ruim:#ff7b61;--bom:#5fc48a;--med:#e0b04a}}
@@ -95,6 +100,19 @@ tfoot tr.total td{font-weight:600;border-top:2px solid var(--linha);border-botto
 .links .qr>div{display:grid;gap:6px}
 .links .qr>div>div{display:flex;flex-wrap:wrap;gap:8px}
 @media (max-width:500px){.links .resultado>.qr{flex-wrap:wrap}}
+#abas button{flex:none;align-self:center;border-radius:50%;width:26px;height:26px;padding:0;font-weight:600}
+#manual{max-width:760px;width:calc(100% - 32px);max-height:calc(100% - 32px);padding:0;overflow:auto;border:1px solid var(--linha);border-radius:12px;background:var(--card);color:var(--tx)}
+#manual::backdrop{background:rgb(0 0 0/.45)}
+.topo-manual{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 18px;background:var(--card);border-bottom:1px solid var(--linha)}
+.topo-manual h2{font-size:17px;margin:0}
+.corpo-manual{padding:4px 18px 18px}
+.corpo-manual nav{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
+.corpo-manual section{border:0;padding:0;background:none;scroll-margin-top:64px}
+.corpo-manual h2{font-size:16px;margin:22px 0 6px}
+.corpo-manual p{margin:0 0 8px}
+.corpo-manual ul{margin:0 0 8px;padding-inline-start:20px}
+.corpo-manual li{margin-bottom:6px}
+.aviso-manual{margin:0;padding:8px 12px;border-radius:8px;border-inline-start:3px solid var(--cor);background:var(--card);font-size:14px}
 button:disabled{opacity:.65;cursor:default}
 [hidden]{display:none!important}
 @media (max-width:700px){header{position:static}}
@@ -574,7 +592,7 @@ async function carregar() {
     const aba = abaAtual();
     // Campanhas mostra o projeto inteiro: os filtros de página, fonte e aparelho não valem lá (ficam desativados)
     for (const f of FILTROS) $('f-' + f).disabled = aba === 'campanhas';
-    for (const link of $('abas').children) link.setAttribute('aria-current', link.hash === '#' + aba ? 'page' : 'false');
+    for (const link of $('abas').querySelectorAll('a')) link.setAttribute('aria-current', link.hash === '#' + aba ? 'page' : 'false');
     $('abas').hidden = false;
     relatorio.replaceChildren(
       h('p', { className: 'modo' + (pseudo ? ' pseudo' : '') }, h('strong', null, T('Modo: ', 'Mode: ')),
@@ -1031,6 +1049,134 @@ const painelConfig = h('section', { id: 'configuracoes', hidden: true },
 painelConfig.setAttribute('aria-labelledby', 'titulo-config');
 const relatorio = h('div', { id: 'relatorio' });
 $('main').append(painelConfig, relatorio);
+
+// ---- Manual "Como funciona": botão no topo, aviso na primeira vez e "?" nas abas (abre no trecho da aba atual) ----
+// Para quem lê os números; instalar e a API ficam no README. Cada item é [pt, en]; uma lista é um array desses itens.
+// Item de lista começando com "Termo: " ganha o termo em negrito.
+const MANUAL = [
+  ['comecar', ['Primeiros passos', 'Getting started'], [
+    ['O painel mostra o que acontece no seu site sem cookies e sem guardar IP. No topo, escolha o site, o período e, se quiser, filtre por página, fonte ou aparelho: o filtro vale para todas as abas, menos Campanhas, que mostra o projeto inteiro.',
+      'The dashboard shows what happens on your site without cookies and without storing IP addresses. At the top, pick the site and the period and, if you like, filter by page, source, or device: the filter applies to every tab except Campaigns, which always shows the whole project.'],
+    [['Comparação: os números principais vêm comparados ao período anterior de mesma duração (▲ subiu, ▼ caiu).', 'Comparison: the main numbers are compared with the previous period of the same length (▲ up, ▼ down).'],
+      ['Porcentagem com "~": a base tem menos de 30 visitas. É uma pista, não uma conclusão.', 'Percentage with "~": fewer than 30 visits behind it. Treat it as a hint, not a conclusion.'],
+      ['Filtrar clicando: clicar numa fonte ou página de uma tabela filtra o painel por ela.', 'Click to filter: clicking a source or page in a table filters the dashboard by it.'],
+      ['Exportar CSV: toda tabela tem esse botão, e o arquivo abre certo no Excel.', 'Export CSV: every table has this button, and the file opens correctly in Excel.'],
+      ['Suas visitas: para não contar as suas, abra o site uma vez com ?telemetria=off em cada aparelho seu (para voltar a contar, ?telemetria=on).', 'Your own visits: to stop counting them, open the site once with ?telemetria=off on each of your devices (?telemetria=on counts them again).'],
+      ['Atualizar: os dados chegam em poucos segundos, ou quando a pessoa troca de aba. Clique em Atualizar para buscar de novo.', 'Refresh: data arrives within seconds, or when the visitor switches tabs. Click Refresh to fetch again.']]]],
+  ['essencial', ['Aba Essencial', 'Overview tab'], [
+    ['O resumo do período: visitas, visitantes únicos, páginas abertas, tempo por visita, quem saiu na primeira página e conversões, cada um com a variação. Embaixo, as 5 fontes que mais trouxeram visitas e as metas.',
+      'The period at a glance: visits, unique visitors, page views, time per visit, first-page exits, and conversions, each with its change. Below are the 5 sources that brought the most visits and your goals.'],
+    ['Olhe primeiro as conversões. Se elas caíram junto com as visitas, o problema é de divulgação; se só a taxa caiu, o problema está no site (velocidade, formulário ou erro novo). "Quem volta" só aparece com o reconhecimento ligado nas Configurações.',
+      'Look at conversions first. If they fell together with visits, the issue is promotion; if only the rate fell, the issue is on the site (speed, a form, or a new error). "Returning visitors" only appears when recognition is turned on in Settings.']]],
+  ['origem', ['Aba Origem e público', 'Traffic & audience tab'], [
+    ['De onde vêm as visitas: visitas por dia, todas as fontes e meios, campanhas (links com utm_campaign), páginas de entrada, aparelhos, e fuso e idioma (dão a região aproximada, sem IP).',
+      'Where visits come from: visits by day, every source and medium, campaigns (links with utm_campaign), landing pages, devices, and time zone and language (an approximate region, without IP).'],
+    ['"Direto" alto não é defeito: link mandado no WhatsApp, por e-mail, num QR code ou digitado chega sem origem. A solução é etiquetar cada link que você divulga.',
+      'A high share of "direct" is not a bug: links sent over WhatsApp or email, QR codes, and typed addresses arrive without a source. The fix is to tag every link you share.'],
+    ['No fim da aba ficam os Links de divulgação: escolha onde vai divulgar (bio do Instagram, stories, WhatsApp, Google, QR code impresso…) e a página de destino, e o painel monta o link completo, um link curto (um arquivo para pôr no site) e o QR code. Use um link por lugar para comparar.',
+      'At the end of the tab are the Promotion links: choose where you will share (Instagram bio, stories, WhatsApp, Google, printed QR code…) and the destination page, and the dashboard builds the full link, a short link (a file to put on your site), and the QR code. Use one link per place so you can compare them.']]],
+  ['conteudo', ['Aba Conteúdo', 'Content tab'], [
+    ['Como as pessoas usam cada página: aberturas, visitas, tempo, até onde rolaram, saídas e velocidade; quanto de cada parte da página foi visto; o que mais recebe clique; os botões e links que apareceram e ninguém clicou; e os acontecimentos que o site registra.',
+      'How people use each page: views, visits, time, scroll depth, exits, and speed; how much of each section was seen; what gets clicked most; buttons and links that were shown but never clicked; and the events your site records.'],
+    ['Use para decidir o que subir ou cortar: uma parte importante com pouco alcance está longe demais do topo; um botão em "Ninguém clicou" talvez não pareça clicável.',
+      'Use it to decide what to move up or cut: an important section with low reach is too far down; a button under "No clicks" may not look clickable.']]],
+  ['conversao', ['Aba Conversão', 'Conversion tab'], [
+    ['Metas são os objetivos do site (pedir orçamento, chamar no WhatsApp, comprar) e são marcadas no código do site. O funil mostra quantas visitas chegaram a cada passo; a maior queda fica em vermelho: é ali que as pessoas desistem.',
+      'Goals are what you want visitors to do (request a quote, message you on WhatsApp, buy) and are marked in the site code. The funnel shows how many visits reached each step; the largest drop is in red: that is where people give up.'],
+    ['Formulário mostra até qual campo as pessoas chegaram e onde pararam, com o motivo da recusa mais comum (só o nome do campo, nunca o que foi digitado). Quando 30 visitas ou mais chegam a um campo e 10% ou mais param nele, aparece uma sugestão.',
+      'Forms shows how far people got and where they stopped, with the most common validation error (only the field name, never what was typed). When 30 or more visits reach a field and 10% or more stop there, a suggestion appears.']]],
+  ['campanhas', ['Aba Campanhas', 'Campaigns tab'], [
+    ['Quanto cada campanha custou e quantos contatos trouxe. Contato é uma visita que atingiu uma meta marcada como contato em Configurações → Atribuição e investimento: não são pessoas diferentes nem negócios fechados.',
+      'How much each campaign cost and how many contacts it brought. A contact is a visit that reached a goal marked as a contact in Settings → Attribution and spend: not unique people, and not closed deals.'],
+    [['Safra (padrão): conta as visitas pela data em que entraram no site, e os contatos e negócios dessas visitas mesmo que venham depois. É a visão para avaliar campanha e decidir verba.', 'Cohort (default): counts visits by the date they arrived, plus the contacts and deals from those visits even if they come later. Use it to judge a campaign and decide budget.'],
+      ['Calendário: os fechamentos datados no período. Mostra o movimento do mês, mas não o custo nem o retorno, porque a receita pode vir de verba de meses antes.', 'Calendar: deals closed in the period. It shows the month\'s activity, but not cost or return, since revenue may come from earlier spend.'],
+      ['Último ou primeiro toque: quando um negócio do CRM tem mais de uma visita, qual delas leva o crédito.', 'Last or first touch: when a CRM deal has more than one visit, which one gets the credit.'],
+      ['Não lançado: investimento sem valor não é R$ 0, e sem ele não há custo por contato. Se a campanha foi de graça, lance R$ 0.', 'Not entered: a campaign without spend is not $0, and has no cost per contact. If it was free, enter 0.'],
+      ['Cobertura parcial: parte da origem das visitas já foi apagada pela limpeza; os números são só os que ficaram.', 'Partial coverage: some visit sources were already deleted by the cleanup; the numbers only include what remains.'],
+      ['Sem campanha cadastrada: as visitas por origem (Instagram orgânico, Google, direto…). Um site sem anúncios usa só essa parte.', 'Without a registered campaign: visits by source (organic Instagram, Google, direct…). A site without ads only needs this part.'],
+      ['Cuidado: nunca ponha dado de cliente (nome, telefone, número de pedido) numa utm_campaign, porque ela aparece no painel.', 'Careful: never put customer data (name, phone, order number) in a utm_campaign, because it shows up in the dashboard.']]]],
+  ['qualidade', ['Aba Qualidade', 'Quality tab'], [
+    ['A velocidade é medida nos aparelhos de quem visitou, em p75: 75% das visitas ficam nesse valor ou melhor, como o Google mede.',
+      'Speed is measured on your visitors\' own devices, at p75: 75% of visits are at this value or better, the way Google measures it.'],
+    [['LCP: tempo até o conteúdo principal aparecer. Bom até 2,5 s; ruim acima de 4 s.', 'LCP: time until the main content appears. Good up to 2.5 s; poor above 4 s.'],
+      ['INP: quanto a página demora para reagir a um toque ou clique. Bom até 200 ms; ruim acima de 500 ms.', 'INP: how long the page takes to respond to a tap or click. Good up to 200 ms; poor above 500 ms.'],
+      ['CLS: quanto a página "pula" enquanto carrega. Bom até 0,1; ruim acima de 0,25.', 'CLS: how much the page "jumps" while loading. Good up to 0.1; poor above 0.25.']],
+    ['Aparelho e rede mostra se a lentidão é de quem está no celular com rede fraca. Erros no site lista erros de JavaScript e arquivos que não carregaram: um erro novo que se repete costuma quebrar algum botão.',
+      'Device and network shows whether slowness comes from phones on weak connections. Site errors lists JavaScript errors and files that failed to load: a new, repeating error often breaks a button.']]],
+  ['mapa', ['Aba Mapa de calor', 'Heatmap tab'], [
+    ['Onde as pessoas clicam, por página e aparelho, inclusive fora de botões; mais vermelho = mais cliques. Role o mapa para ver a página toda. O fundo é a página como está hoje: se ela mudou, os pontos podem não bater.',
+      'Where people click, by page and device, including outside buttons; redder means more clicks. Scroll the map to see the whole page. The background is the page as it is today: if it changed, the dots may not line up.'],
+    ['Muitos cliques em algo que não é botão quer dizer que as pessoas acharam que era: vale transformar em link ou mudar o visual.',
+      'Lots of clicks on something that is not a button means people thought it was one: consider making it a link or changing how it looks.']]],
+  ['numeros', ['O que cada número quer dizer', 'What each number means'], [
+    [['Visita: uma aba aberta no site. Fechou e voltou depois, ficou 30 minutos parada ou chegou por outra campanha, é outra visita.', 'Visit: one browser tab on the site. Closing and coming back later, 30 minutes idle, or arriving from another campaign starts a new visit.'],
+      ['Visitantes únicos: pessoas diferentes em cada dia, somadas no período. Sem cookie, a mesma pessoa em dias diferentes conta de novo.', 'Unique visitors: different people each day, added up over the period. Without cookies, the same person on different days counts again.'],
+      ['Tempo: só o tempo ativo, com a aba visível e a pessoa mexendo nos últimos 30 segundos.', 'Time: active time only, with the tab visible and the person interacting in the last 30 seconds.'],
+      ['Saíram na 1ª página: visitas que viram uma página só e foram embora.', 'First-page exits: visits that saw a single page and left.'],
+      ['Conversão: visita que cumpriu alguma meta; a taxa é a porcentagem do total de visitas.', 'Conversion: a visit that completed a goal; the rate is the share of all visits.'],
+      ['Fonte e meio: de onde veio (instagram, google…) e o tipo (social, busca, pago, e-mail, IA, indicação, direto).', 'Source and medium: where it came from (instagram, google…) and the type (social, search, paid, email, AI, referral, direct).'],
+      ['"—": sem dado (não é zero), por exemplo algo que o navegador não informa.', '"—": no data (not zero), for example something the browser does not report.']]]],
+  ['quando', ['O que fazer quando…', 'What to do when…'], [
+    [['As visitas caíram: veja em Origem e público qual fonte caiu. Se todas caíram juntas e de repente, confira se o site está no ar e se o script continua instalado.', 'Visits dropped: check Traffic & audience to see which source fell. If all of them fell suddenly, check that the site is up and the script is still installed.'],
+      ['A conversão caiu e as visitas não: veja Erros no site (erro novo?), Qualidade (a página ficou lenta?) e o Formulário na aba Conversão (algum campo travando?).', 'Conversions dropped but visits did not: check Site errors (a new error?), Quality (did a page get slow?), and Forms in the Conversion tab (is a field blocking people?).'],
+      ['"Direto" passou de 70%: etiquete os links que você divulga, com os Links de divulgação.', '"Direct" is above 70%: tag the links you share, using Promotion links.'],
+      ['Uma página está lenta: quase sempre é imagem grande demais no topo. Comprima e use o tamanho certo.', 'A page is slow: it is usually an oversized image at the top. Compress it and serve the right size.'],
+      ['Muita gente para num campo: veja a recusa mais comum (formato, campo em branco) e simplifique o campo ou o texto de ajuda.', 'Many people stop at a field: check the most common error (format, left blank) and simplify the field or its hint.'],
+      ['Nada aparece: confira se o domínio do site está em Configurações → Domínios permitidos (com e sem www) e se você não está com ?telemetria=off.', 'Nothing shows up: check that the site\'s domain is in Settings → Allowed domains (with and without www) and that you are not on ?telemetria=off.'],
+      ['Quer ser avisado sem abrir o painel: ligue os Alertas nas Configurações.', 'You want to be notified without opening the dashboard: turn on Alerts in Settings.']]]],
+  ['config', ['Configurações', 'Settings'], [
+    ['O botão Configurações, no topo, muda o que o site coleta sem mexer no código. O servidor obedece em até 1 minuto, e as abas novas do site em até 5.',
+      'The Settings button at the top changes what the site collects without touching its code. The server applies it within a minute, and new site tabs within 5.'],
+    [['Coletar: liga e desliga cada tipo de dado (tempo, cliques, erros, velocidade, metas, visitante do dia). O que estiver desligado nem sai do navegador de quem visita.', 'Collect: turns each kind of data on or off (time, clicks, errors, speed, goals, daily visitor). Anything turned off never leaves the visitor\'s browser.'],
+      ['Privacidade máxima: não envia fuso nem rede e guarda só a língua do navegador.', 'Maximum privacy: does not send time zone or network quality, and keeps only the browser language.'],
+      ['Reconhecer quem volta: desligado por padrão. Ligado, só vale para quem aceitar no aviso de privacidade do site e precisa constar na sua política de privacidade.', 'Recognize returning visitors: off by default. When on, it only applies to people who accept your site\'s privacy notice, and it must be described in your privacy policy.'],
+      ['Domínios permitidos: os endereços de onde o site pode mandar dados.', 'Allowed domains: the addresses your site may send data from.'],
+      ['Guardar dados por: depois desse prazo os dados são apagados sozinhos.', 'Keep data for: after this period, data is deleted automatically.'],
+      ['Alertas: cole o endereço de um webhook (Slack, Discord, Google Chat…) para ser avisado quando a conversão cai, uma página fica lenta ou aparece erro novo. Só avisa com volume suficiente e uma vez por problema; use Enviar teste.', 'Alerts: paste a webhook address (Slack, Discord, Google Chat…) to be notified when conversions drop, a page gets slow, or a new error appears. It only fires with enough traffic and once per issue; use Send test.'],
+      ['Atribuição e investimento: quais metas contam como contato, as campanhas, o investimento de cada uma e os negócios que vêm do CRM.', 'Attribution and spend: which goals count as contacts, your campaigns, the spend on each, and the deals coming from your CRM.']]]],
+  ['acesso', ['Chaves e privacidade', 'Keys and privacy'], [
+    ['O endereço e a chave ficam salvos só neste navegador (ou neste aplicativo).', 'The address and key are saved only in this browser (or this app).'],
+    [['Chave do relatório: vê e muda tudo. Fica com você.', 'Dashboard key: sees and changes everything. Keep it to yourself.'],
+      ['Chave de leitura: só vê os relatórios e as campanhas. É a que se entrega a um cliente ou a um painel dentro de outro sistema (se quem instalou criou essa chave).', 'Read-only key: only sees reports and campaigns. Give this one to a client or to a dashboard embedded in another system (if whoever installed the kit created it).'],
+      ['Chave de resultados: só para o CRM avisar o que a visita virou.', 'Results key: only for your CRM to report what a visit turned into.']],
+    ['O kit não usa cookie, não grava IP e não lê o que é digitado. Por isso quem bloqueia scripts (alguns bloqueadores e o Brave) não aparece, e a mesma pessoa em dias diferentes conta de novo.',
+      'The kit uses no cookies, stores no IP addresses, and never reads what people type. That is why people who block scripts (some blockers and Brave) do not show up, and the same person on different days counts again.']]]
+];
+const manual = h('dialog', { id: 'manual' });
+manual.setAttribute('aria-labelledby', 'titulo-manual');
+manual.onclick = (e) => { if (e.target === manual) manual.close(); };   // clique fora da caixa fecha
+document.body.append(manual);
+const rotular = (el, texto) => { el.setAttribute('aria-label', texto); return el; };
+const comNegrito = (t) => { const m = /^([^:]{1,40}): (.*)$/s.exec(t); return m ? [h('strong', null, m[1] + ': '), m[2]] : [t]; };
+function montarManual() {
+  const secoes = MANUAL.map(([id, titulo, itens]) => h('section', { id: 'manual-' + id },
+    h('h2', null, T(...titulo)),
+    itens.map((x) => Array.isArray(x[0]) ? h('ul', null, x.map((i) => h('li', null, ...comNegrito(T(...i))))) : h('p', null, T(...x)))));
+  manual.replaceChildren(
+    h('div', { className: 'topo-manual' }, h('h2', { id: 'titulo-manual' }, T('Como funciona', 'How it works')),
+      h('button', { type: 'button', onclick: () => manual.close() }, T('Fechar', 'Close'))),
+    h('div', { className: 'corpo-manual' },
+      rotular(h('nav', null, MANUAL.map(([id, titulo], i) =>
+        h('button', { type: 'button', className: 'mini', onclick: () => secoes[i].scrollIntoView() }, T(...titulo)))), T('Partes do manual', 'Manual sections')),
+      secoes));
+}
+function abrirManual(id) {
+  if (!manual.firstChild) montarManual();
+  if (!manual.open) manual.showModal();
+  avisoManual.remove();
+  gravar('tel-manual', '1');
+  const secao = id && manual.querySelector('#manual-' + id);
+  if (secao) secao.scrollIntoView(); else manual.scrollTop = 0;
+}
+const botaoManual = h('button', { type: 'button', onclick: () => abrirManual() }, T('Como funciona', 'How it works'));
+botaoConfig.after(botaoManual);
+$('abas').append(rotular(h('button', { type: 'button', className: 'mini', title: T('Como ler esta aba', 'How to read this tab'), onclick: () => abrirManual(abaAtual()) }, '?'),
+  T('Como ler esta aba', 'How to read this tab')));
+// Primeira vez: um aviso discreto no topo (não um pop-up que trava a tela), até abrir o manual ou dispensar.
+const avisoManual = h('p', { className: 'aviso-manual', role: 'note' }, T('Primeira vez aqui? ', 'First time here? '),
+  h('button', { type: 'button', className: 'link', onclick: () => abrirManual() }, T('Veja como o painel funciona', 'See how the dashboard works')), ' · ',
+  h('button', { type: 'button', className: 'link', onclick: () => { avisoManual.remove(); gravar('tel-manual', '1'); } }, T('Dispensar', 'Dismiss')));
+if (!ler('tel-manual')) $('main').prepend(avisoManual);
 let seqConfig = 0;
 function fecharConfig() {
   seqConfig++;

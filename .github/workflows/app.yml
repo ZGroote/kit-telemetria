@@ -1,0 +1,57 @@
+name: aplicativo
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]   # com tags e sem branches, push na main não dispararia
+    paths:
+      - app/**
+      - painel/**
+    tags:
+      - 'v*'
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - plataforma: windows-latest
+            args: ''
+          - plataforma: macos-latest
+            args: '--target universal-apple-darwin'
+          - plataforma: ubuntu-22.04
+            args: ''
+    runs-on: ${{ matrix.plataforma }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Dependências do Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev patchelf
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Gerar ícones
+        run: npx @tauri-apps/cli icon painel/icone.svg -o app/src-tauri/icons
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: app
+          tauriScript: npx -y @tauri-apps/cli@2   # sem package.json no app/: usa o CLI do npm
+          args: ${{ matrix.args }}
+          tagName: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+          releaseDraft: ${{ startsWith(github.ref, 'refs/tags/') }}
+          releaseName: Telemetria ${{ github.ref_name }}
+      - name: Guardar instaladores de teste
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: telemetria-${{ matrix.plataforma }}
+          path: app/src-tauri/target/**/release/bundle/**   # o universal do Mac fica em target/universal-apple-darwin/
+          if-no-files-found: error
