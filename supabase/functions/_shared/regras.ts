@@ -483,7 +483,8 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
   const recTotal = disponivel ? dinheiro(linhas.reduce((s, x) => s + ((x as ComNegocio).receita ?? 0), 0)) : null;
   const invTotal = eficiencia && completa && semInvestimento === 0 ? totalInvestimento : null;
   // o bloco bruto segue a mesma regra das linhas: sem nenhum negócio recebido, os agregados são desconhecidos (null)
-  const negSaida = negocios && (disponivel ? negocios : { configurado: negocios.configurado, recebido_em: negocios.recebido_em ?? null,
+  // configurado sempre booleano: o banco devolve null quando a atribuição nunca foi salva, e null não é "configurado"
+  const negSaida = negocios && (disponivel ? negocios : { configurado: !!negocios.configurado, recebido_em: negocios.recebido_em ?? null,
     completo: false, completo_desde: negocios.completo_desde ?? null, completo_ate: negocios.completo_ate ?? null,
     campanhas: null, sem_campanha: null, sem_campanha_origens: null, cobertura: null, declarados: null, sem_origem: null, codigo_sem_origem: null, maturacao: null });
   return { ...(negocios ? { visao: periodo.visao ?? 'safra', toque: periodo.toque ?? 'ultimo', negocios: negSaida } : {}), cobertura: periodo.cobertura, contatos_configurados: contatosConfigurados, campanhas: linhas, sem_campanha: semCampanha,

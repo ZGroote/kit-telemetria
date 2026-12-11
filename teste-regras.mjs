@@ -74,6 +74,8 @@ assert.deepEqual(R.lerAtribuicao({ ...atribuicao, extra: 'ignorar?' }), atribuic
   const nunca = R.montarCampanhas(camA, { ...periodoReceita, negocios: { ...periodoReceita.negocios, recebido_em: null, campanhas: {} } }, [{ campanha: 1, valor: 10000, rateado: false }]);
   assert.deepEqual([nunca.campanhas[0].receita, nunca.campanhas[0].retorno, nunca.campanhas[0].taxa_fechamento, nunca.total.receita, nunca.total.retorno], [null, null, null, null, null]);
   assert.deepEqual([nunca.campanhas[0].fechamentos, nunca.campanhas[0].perdidos, nunca.campanhas[0].abertos, nunca.campanhas[0].assistidos, nunca.total.fechamentos], [null, null, null, null, null]);
+  // atribuição nunca salva: o banco manda configurado null; a API devolve false (o painel pede para configurar)
+  assert.equal(R.montarCampanhas(camA, { ...periodoReceita, negocios: { ...periodoReceita.negocios, configurado: null, recebido_em: null } }, []).negocios.configurado, false);
   // o bloco bruto também: nada de cobertura, declarados ou sem origem com zeros
   assert.deepEqual([nunca.negocios.cobertura, nunca.negocios.sem_origem, nunca.negocios.declarados, nunca.negocios.campanhas, nunca.negocios.maturacao], [null, null, null, null, null]);
   // valor que só passa do limite depois de arredondar a centavos
