@@ -196,8 +196,17 @@ export function lerConfig(bruto: unknown): Config {
   return c;
 }
 
+// Fechado e perdido em outras línguas (o CRM em inglês diz "won"/"closed won" e "lost"): viram os dois estágios fixos.
+const chaveTexto = (s: string) => s.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s_-]+/g, ' ');
+const ESTAGIO_FIXO: Record<string, 'fechado' | 'perdido'> = {
+  // "closed" e "cerrado" sozinhos ficam de fora: em vários CRMs também querem dizer perdido
+  fechado: 'fechado', ganho: 'fechado', ganha: 'fechado', vendido: 'fechado', won: 'fechado', 'closed won': 'fechado',
+  closedwon: 'fechado', ganado: 'fechado', 'cerrado ganado': 'fechado',
+  perdido: 'perdido', perdida: 'perdido', lost: 'perdido', 'closed lost': 'perdido', closedlost: 'perdido', 'cerrado perdido': 'perdido'
+};
+export const estagioFixo = (s: string) => ESTAGIO_FIXO[chaveTexto(s)] ?? null;
 export type Atribuicao = {
-  conversoes: string[]; receita: { tipo: 'bruta' | 'liquida' | 'comissao'; unidade: 'venda' | 'contrato' | 'mensalidade' | 'ticket' | 'outro'; base: string };
+  conversoes: string[]; receita: { tipo: 'bruta' | 'liquida' | 'comissao'; unidade: 'venda' | 'contrato' | 'mensalidade' | 'ticket' | 'outro'; base: string; moeda?: string };
   estagios: string[]; motivos_perda: string[]; maturacao_percentil: 80 | 90;
 };
 export function validarAtribuicao(bruto: unknown): { atribuicao: Atribuicao | null; erro?: string } {
@@ -205,7 +214,8 @@ export function validarAtribuicao(bruto: unknown): { atribuicao: Atribuicao | nu
   const b = bruto as Record<string, unknown>, r = b.receita as Record<string, unknown>;
   const lista = (v: unknown, max: number) => Array.isArray(v) && v.length <= max && v.every((x) => typeof x === 'string' && x.trim() && x.length <= 80)
     ? [...new Set((v as string[]).map((x) => texto(x.trim(), 80)))] : null;
-  const conversoes = lista(b.conversoes, 50), estagios = lista(b.estagios, 20), motivos = lista(b.motivos_perda, 12);
+  const conversoes = lista(b.conversoes, 50), motivos = lista(b.motivos_perda, 12);
+  const estagios = lista(b.estagios, 20) && [...new Set(lista(b.estagios, 20)!.map((x) => estagioFixo(x) ?? x))];
   if (!conversoes) return { atribuicao: null, erro: 'conversoes deve ser uma lista de até 50 nomes curtos' };
   // a meta casa pelo nome exato que a coleta grava (texto(), sem aparar): o nome que ela mudaria nunca casaria
   if ((b.conversoes as string[]).some((x) => x !== x.trim() || texto(x) !== x)) return { atribuicao: null, erro: 'conversoes: use o nome da meta como o site envia, sem espaço nas pontas e sem números longos ou e-mails (a coleta os mascara)' };
@@ -216,7 +226,13 @@ export function validarAtribuicao(bruto: unknown): { atribuicao: Atribuicao | nu
   if (typeof r.unidade !== 'string' || !['venda', 'contrato', 'mensalidade', 'ticket', 'outro'].includes(r.unidade)) return { atribuicao: null, erro: 'unidade da receita invalida' };
   if (typeof r.base !== 'string' || !r.base.trim() || r.base.length > 100) return { atribuicao: null, erro: 'base da receita deve ter de 1 a 100 caracteres' };
   if (b.maturacao_percentil !== undefined && b.maturacao_percentil !== 80 && b.maturacao_percentil !== 90) return { atribuicao: null, erro: 'maturacao_percentil deve ser 80 ou 90' };
-  return { atribuicao: { conversoes, receita: { tipo: r.tipo as Atribuicao['receita']['tipo'], unidade: r.unidade as Atribuicao['receita']['unidade'], base: texto(r.base.trim(), 100) }, estagios, motivos_perda: motivos, maturacao_percentil: b.maturacao_percentil === 90 ? 90 : 80 } };
+  if (r.moeda !== undefined && (typeof r.moeda !== 'string' || !/^[A-Z]{3}$/.test(r.moeda) || !Intl.supportedValuesOf('currency').includes(r.moeda)))
+    return { atribuicao: null, erro: 'moeda da receita deve ser um código ISO 4217 que existe (BRL, USD, EUR…)' };
+  // o banco guarda 2 casas: moeda sem centavos (JPY, CLP) ou com 3 (KWD) seria arredondada ou ganharia casas que não tem
+  if (r.moeda !== undefined && new Intl.NumberFormat('en', { style: 'currency', currency: r.moeda as string }).resolvedOptions().maximumFractionDigits !== 2)
+    return { atribuicao: null, erro: 'moeda da receita deve ter 2 casas decimais (BRL, USD, EUR…)' };
+  return { atribuicao: { conversoes, receita: { tipo: r.tipo as Atribuicao['receita']['tipo'], unidade: r.unidade as Atribuicao['receita']['unidade'], base: texto(r.base.trim(), 100),
+    ...(r.moeda ? { moeda: r.moeda as string } : {}) }, estagios, motivos_perda: motivos, maturacao_percentil: b.maturacao_percentil === 90 ? 90 : 80 } };
 }
 export const lerAtribuicao = (bruto: unknown): Atribuicao | null => validarAtribuicao(bruto).atribuicao;
 
@@ -258,17 +274,136 @@ export function datasPeriodoCampanhas(desde: unknown, ate: unknown, dias: unknow
   return { desde: inicioDia, ate: fimDia };
 }
 
+export type CodigoNegocio = { codigo: string; data: string };
+export type Negocio = {
+  id: string; estagio: string; data: string | null; receita: number | null; referencia: number | null; motivo_perda: string | null;
+  declarada_campanha: number | null; declarada_canal: string | null; codigos: CodigoNegocio[]; origem_em?: string;
+};
+// Nomes de campo em inglês e espanhol, para o CRM (ou o n8n/Zapier) mandar como já tem (dois nomes com valores diferentes: recusado).
+const CAMPOS_NEGOCIO: Record<string, string[]> = {
+  codigos: ['codes', 'visit_codes', 'codigos_visita'], estagio: ['stage', 'deal_stage', 'etapa', 'status'],
+  data: ['date', 'close_date', 'closed_date', 'fecha', 'fecha_cierre'], receita: ['revenue', 'amount', 'ingreso', 'ingresos'],
+  referencia: ['reference', 'reference_value', 'deal_value', 'valor_referencia'], motivo_perda: ['loss_reason', 'lost_reason', 'motivo_perdida'],
+  origem_declarada: ['declared_source', 'origen_declarado'], codigo: ['code'], campanha: ['campaign', 'campana'], canal: ['channel'],
+  atualizado_em: ['updated_at', 'last_modified', 'modified_at', 'fecha_actualizacion']
+};
+// O mesmo campo em duas línguas com valores diferentes (receita: 1000 e amount: 10000) é recusado, não escolhido em silêncio.
+const comApelidos = (o: Record<string, unknown>) => {
+  const r = { ...o };
+  for (const [campo, outros] of Object.entries(CAMPOS_NEGOCIO)) {
+    const ks = [campo, ...outros].filter((x) => o[x] !== undefined);
+    if (ks.some((k) => JSON.stringify(o[k]) !== JSON.stringify(o[ks[0]]))) throw new Error(`${campo}: valores diferentes em ${ks.join(' e ')}`);
+    if (ks.length) r[campo] = o[ks[0]];
+  }
+  return r;
+};
+const CANAL_APELIDO: Record<string, string> = { search: 'busca', busqueda: 'busca', referral: 'indicacao', referido: 'indicacao',
+  direct: 'direto', directo: 'direto', other: 'outro', otro: 'outro' };
+export function lerNegocio(bruto: unknown, atribuicao: Atribuicao, agora = new Date()): { negocio: Negocio } | { erro: string } {
+  try { return lerNegocioOuFalha(bruto, atribuicao, agora); } catch (e) { return { erro: (e as Error).message }; }
+}
+function lerNegocioOuFalha(bruto: unknown, atribuicao: Atribuicao, agora: Date): { negocio: Negocio } | { erro: string } {
+  const erro = (campo: string, motivo: string) => ({ erro: `${campo}: ${motivo}` });
+  // amanhã em São Paulo: tolera o fuso do CRM; depois disso é previsão, não fato
+  const limite = new Date(Date.parse(`${dataSaoPaulo(agora)}T00:00:00Z`) + 864e5).toISOString().slice(0, 10);
+  if (!atribuicao?.estagios?.length) return { erro: 'configure a atribuição (estágios) antes de receber negócios' };
+  if (!bruto || typeof bruto !== 'object' || Array.isArray(bruto)) return erro('negocio', 'envie um objeto');
+  const b = comApelidos(bruto as Record<string, unknown>);
+  // estágio: won/lost etc. viram fechado/perdido; os outros casam sem diferença de maiúscula e acento
+  if (typeof b.estagio === 'string') b.estagio = estagioFixo(b.estagio) ?? atribuicao.estagios.find((x) => chaveTexto(x) === chaveTexto(b.estagio as string)) ?? b.estagio;
+  if (typeof b.motivo_perda === 'string') b.motivo_perda = atribuicao.motivos_perda.find((x) => chaveTexto(x) === chaveTexto(b.motivo_perda as string)) ?? b.motivo_perda;
+  const id = typeof b.id === 'string' ? b.id.trim() : '';
+  if (!/^[A-Za-z0-9_.:/-]{1,100}$/.test(id)) return erro('id', 'use 1 a 100 letras, números ou . _ : / - (sem e-mail ou nome)');
+  if (typeof b.estagio !== 'string' || !atribuicao.estagios.includes(b.estagio)) return erro('estagio', 'não está configurado');
+  let data: string | null = null;
+  if (b.data != null) {
+    if (!dataIso(b.data) || !/^\d{4}-\d{2}-\d{2}$/.test(b.data as string)) return erro('data', 'use AAAA-MM-DD');
+    data = b.data as string;
+  }
+  if ((b.estagio === 'fechado' || b.estagio === 'perdido') && !data) return erro('data', 'é obrigatória para fechado e perdido');
+  if ((b.estagio === 'fechado' || b.estagio === 'perdido') && data! > limite) return erro('data', 'fechamento no futuro: use a data em que fechou');
+  let origem_em: string | undefined;
+  if (b.atualizado_em != null) {
+    if (!dataIso(b.atualizado_em)) return erro('atualizado_em', 'use data ISO (AAAA-MM-DDTHH:MM:SSZ)');
+    origem_em = new Date(Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(b.atualizado_em as string) ? `${b.atualizado_em}T00:00:00Z` : b.atualizado_em as string)).toISOString();
+    // versão no futuro travaria as atualizações legítimas até essa hora chegar (1 hora de folga para relógio adiantado)
+    if (Date.parse(origem_em) > agora.getTime() + 36e5) return erro('atualizado_em', 'no futuro: confira o relógio ou o fuso do CRM');
+  }
+  let receita: number | null = null, motivo_perda: string | null = null;
+  if (b.estagio === 'fechado') {
+    if (typeof b.receita !== 'number' || !Number.isFinite(b.receita) || b.receita < 0 || dinheiro(b.receita) >= 1e12) return erro('receita', 'fechado exige número de 0 a menos de 1e12');
+    receita = Math.round((b.receita + Number.EPSILON) * 100) / 100;
+  } else if (b.estagio === 'perdido') {
+    const m = typeof b.motivo_perda === 'string' ? texto(b.motivo_perda.trim(), 100) : '';
+    if (!m || !atribuicao.motivos_perda.includes(m)) return erro('motivo_perda', 'não está configurado');
+    motivo_perda = m;
+  }
+  let referencia: number | null = null;
+  if (b.referencia != null) {
+    if (typeof b.referencia !== 'number' || !Number.isFinite(b.referencia) || b.referencia < 0 || dinheiro(b.referencia) >= 1e12) return erro('referencia', 'use um número de 0 a menos de 1e12');
+    referencia = Math.round((b.referencia + Number.EPSILON) * 100) / 100;
+  }
+  const canais = ['busca', 'social', 'video', 'offline', 'indicacao', 'direto', 'outro'];
+  let declarada_campanha: number | null = null, declarada_canal: string | null = null;
+  if (b.origem_declarada != null) {
+    if (typeof b.origem_declarada !== 'object' || Array.isArray(b.origem_declarada)) return erro('origem_declarada', 'use campanha ou canal');
+    const o = comApelidos(b.origem_declarada as Record<string, unknown>);
+    for (const k of ['campaign', 'campana', 'channel']) delete o[k];
+    if (typeof o.canal === 'string') o.canal = CANAL_APELIDO[chaveTexto(o.canal)] ?? chaveTexto(o.canal);
+    if (Object.hasOwn(o, 'campanha') && !Object.hasOwn(o, 'canal') && typeof o.campanha === 'number' && Number.isSafeInteger(o.campanha) && o.campanha > 0)
+      declarada_campanha = o.campanha;
+    else if (Object.hasOwn(o, 'canal') && !Object.hasOwn(o, 'campanha') && typeof o.canal === 'string' && canais.includes(o.canal)) declarada_canal = o.canal;
+    else return erro('origem_declarada', 'informe exatamente uma campanha ou um canal válido');
+  }
+  if (!Array.isArray(b.codigos) || b.codigos.length > 50) return erro('codigos', 'use uma lista de até 50 códigos');
+  const codigos = new Map<string, string>();
+  for (const x of b.codigos) {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) return erro('codigos', 'cada item deve ter codigo e data');
+    const c = comApelidos(x as Record<string, unknown>), visita = lerVisita(c.codigo);
+    if (visita === null) return erro('codigo', `dígito verificador incorreto: ${texto(c.codigo, 50)}`);
+    if (!visita) return erro('codigo', `formato inválido: ${texto(c.codigo, 50)}`);
+    if (!dataIso(c.data) || !/^\d{4}-\d{2}-\d{2}$/.test(c.data as string)) return erro('data do codigo', 'use AAAA-MM-DD');
+    if ((c.data as string) > limite) return erro('data do codigo', `no futuro: ${c.data}`);
+    const anterior = codigos.get(visita);
+    if (anterior && anterior !== c.data) return erro('codigo', `repetido com datas diferentes: ${visita}`);
+    codigos.set(visita, c.data as string);
+  }
+  return { negocio: { id, estagio: b.estagio, data, receita, referencia, motivo_perda, declarada_campanha, declarada_canal,
+    codigos: [...codigos].map(([codigo, d]) => ({ codigo, data: d })).sort((a, b) => a.codigo.localeCompare(b.codigo)), ...(origem_em ? { origem_em } : {}) } };
+}
+
+export function lerPlanilhaCodigos(celula: unknown): CodigoNegocio[] {
+  if (celula == null || celula === '') return [];
+  if (typeof celula !== 'string') throw new Error('codigos: use codigo|AAAA-MM-DD');
+  return celula.split(';').map((parte) => {
+    const [codigo, data, ...extra] = parte.split('|');
+    if (extra.length || !codigo?.trim() || !data?.trim() || !dataIso(data.trim()) || !/^\d{4}-\d{2}-\d{2}$/.test(data.trim()))
+      throw new Error('codigos: use codigo|AAAA-MM-DD');
+    const visita = lerVisita(codigo.trim());
+    if (visita === null) throw new Error(`dígito verificador incorreto: ${texto(codigo.trim(), 50)}`);
+    if (!visita) throw new Error(`codigo inválido: ${texto(codigo.trim(), 50)}`);
+    return { codigo: visita, data: data.trim() };
+  });
+}
+
 type CampanhaLinha = { id: number | string; nome: string; canal: string; utm_campaign: string | null; proxy: string | null; inicio: string; fim: string | null };
 type MetricaCampanha = { campanha: number | string; visitas: number | null; contatos: number | null; contatos_pos_campanha: number | null };
 type CoberturaCampanhas = { estado: 'desligada' | 'parcial' | 'completa'; desde: string | null; metas: boolean | null };
 type SemCampanha = { fonte: string; meio: string | null; campanha: string | null; visitas: number; contatos: number | null; origens?: number };
-type PeriodoComCampanhas = { cobertura: CoberturaCampanhas; campanhas: MetricaCampanha[] | null; sem_campanha?: SemCampanha[] | null; contatos_configurados?: boolean };
+type ResumoNegocio = { fechamentos: number; receita: number; perdidos: number; abertos: number; assistidos: { negocios: number; receita: number } };
+type OrigemNegocios = ResumoNegocio & { fonte: string; meio: string | null; campanha: string | null };
+type PeriodoNegocios = { configurado: boolean; recebido_em?: string | null; completo?: boolean; completo_desde?: string | null; completo_ate?: string | null; cobertura: { fechados: number; medidos: number; declarados: number; sem_origem: number };
+  campanhas: Record<string, ResumoNegocio>; sem_campanha: ResumoNegocio; declarados: { campanha: number | null; canal: string | null; fechamentos: number; receita: number }[];
+  sem_campanha_origens?: OrigemNegocios[];
+  sem_origem: { fechamentos: number; receita: number }; codigo_sem_origem: { fechamentos: number; receita: number };
+  maturacao: { janela_dias: number | null; em_maturacao: boolean | null; abertos: number; observacoes?: number } };
+type PeriodoComCampanhas = { cobertura: CoberturaCampanhas; campanhas: MetricaCampanha[] | null; sem_campanha?: SemCampanha[] | null; contatos_configurados?: boolean; negocios?: PeriodoNegocios; visao?: 'safra' | 'calendario'; toque?: 'ultimo' | 'primeiro' };
 type InvestimentoCampanha = { campanha: number | string; valor: number | string; rateado: boolean };
 const somaNula = (xs: (number | null)[]) => xs.some((x) => x == null) ? null : xs.reduce<number>((s, x) => s + (x ?? 0), 0);
 const dinheiro = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 // Junta metadados, métricas de safra e custos. A função não acessa banco, relógio nem ambiente.
-// Três distinções que o CAC e o ROI vão herdar:
+// Três distinções que o custo por negócio ganho e o retorno herdam:
 // - investimento não lançado é null ("não lançado"), não zero; lançar R$ 0 é zero declarado;
 // - com cobertura parcial os contatos são só os observados: custo por contato fica null;
 // - sem campanha cadastrada não quer dizer de graça: essas linhas não têm investimento nem entram no custo.
@@ -282,14 +417,39 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
   const desligada = periodo.campanhas === null, completa = periodo.cobertura?.estado === 'completa';
   const contatosConfigurados = periodo.contatos_configurados ?? (periodo.campanhas?.some((x) => x.contatos != null) ?? false);
   const contam = !desligada && contatosConfigurados && periodo.cobertura?.metas !== false;
+  const negocios = periodo.negocios;
+  // contagens e receita só com o CRM configurado E algum negócio recebido: sem nenhum, não é "zero", é desconhecido
+  const disponivel = !!negocios?.configurado && !!negocios?.recebido_em;
+  // receber negócios não prova que chegaram todos: custo por negócio ganho, retorno e taxa de fechamento só com o
+  // período declarado completo. No calendário, custo e retorno nunca: a receita do mês vem de verba de meses antes
+  // (é fluxo do período, não eficiência da campanha); para isso existe a safra.
+  const conclusivo = disponivel && !!negocios?.completo, eficiencia = conclusivo && periodo.visao !== 'calendario';
+  const se = <V,>(v: V) => disponivel ? v : null;
+  const indicador = (r: ResumoNegocio | undefined, investimento: number | null, financeiro = true) => {
+    const fechamentos = r?.fechamentos ?? 0, receita = r?.receita ?? 0, perdidos = r?.perdidos ?? 0, decididos = fechamentos + perdidos;
+    const inv = eficiencia && completa && financeiro ? investimento : null;
+    return { fechamentos: se(fechamentos), receita: se(receita), perdidos: se(perdidos), abertos: se(r?.abertos ?? 0),
+      assistidos: se(r?.assistidos ?? { negocios: 0, receita: 0 }),
+      // ganhos ÷ decididos (fechados + perdidos): não passa de 100%, como passaria fechamentos ÷ contatos. Com a origem
+      // das visitas parcial, os negócios cujo toque caiu fora do guardado somem da linha: a taxa também espera a completa
+      taxa_fechamento: conclusivo && completa && decididos > 0 ? fechamentos / decididos : null,
+      // custo por negócio ganho, não CAC: sem identificar clientes, dois negócios do mesmo cliente contam dois
+      custo_por_ganho: inv != null && fechamentos > 0 ? dinheiro(inv / fechamentos) : null,
+      // retorno por real investido (ROAS) = receita atribuída ÷ investimento; ROI pediria o custo do que foi vendido
+      retorno: inv != null && inv > 0 ? dinheiro(receita / inv) : null,
+      incerto: { taxa_fechamento: decididos < 30, custo_por_contato: false, custo_por_ganho: fechamentos < 30, retorno: fechamentos < 30 } };
+  };
   const linhas = campanhas.map((c) => {
     const m = metricas.get(String(c.id)), custo = custos.get(String(c.id));
     const visitas = desligada ? null : m ? m.visitas : 0;
     const contatos = !contam ? null : m ? m.contatos : 0;
     const pos = !contam ? null : m ? m.contatos_pos_campanha : 0;
-    return { id: c.id, nome: c.nome, canal: c.canal, utm_campaign: c.utm_campaign, proxy: c.proxy, inicio: c.inicio, fim: c.fim,
+    const base = { id: c.id, nome: c.nome, canal: c.canal, utm_campaign: c.utm_campaign, proxy: c.proxy, inicio: c.inicio, fim: c.fim,
       visitas, contatos, contatos_pos_campanha: pos, investimento: custo ? dinheiro(custo.valor) : null, rateado: custo?.rateado ?? false,
       custo_por_contato: custo && completa && contatos != null && contatos > 0 ? dinheiro(custo.valor / contatos) : null };
+    if (!negocios) return base;
+    const ind = indicador(negocios.campanhas[String(c.id)], custo ? dinheiro(custo.valor) : null);
+    return { ...base, ...ind, incerto: { ...ind.incerto, custo_por_contato: contatos == null || contatos < 30 } };
   }).sort((a, b) => (b.investimento ?? -1) - (a.investimento ?? -1) || a.nome.localeCompare(b.nome, 'pt-BR'));
   const totalVisitas = desligada ? null : somaNula(linhas.map((x) => x.visitas));
   const totalContatos = !contam ? null : somaNula(linhas.map((x) => x.contatos));
@@ -297,14 +457,125 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
   const semInvestimento = linhas.filter((x) => x.investimento == null).length;
   const totalInvestimento = dinheiro(linhas.reduce((s, x) => s + (x.investimento ?? 0), 0));
   // sem campanha cadastrada (orgânico, direto, utm não cadastrada…): visitas e contatos por origem, sem custo
-  const semCampanha = desligada ? null : (periodo.sem_campanha ?? []).map((x) => ({ fonte: x.fonte, meio: x.meio, campanha: x.campanha,
-    visitas: x.visitas, contatos: contam ? x.contatos : null, ...(x.origens != null ? { origens: x.origens } : {}) }));
-  return { cobertura: periodo.cobertura, contatos_configurados: contatosConfigurados, campanhas: linhas, sem_campanha: semCampanha,
+  // sem campanha: cada origem com os negócios dela; "outras" (além das 50 maiores) leva o total menos as listadas
+  const ZERO_NEG: ResumoNegocio = { fechamentos: 0, receita: 0, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } };
+  const chaveSem = (x: { fonte: string; meio: string | null; campanha: string | null }) => JSON.stringify([x.fonte, x.meio ?? null, x.campanha ?? null]);
+  const porOrigem = new Map((negocios?.sem_campanha_origens ?? []).map((x) => [chaveSem(x), x] as const));
+  const visitasSem = periodo.sem_campanha ?? [], temOutras = visitasSem.some((x) => x.origens != null);
+  const comVisita = new Set(visitasSem.filter((x) => x.origens == null).map(chaveSem));
+  // origem com negócio e sem visita no período (no calendário, o contato veio antes) também vira linha, com 0 visitas;
+  // com a linha "outras", ela já está lá dentro e recebe o resto
+  const soNegocio: SemCampanha[] = temOutras ? [] : [...porOrigem.values()].filter((x) => !comVisita.has(chaveSem(x)))
+    .map((x) => ({ fonte: x.fonte, meio: x.meio, campanha: x.campanha, visitas: 0, contatos: 0 }));
+  const linhasSem = [...visitasSem, ...soNegocio];
+  const listadas = linhasSem.filter((x) => x.origens == null).map((x) => porOrigem.get(chaveSem(x)) ?? ZERO_NEG);
+  const tot = negocios?.sem_campanha ?? ZERO_NEG, soma = (k: 'fechamentos' | 'receita' | 'perdidos' | 'abertos') => listadas.reduce((s, x) => s + Number(x[k]), 0);
+  const restoSem: ResumoNegocio = { fechamentos: tot.fechamentos - soma('fechamentos'), receita: dinheiro(Number(tot.receita) - soma('receita')),
+    perdidos: tot.perdidos - soma('perdidos'), abertos: tot.abertos - soma('abertos'), assistidos: { negocios: 0, receita: 0 } };
+  const semCampanha = desligada ? null : linhasSem.map((x) => {
+    const base = { fonte: x.fonte, meio: x.meio, campanha: x.campanha,
+      visitas: x.visitas, contatos: contam ? x.contatos : null, ...(x.origens != null ? { origens: x.origens } : {}) };
+    const resumo = negocios ? (x.origens != null ? restoSem : porOrigem.get(chaveSem(x)) ?? ZERO_NEG) : undefined;
+    return negocios ? { ...base, ...indicador(resumo, null, false) } : base;
+  });
+  type ComNegocio = typeof linhas[number] & { fechamentos?: number | null; receita?: number | null };
+  const fechTotal = disponivel ? linhas.reduce((s, x) => s + ((x as ComNegocio).fechamentos ?? 0), 0) : null;
+  const recTotal = disponivel ? dinheiro(linhas.reduce((s, x) => s + ((x as ComNegocio).receita ?? 0), 0)) : null;
+  const invTotal = eficiencia && completa && semInvestimento === 0 ? totalInvestimento : null;
+  // o bloco bruto segue a mesma regra das linhas: sem nenhum negócio recebido, os agregados são desconhecidos (null)
+  const negSaida = negocios && (disponivel ? negocios : { configurado: negocios.configurado, recebido_em: negocios.recebido_em ?? null,
+    completo: false, completo_desde: negocios.completo_desde ?? null, completo_ate: negocios.completo_ate ?? null,
+    campanhas: null, sem_campanha: null, sem_campanha_origens: null, cobertura: null, declarados: null, sem_origem: null, codigo_sem_origem: null, maturacao: null });
+  return { ...(negocios ? { visao: periodo.visao ?? 'safra', toque: periodo.toque ?? 'ultimo', negocios: negSaida } : {}), cobertura: periodo.cobertura, contatos_configurados: contatosConfigurados, campanhas: linhas, sem_campanha: semCampanha,
     total: { visitas: totalVisitas, contatos: totalContatos, contatos_pos_campanha: totalPos, investimento: totalInvestimento,
       campanhas_sem_investimento: semInvestimento,
-      custo_por_contato: completa && semInvestimento === 0 && totalContatos != null && totalContatos > 0 ? dinheiro(totalInvestimento / totalContatos) : null },
+      custo_por_contato: completa && semInvestimento === 0 && totalContatos != null && totalContatos > 0 ? dinheiro(totalInvestimento / totalContatos) : null,
+      ...(negocios ? { fechamentos: fechTotal, receita: recTotal,
+        custo_por_ganho: invTotal != null && fechTotal != null && fechTotal > 0 ? dinheiro(invTotal / fechTotal) : null,
+        retorno: invTotal != null && invTotal > 0 && recTotal != null ? dinheiro(recTotal / invTotal) : null,
+        // o total também marca base pequena (menos de 30), como as linhas
+        incerto: { custo_por_contato: totalContatos == null || totalContatos < 30, custo_por_ganho: (fechTotal ?? 0) < 30, retorno: (fechTotal ?? 0) < 30, taxa_fechamento: false } } : {}) },
     total_sem_campanha: semCampanha && { visitas: semCampanha.reduce((s, x) => s + x.visitas, 0),
       contatos: contam ? somaNula(semCampanha.map((x) => x.contatos)) : null } };
+}
+// ---- mensagens de erro em inglês (o painel em inglês manda x-idioma: en) ----
+// A API continua em português por padrão; esta tabela traduz a mensagem inteira ou o motivo depois de "campo: ".
+const ERROS_EN: Record<string, string> = {
+  'chave inválida': 'invalid key', 'use POST': 'use POST', 'corpo maior que 1 MB': 'body larger than 1 MB', 'JSON inválido': 'invalid JSON',
+  'código da visita inválido (dígito verificador não confere)': 'invalid visit code (check digit does not match)',
+  'precisa de projeto, visita e nome': 'project, visit, and name are required', 'falha ao gravar': 'could not save', 'visita não encontrada': 'visit not found',
+  'ligue "Guardar a origem das visitas" antes de receber negócios': 'turn on "Keep visit sources" before receiving deals',
+  'ligue "Guardar a origem das visitas" antes': 'turn on "Keep visit sources" first',
+  'campanha não existe': 'campaign does not exist',
+  'atualizado_em igual ao já gravado, com conteúdo diferente: mande a versão nova com atualizado_em novo': 'same updated_at as the stored deal, with different content: send the new version with a new updated_at',
+  'data mais antiga que o prazo de guarda da atribuição (a faxina apagaria)': 'date older than the attribution retention period (cleanup would delete it)',
+  'a configuração da atribuição mudou durante o envio: mande de novo': 'the attribution setup changed during the upload: send again',
+  'sobrescrever exige a chave do relatório': 'overwrite requires the dashboard key', 'falta projeto': 'missing project', 'parâmetro deve ser 1': 'parameter must be 1',
+  'falha ao consultar negócios': 'could not load deals', 'use GET ou POST': 'use GET or POST', 'falha ao consultar projeto': 'could not load the project',
+  'projeto não existe': 'project does not exist', 'configure a atribuição (estágios) antes de receber negócios': 'set up attribution (stages) before receiving deals',
+  'falha ao gravar negócio': 'could not save the deal', 'envie negocios: lista de até 200 itens': 'send negocios: a list of up to 200 items',
+  'completo não vai no lote: depois de gravar tudo sem recusa, use POST ?atribuicao=1 com { negocios_completo }': 'completo is not accepted in a batch: after everything is saved without rejections, use POST ?atribuicao=1 with { negocios_completo }',
+  'a moeda ou a definição da receita mudou desde a prévia: recarregue o painel e importe de novo': 'the currency or the revenue definition changed after the preview: reload the dashboard and import again',
+  'use GET': 'use GET', 'campanhas deve ser 1': 'campanhas must be 1', 'visao deve ser safra ou calendario': 'visao must be safra or calendario',
+  'toque deve ser ultimo ou primeiro': 'toque must be ultimo or primeiro',
+  'período inválido (use dias de 1 a 400 ou desde/ate ISO, com ate exclusivo)': 'invalid period (use dias from 1 to 400 or ISO desde/ate, with ate exclusive)',
+  'período inválido': 'invalid period', 'período inválido (desde/ate ISO, no máximo 400 dias)': 'invalid period (ISO desde/ate, at most 400 days)',
+  'falha ao consultar campanhas': 'could not load campaigns', 'use POST com projeto': 'use POST with a project', 'falha ao consultar': 'could not load',
+  'salve um endereço de webhook primeiro': 'save a webhook URL first', 'o webhook não aceitou o envio (confira o endereço)': 'the webhook rejected the request (check the URL)',
+  'falha ao consultar atribuição': 'could not load attribution',
+  'envie exatamente um de: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo': 'send exactly one of: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo',
+  'use { desde: AAAA-MM-DD, ate: AAAA-MM-DD } ou null': 'use { desde: YYYY-MM-DD, ate: YYYY-MM-DD } or null',
+  'período inválido (desde até ate, sem passar de hoje nem começar antes do prazo de guarda)': 'invalid period (desde through ate, not after today and not before the retention period)',
+  'falha ao salvar o período completo': 'could not save the complete period',
+  'guardar_atribuicao_dias deve ser null ou inteiro de 30 a 3650': 'guardar_atribuicao_dias must be null or an integer from 30 to 3650',
+  'falha ao salvar prazo da atribuição': 'could not save the attribution retention period', 'atribuição inválida': 'invalid attribution setup',
+  'não muda depois de lançar investimento ou receber negócio (os valores antigos passariam a valer em outra moeda)': 'cannot change after investment is entered or deals are received (old values would switch to another currency)',
+  'tipo, unidade e base não mudam nem são apagados com negócios guardados (os valores antigos mudariam de sentido); para recomeçar, desligue a atribuição': 'type, unit, and basis cannot change or be cleared while deals are stored (old values would change meaning); to start over, turn attribution off',
+  'falha ao salvar atribuição': 'could not save attribution', 'dados da campanha inválidos': 'invalid campaign data',
+  'utm_campaign inválida: use letras, números, "-", "_" ou "." e evite datas e números longos (a coleta os mascara, ex.: natal-2026-12-24 → use natal26)': 'invalid utm_campaign: use letters, numbers, "-", "_" or "." and avoid dates and long numbers (collection masks them, e.g. xmas-2026-12-24 → use xmas26)',
+  'canal e utm_campaign são imutáveis; crie outra campanha': 'channel and utm_campaign cannot change; create another campaign',
+  'campanha não encontrada': 'campaign not found', 'não foi possível salvar a campanha (confira os dados e a utm_campaign)': 'could not save the campaign (check the data and the utm_campaign)',
+  'informe campanha, inicio e fim (AAAA-MM-DD)': 'enter campaign, start, and end (YYYY-MM-DD)', 'moeda deve ser o código ISO (ex.: BRL)': 'currency must be the ISO code (e.g. BRL)',
+  'valor deve ser um número de 0 a 999.999.999.999,99 (arredondado a centavos)': 'value must be a number from 0 to 999,999,999,999.99 (rounded to cents)',
+  'chave obrigatória (até 100 caracteres), a mesma ao reenviar': 'key required (up to 100 characters), the same when resending',
+  'informe lancado_por e, numa correção, substitui e motivo': 'enter lancado_por and, for a correction, substitui and motivo',
+  'a moeda do projeto mudou: recarregue o painel e confira o valor': 'the project currency changed: reload the dashboard and check the value',
+  'esta chave já foi usada num lançamento diferente; para um lançamento novo, gere outra chave': 'this key was already used for a different entry; generate another key for a new entry',
+  'informe o motivo da correção': 'enter the reason for the correction', 'investimento já corrigido ou não encontrado': 'investment already corrected or not found',
+  'não foi possível lançar o investimento (confira campanha e dados)': 'could not enter the investment (check the campaign and data)',
+  'informe atribuição, campanha ou investimento': 'send attribution, campaign, or investment',
+  'domínios inválidos: use https://site.com.br (sem caminho), até 20': 'invalid domains: use https://example.com (no path), up to 20',
+  'guardar_dias deve ser de 1 a 3650': 'guardar_dias must be from 1 to 3650',
+  'endereço do webhook inválido: use https://… (até 500 caracteres; nada de localhost nem 169.254…)': 'invalid webhook URL: use https://… (up to 500 characters; no localhost or 169.254…)',
+  'nada para salvar': 'nothing to save', 'falha ao salvar': 'could not save',
+  // regras: atribuição e negócio
+  'envie um objeto de atribuição': 'send an attribution object', 'conversoes deve ser uma lista de até 50 nomes curtos': 'conversoes must be a list of up to 50 short names',
+  'use o nome da meta como o site envia, sem espaço nas pontas e sem números longos ou e-mails (a coleta os mascara)': 'use the goal name as the site sends it, without surrounding spaces, long numbers, or emails (collection masks them)',
+  'estagios deve ter até 20 nomes e incluir fechado e perdido': 'estagios must have up to 20 names and include fechado and perdido',
+  'motivos_perda deve ter até 12 nomes curtos': 'motivos_perda must have up to 12 short names', 'receita deve informar tipo, unidade e base': 'receita must include tipo, unidade, and base',
+  'tipo da receita deve ser bruta, liquida ou comissao': 'revenue tipo must be bruta, liquida, or comissao', 'unidade da receita invalida': 'invalid revenue unidade',
+  'base da receita deve ter de 1 a 100 caracteres': 'revenue base must have 1 to 100 characters', 'maturacao_percentil deve ser 80 ou 90': 'maturacao_percentil must be 80 or 90',
+  'moeda da receita deve ser um código ISO 4217 que existe (BRL, USD, EUR…)': 'revenue currency must be an existing ISO 4217 code (BRL, USD, EUR…)',
+  'moeda da receita deve ter 2 casas decimais (BRL, USD, EUR…)': 'revenue currency must have 2 decimal places (BRL, USD, EUR…)',
+  'envie um objeto': 'send an object', 'use 1 a 100 letras, números ou . _ : / - (sem e-mail ou nome)': 'use 1 to 100 letters, numbers, or . _ : / - (no email or name)',
+  'não está configurado': 'is not configured', 'use AAAA-MM-DD': 'use YYYY-MM-DD', 'é obrigatória para fechado e perdido': 'is required for won and lost deals',
+  'fechamento no futuro: use a data em que fechou': 'close date in the future: use the date it closed',
+  'use data ISO (AAAA-MM-DDTHH:MM:SSZ)': 'use an ISO date (YYYY-MM-DDTHH:MM:SSZ)', 'no futuro: confira o relógio ou o fuso do CRM': 'in the future: check the CRM clock or time zone',
+  'fechado exige número de 0 a menos de 1e12': 'won deals need a number from 0 to less than 1e12', 'use um número de 0 a menos de 1e12': 'use a number from 0 to less than 1e12',
+  'use campanha ou canal': 'use campaign or channel', 'informe exatamente uma campanha ou um canal válido': 'enter exactly one valid campaign or channel',
+  'use uma lista de até 50 códigos': 'use a list of up to 50 codes', 'cada item deve ter codigo e data': 'each item needs codigo and data',
+  'use codigo|AAAA-MM-DD': 'use code|YYYY-MM-DD'
+};
+// motivos com valor no fim ("dígito verificador incorreto: abc"): traduz o começo e mantém o valor
+const PREFIXOS_EN: [string, string][] = [['dígito verificador incorreto: ', 'incorrect check digit: '], ['formato inválido: ', 'invalid format: '],
+  ['no futuro: ', 'in the future: '], ['repetido com datas diferentes: ', 'repeated with different dates: '], ['codigo inválido: ', 'invalid code: '],
+  ['valores diferentes em ', 'different values in ']];
+export function erroEmIngles(msg: string): string {
+  if (ERROS_EN[msg]) return ERROS_EN[msg];
+  for (const [pt, en] of PREFIXOS_EN) if (msg.startsWith(pt)) return en + msg.slice(pt.length).replace(/ e /g, ' and ');
+  const i = msg.indexOf(': ');
+  if (i > 0) { const resto = erroEmIngles(msg.slice(i + 2)); if (resto !== msg.slice(i + 2)) return msg.slice(0, i).replace('data do codigo', 'code date') + ': ' + resto; }
+  return msg;
 }
 const CAMPOS_TEMPO = ['ativo_s', 'rolagem', 'secoes'], CAMPOS_VELOCIDADE = ['lcp', 'cls', 'inp', 'ttfb', 'carga'];
 // Devolve os dados que podem ser gravados, ou null se o evento inteiro está desligado.

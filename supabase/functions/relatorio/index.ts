@@ -8,8 +8,12 @@
 //   POST /relatorio?projeto=meu-site&resultado=1  { visita, nome, valor? }  -> o CRM avisa o que a visita virou
 //                                                  (422 se o dígito verificador do código não confere)
 //   POST /relatorio?projeto=meu-site&alertas=teste                -> manda uma mensagem de teste ao webhook salvo
+//   POST /relatorio?projeto=meu-site&negocio=1 | &negocios=1  -> negócios do CRM (aceita também RESULTADO_CHAVE;
+//                                                  &sobrescrever=1, só com a chave do relatório: a planilha sem
+//                                                  versão corrige negócio da API)
+//   GET  /relatorio?projeto=meu-site&negocios=1                -> últimos 200 negócios (só a chave do relatório)
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
-import { ORIGEM_VALIDA, datasPeriodoCampanhas, enviarAlertas, lerConfig, lerUtmCampanha, lerVisita, montarCampanhas, texto, urlValida, validarAtribuicao } from '../_shared/regras.ts';
+import { ORIGEM_VALIDA, datasPeriodoCampanhas, enviarAlertas, erroEmIngles, lerConfig, lerNegocio, lerUtmCampanha, lerVisita, montarCampanhas, texto, urlValida, validarAtribuicao } from '../_shared/regras.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -28,15 +32,30 @@ function iguais(a: string, b: string) {
 Deno.serve(async (req) => {
   const headers = {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'x-chave, content-type',
+    'Access-Control-Allow-Headers': 'x-chave, content-type, x-idioma',
     'Access-Control-Allow-Methods': 'GET, POST',
     'Content-Type': 'application/json; charset=utf-8',
   };
-  const json = (corpo: unknown, status = 200) => new Response(JSON.stringify(corpo), { status, headers });
+  // x-idioma: en (o painel em inglês): erro e linhas recusadas em inglês; sem ele, português, como sempre
+  const ingles = req.headers.get('x-idioma') === 'en';
+  const traduzir = (c: any) => !ingles || !c || typeof c !== 'object' ? c : { ...c,
+    ...(typeof c.erro === 'string' ? { erro: erroEmIngles(c.erro) } : {}),
+    ...(Array.isArray(c.rejeitados) ? { rejeitados: c.rejeitados.map((x: any) => ({ ...x, erro: erroEmIngles(x.erro) })) } : {}) };
+  const json = (corpo: unknown, status = 200) => new Response(JSON.stringify(traduzir(corpo)), { status, headers });
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   const u = new URL(req.url);
   const q = (k: string) => u.searchParams.get(k) || null;
   const chave = req.headers.get('x-chave') ?? '';
+  // JSON com teto de 1 MB (~200 negócios folgados) contado em bytes e lido aos pedaços: sem Content-Length (envio
+  // em partes), o corpo grande para no primeiro MB em vez de entrar inteiro na memória
+  const lerJson = async () => {
+    if (Number(req.headers.get('content-length') ?? 0) > 1e6) throw new Error('grande');
+    const partes: Uint8Array[] = []; let n = 0;
+    if (req.body) for await (const p of req.body) { n += p.length; if (n > 1e6) throw new Error('grande'); partes.push(p); }
+    const tudo = new Uint8Array(n); let i = 0;
+    for (const p of partes) { tudo.set(p, i); i += p.length; }
+    return JSON.parse(new TextDecoder().decode(tudo));
+  };
 
   // ---- resultado vindo do CRM: o que a visita virou (proposta, contrato…), com valor ----
   // Aceita a chave RESULTADO_CHAVE (só serve para isto; é a que fica guardada no CRM) ou a chave do relatório.
@@ -44,7 +63,7 @@ Deno.serve(async (req) => {
     if (!iguais(chave, RESULTADO) && !iguais(chave, SEGREDO)) return json({ erro: 'chave inválida' }, 401);
     if (req.method !== 'POST') return json({ erro: 'use POST' }, 405);
     let b: Record<string, unknown>;
-    try { b = await req.json(); } catch { return json({ erro: 'JSON inválido' }, 400); }
+    try { b = await lerJson(); } catch (e) { return json({ erro: (e as Error).message === 'grande' ? 'corpo maior que 1 MB' : 'JSON inválido' }, 400); }
     const visita = lerVisita(b.visita);
     const nome = typeof b.nome === 'string' ? texto(b.nome.trim(), 60) : '';
     const valor = typeof b.valor === 'number' && Number.isFinite(b.valor) ? Math.max(-1e9, Math.min(b.valor, 1e9)) : undefined;
@@ -57,25 +76,100 @@ Deno.serve(async (req) => {
     if (error) { console.error('resultado:', error.message); return json({ erro: 'falha ao gravar' }, 500); }
     return data ? json({ ok: true }) : json({ erro: 'visita não encontrada' }, 404);
   }
+  // ---- negócios do CRM: recebe somente identificador opaco, estágio, valores e códigos de visita ----
+  // Gravar aceita a RESULTADO_CHAVE (a que fica no CRM, n8n ou Zapier); listar exige a chave do relatório.
+  if (q('negocio') !== null || q('negocios') !== null) {
+    if (!iguais(chave, SEGREDO) && (req.method !== 'POST' || !iguais(chave, RESULTADO))) return json({ erro: 'chave inválida' }, 401);
+    const FK = /foreign key|declarada_campanha/i;   // origem declarada para uma campanha que não existe
+    const DESLIGADA = /atribuicao desligada/i, MSG_DESLIGADA = 'ligue "Guardar a origem das visitas" antes de receber negócios';
+    // erro do banco que é do negócio (vira rejeição dele), não do servidor
+    const erroNegocio = (m: string) => FK.test(m) ? 'origem_declarada: campanha não existe'
+      : /conflito de versao/i.test(m) ? 'atualizado_em igual ao já gravado, com conteúdo diferente: mande a versão nova com atualizado_em novo'
+      : /fora do prazo/i.test(m) ? 'data mais antiga que o prazo de guarda da atribuição (a faxina apagaria)'
+      : /configuracao mudou/i.test(m) ? 'a configuração da atribuição mudou durante o envio: mande de novo' : null;
+    // a chave do CRM só grava: a resposta não devolve o negócio, e sobrescrever o que veio da API é da chave do relatório
+    const restrita = !iguais(chave, SEGREDO), sobrescrever = q('sobrescrever') === '1';
+    if (restrita && sobrescrever) return json({ erro: 'sobrescrever exige a chave do relatório' }, 401);
+    const projeto = q('projeto');
+    if (!projeto) return json({ erro: 'falta projeto' }, 400);
+    const lote = q('negocios') === '1';
+    if ((!lote && q('negocio') !== '1') || (lote && q('negocios') !== '1')) return json({ erro: 'parâmetro deve ser 1' }, 400);
+    if (lote && req.method === 'GET') {
+      const { data, error } = await db.rpc('negocios_lista', { p_projeto: projeto });
+      if (error) return json({ erro: 'falha ao consultar negócios' }, 500);
+      return json({ negocios: data ?? [] });
+    }
+    if (req.method !== 'POST') return json({ erro: 'use GET ou POST' }, 405);
+    let body: any;
+    try { body = await lerJson(); } catch (e) { return json({ erro: (e as Error).message === 'grande' ? 'corpo maior que 1 MB' : 'JSON inválido' }, 400); }
+    const { data: projetoDb, error: projetoErro } = await db.from('projetos').select('atribuicao, moeda').eq('id', projeto).maybeSingle();
+    if (projetoErro) return json({ erro: 'falha ao consultar projeto' }, 500);
+    if (!projetoDb) return json({ erro: 'projeto não existe' }, 404);
+    const validacao = validarAtribuicao(projetoDb.atribuicao);
+    const atribuicao = validacao?.atribuicao ?? ({ estagios: [], motivos_perda: [] } as any);
+    if (!atribuicao.estagios?.length) return json({ erro: 'configure a atribuição (estágios) antes de receber negócios' }, 409);
+    if (!lote) {
+      const lido = lerNegocio(body, atribuicao);
+      if ('erro' in lido) return json({ erro: lido.erro }, 400);
+      const { data, error } = await db.rpc('negocio_salvar', { p_projeto: projeto, p_negocio: lido.negocio, p_via: 'api', p_sobrescrever: sobrescrever, p_atribuicao: projetoDb.atribuicao, p_moeda: projetoDb.moeda });
+      if (error) return /projeto nao encontrado/i.test(error.message) ? json({ erro: 'projeto não existe' }, 404)
+        : DESLIGADA.test(error.message) ? json({ erro: MSG_DESLIGADA }, 409)
+        : /conflito de versao|configuracao mudou/i.test(error.message) ? json({ erro: erroNegocio(error.message) }, 409)
+        : erroNegocio(error.message) ? json({ erro: erroNegocio(error.message) }, 400) : json({ erro: 'falha ao gravar negócio' }, 500);
+      return json(restrita ? { id: data.id, mudou: data.mudou, ...(data.ignorado ? { ignorado: data.ignorado } : {}) } : data);
+    }
+    // ponytail: um RPC por negócio; 200 por lote cabe no tempo da função. Importação maior: o painel manda em partes
+    if (!body || !Array.isArray(body.negocios) || body.negocios.length > 200) return json({ erro: 'envie negocios: lista de até 200 itens' }, 400);
+    // a confirmação de base completa não vem no lote: um lote com recusas declararia completo o que não chegou. Ela é
+    // uma operação à parte (POST ?atribuicao=1 { negocios_completo }), com a chave do relatório, depois de tudo gravado
+    if (body.completo !== undefined) return json({ erro: 'completo não vai no lote: depois de gravar tudo sem recusa, use POST ?atribuicao=1 com { negocios_completo }' }, 400);
+    // esperado (opcional; o painel manda): a moeda e a definição da receita que a prévia mostrou. Mudaram depois da
+    // prévia: recusa o lote inteiro, em vez de gravar como dólar o que o operador leu como real
+    const esp = body.esperado;
+    if (esp !== undefined) {
+      const r = (atribuicao as { receita?: Record<string, unknown> }).receita ?? {}, er = esp?.receita ?? {};
+      if (!esp || typeof esp !== 'object' || esp.moeda !== (projetoDb.moeda ?? 'BRL') || er.tipo !== r.tipo || er.unidade !== r.unidade || er.base !== r.base)
+        return json({ erro: 'a moeda ou a definição da receita mudou desde a prévia: recarregue o painel e importe de novo' }, 409);
+    }
+    let gravados = 0, sem_mudanca = 0, versao_antiga = 0, versionados = 0;
+    const rejeitados: { linha: number; id: unknown; erro: string }[] = [];
+    for (const [i, bruto] of body.negocios.entries()) {
+      const lido = lerNegocio(bruto, atribuicao);
+      if ('erro' in lido) { rejeitados.push({ linha: i + 1, id: (bruto as any)?.id ?? null, erro: lido.erro }); continue; }
+      const { data, error } = await db.rpc('negocio_salvar', { p_projeto: projeto, p_negocio: lido.negocio, p_via: 'planilha', p_sobrescrever: sobrescrever, p_atribuicao: projetoDb.atribuicao, p_moeda: projetoDb.moeda });
+      if (error && DESLIGADA.test(error.message)) return json({ erro: MSG_DESLIGADA, gravados, sem_mudanca, versao_antiga, versionados, rejeitados }, 409);
+      if (error) rejeitados.push({ linha: i + 1, id: lido.negocio.id, erro: erroNegocio(error.message) ?? 'falha ao gravar negócio' });
+      else if (data?.ignorado === 'versionado') versionados++;
+      else if (data?.ignorado) versao_antiga++;
+      else if (data?.mudou) gravados++;
+      else sem_mudanca++;
+    }
+    return json({ gravados, sem_mudanca, versao_antiga, versionados, rejeitados });
+  }
+
   if (!iguais(chave, SEGREDO)) return json({ erro: 'chave inválida' }, 401);
+
 
   // ---- tabela de campanhas por safra e investimento ----
   if (q('campanhas') !== null) {
     if (req.method !== 'GET') return json({ erro: 'use GET' }, 405);
     if (q('campanhas') !== '1') return json({ erro: 'campanhas deve ser 1' }, 400);
+    const visao = q('visao') ?? 'safra', toque = q('toque') ?? 'ultimo';
+    if (!['safra', 'calendario'].includes(visao)) return json({ erro: 'visao deve ser safra ou calendario' }, 400);
+    if (!['ultimo', 'primeiro'].includes(toque)) return json({ erro: 'toque deve ser ultimo ou primeiro' }, 400);
     const projeto = q('projeto');
     if (!projeto) return json({ erro: 'falta projeto' }, 400);
     let periodo: ReturnType<typeof datasPeriodoCampanhas>;
     try { periodo = datasPeriodoCampanhas(q('desde'), q('ate'), q('dias')); }
     catch { return json({ erro: 'período inválido (use dias de 1 a 400 ou desde/ate ISO, com ate exclusivo)' }, 400); }
     // uma leitura só (campanhas_tabela): cadastro, métricas e investimento do mesmo retrato do banco
-    const { data: t, error } = await db.rpc('campanhas_tabela', { p_projeto: projeto, p_desde: periodo.desde, p_ate: periodo.ate });
+    const { data: t, error } = await db.rpc('campanhas_tabela', { p_projeto: projeto, p_desde: periodo.desde, p_ate: periodo.ate, p_visao: visao, p_toque: toque });
     if (error) {
       if (/projeto nao encontrado/i.test(error.message)) return json({ erro: 'projeto não existe' }, 404);
       return /periodo invalido/i.test(error.message) ? json({ erro: 'período inválido' }, 400) : json({ erro: 'falha ao consultar campanhas' }, 500);
     }
-    const montado = montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes }, t.investimentos ?? []);
-    return json({ periodo, ...montado });
+    const montado = montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes, negocios: t.negocios, visao, toque }, t.investimentos ?? []);
+    return json({ periodo, moeda: t.moeda ?? 'BRL', ...montado });
   }
 
   // ---- teste do webhook de alertas (Configurações → Alertas → Enviar teste) ----
@@ -97,20 +191,35 @@ Deno.serve(async (req) => {
     const id = q('projeto');
     if (!id) return json({ erro: 'falta projeto' }, 400);
     if (req.method === 'GET') {
-      const [{ data: projeto, error: ep }, { data: campanhas, error: ec }, { data: investimentos, error: ei }] = await Promise.all([
-        db.from('projetos').select('atribuicao, guardar_atribuicao_dias').eq('id', id).maybeSingle(),
+      const [{ data: projeto, error: ep }, { data: campanhas, error: ec }, { data: investimentos, error: ei }, { data: base, error: eb }] = await Promise.all([
+        db.from('projetos').select('atribuicao, guardar_atribuicao_dias, moeda').eq('id', id).maybeSingle(),
         db.from('campanhas').select('*').eq('projeto', id), db.from('investimentos').select('*').eq('projeto', id),
+        db.from('negocios_estado').select('recebido_em, completo_desde, completo_ate').eq('projeto', id).maybeSingle(),
       ]);
-      if (ep || ec || ei) return json({ erro: 'falha ao consultar atribuição' }, 500);
+      if (ep || ec || ei || eb) return json({ erro: 'falha ao consultar atribuição' }, 500);
       if (!projeto) return json({ erro: 'projeto não existe' }, 404);
-      return json({ atribuicao: projeto.atribuicao, guardar_atribuicao_dias: projeto.guardar_atribuicao_dias, campanhas, investimentos });
+      const a = projeto.atribuicao, comMoeda = a?.receita ? { ...a, receita: { ...a.receita, moeda: projeto.moeda ?? 'BRL' } } : a;
+      return json({ atribuicao: comMoeda, guardar_atribuicao_dias: projeto.guardar_atribuicao_dias, moeda: projeto.moeda ?? 'BRL', campanhas, investimentos,
+        negocios: { recebido_em: base?.recebido_em ?? null, completo_desde: base?.completo_desde ?? null, completo_ate: base?.completo_ate ?? null } });
     }
     if (req.method !== 'POST') return json({ erro: 'use GET ou POST' }, 405);
     let b: Record<string, any>;
-    try { b = await req.json(); } catch { return json({ erro: 'JSON inválido' }, 400); }
+    try { b = await lerJson(); } catch (e) { return json({ erro: (e as Error).message === 'grande' ? 'corpo maior que 1 MB' : 'JSON inválido' }, 400); }
     // uma operação por POST: nada de salvar o prazo e depois falhar na campanha
-    const ops = ['atribuicao', 'guardar_atribuicao_dias', 'campanha', 'investimento'].filter((k) => b && typeof b === 'object' && Object.hasOwn(b, k));
-    if (ops.length !== 1) return json({ erro: 'envie exatamente um de: atribuicao, guardar_atribuicao_dias, campanha, investimento' }, 400);
+    const ops = ['atribuicao', 'guardar_atribuicao_dias', 'campanha', 'investimento', 'negocios_completo'].filter((k) => b && typeof b === 'object' && Object.hasOwn(b, k));
+    if (ops.length !== 1) return json({ erro: 'envie exatamente um de: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo' }, 400);
+    // período confirmado em que o CRM mandou todos os negócios ({ desde, ate } ou null para apagar). Sempre com data
+    // final: quem confirma "até hoje" precisa confirmar de novo amanhã (o webhook pode parar sem ninguém ver)
+    if (ops[0] === 'negocios_completo') {
+      const c = b.negocios_completo, iso = (x: unknown) => typeof x === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x);
+      if (c !== null && (!c || typeof c !== 'object' || !iso(c.desde) || !iso(c.ate))) return json({ erro: 'negocios_completo: use { desde: AAAA-MM-DD, ate: AAAA-MM-DD } ou null' }, 400);
+      const { data, error } = await db.rpc('negocios_completo_salvar', { p_projeto: id, p_desde: c?.desde ?? null, p_ate: c?.ate ?? null });
+      if (error) return /projeto nao encontrado/i.test(error.message) ? json({ erro: 'projeto não existe' }, 404)
+        : /atribuicao desligada/i.test(error.message) ? json({ erro: 'ligue "Guardar a origem das visitas" antes' }, 409)
+        : /periodo invalido/i.test(error.message) ? json({ erro: 'negocios_completo: período inválido (desde até ate, sem passar de hoje nem começar antes do prazo de guarda)' }, 400)
+        : json({ erro: 'falha ao salvar o período completo' }, 500);
+      return json({ negocios_completo: data });
+    }
     if (ops[0] === 'guardar_atribuicao_dias') {
       const prazo = b.guardar_atribuicao_dias;
       if (prazo !== null && (!Number.isInteger(prazo) || prazo < 30 || prazo > 3650)) return json({ erro: 'guardar_atribuicao_dias deve ser null ou inteiro de 30 a 3650' }, 400);
@@ -124,8 +233,13 @@ Deno.serve(async (req) => {
       const validacao = limparAtribuicao ? null : validarAtribuicao(b.atribuicao);
       const atribuicao = limparAtribuicao ? {} : validacao?.atribuicao;
       if (!atribuicao) return json({ erro: validacao?.erro ?? 'atribuição inválida' }, 400);
-      const { data, error } = await db.from('projetos').update({ atribuicao }).eq('id', id).select('id');
-      if (error) return json({ erro: 'falha ao salvar atribuição' }, 500);
+      const moeda = (atribuicao as { receita?: { moeda?: string } }).receita?.moeda;
+      const { data, error } = await db.from('projetos').update(moeda ? { atribuicao, moeda } : { atribuicao }).eq('id', id).select('id');
+      if (error) return /moeda travada/i.test(error.message)
+        ? json({ erro: 'moeda: não muda depois de lançar investimento ou receber negócio (os valores antigos passariam a valer em outra moeda)' }, 409)
+        : /receita travada/i.test(error.message)
+        ? json({ erro: 'receita: tipo, unidade e base não mudam nem são apagados com negócios guardados (os valores antigos mudariam de sentido); para recomeçar, desligue a atribuição' }, 409)
+        : json({ erro: 'falha ao salvar atribuição' }, 500);
       return data?.length ? json({ atribuicao }) : json({ erro: 'projeto não existe' }, 404);
     }
     if (b.campanha && typeof b.campanha === 'object') {
@@ -146,11 +260,14 @@ Deno.serve(async (req) => {
       // números de verdade: Number(null), Number('') e Number(false) dariam 0 e passariam como valor válido
       const inteiro = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
       if (!inteiro(i.campanha) || !/^\d{4}-\d{2}-\d{2}$/.test(i.inicio) || !/^\d{4}-\d{2}-\d{2}$/.test(i.fim) || i.fim < i.inicio) return json({ erro: 'investimento: informe campanha, inicio e fim (AAAA-MM-DD)' }, 400);
-      if (typeof i.valor !== 'number' || !Number.isFinite(i.valor) || i.valor < 0 || i.valor >= 1e12) return json({ erro: 'investimento: valor deve ser um número de 0 a 999.999.999.999,99 (arredondado a centavos)' }, 400);
+      if (i.moeda !== undefined && (typeof i.moeda !== 'string' || !/^[A-Z]{3}$/.test(i.moeda))) return json({ erro: 'investimento: moeda deve ser o código ISO (ex.: BRL)' }, 400);
+      if (typeof i.valor !== 'number' || !Number.isFinite(i.valor) || i.valor < 0 || Math.round(i.valor * 100) / 100 >= 1e12) return json({ erro: 'investimento: valor deve ser um número de 0 a 999.999.999.999,99 (arredondado a centavos)' }, 400);
       if (typeof i.chave !== 'string' || !i.chave.trim() || i.chave.length > 100) return json({ erro: 'investimento: chave obrigatória (até 100 caracteres), a mesma ao reenviar' }, 400);
       if (typeof i.lancado_por !== 'string' || !i.lancado_por.trim() || (i.substitui != null && (!inteiro(i.substitui) || typeof i.motivo !== 'string' || !i.motivo.trim()))) return json({ erro: 'investimento: informe lancado_por e, numa correção, substitui e motivo' }, 400);
-      const { data, error } = await db.rpc('investimento_lancar', { p_projeto: id, p_campanha: i.campanha, p_inicio: i.inicio, p_fim: i.fim, p_valor: i.valor, p_lancado_por: texto(i.lancado_por.trim(), 80), p_substitui: i.substitui ?? null, p_motivo: i.motivo ? texto(i.motivo.trim(), 200) : null, p_chave: i.chave });
+      // moeda (opcional): a que o operador viu; se mudou antes do lançamento, é recusado em vez de gravar na outra
+      const { data, error } = await db.rpc('investimento_lancar_em', { p_moeda: i.moeda ?? null, p_projeto: id, p_campanha: i.campanha, p_inicio: i.inicio, p_fim: i.fim, p_valor: i.valor, p_lancado_por: texto(i.lancado_por.trim(), 80), p_substitui: i.substitui ?? null, p_motivo: i.motivo ? texto(i.motivo.trim(), 200) : null, p_chave: i.chave });
       if (error) {
+        if (/moeda mudou/i.test(error.message)) return json({ erro: 'a moeda do projeto mudou: recarregue o painel e confira o valor' }, 409);
         if (/chave ja usada/i.test(error.message)) return json({ erro: 'esta chave já foi usada num lançamento diferente; para um lançamento novo, gere outra chave' }, 409);
         const mensagem = /motivo/i.test(error.message) ? 'informe o motivo da correção' : /substituido|inexistente/i.test(error.message) ? 'investimento já corrigido ou não encontrado' : 'não foi possível lançar o investimento (confira campanha e dados)';
         return json({ erro: mensagem }, 400);
@@ -166,7 +283,7 @@ Deno.serve(async (req) => {
     if (!id) return json({ erro: 'falta projeto' }, 400);
     if (req.method === 'POST') {
       let b: Record<string, unknown>;
-      try { b = await req.json(); } catch { return json({ erro: 'JSON inválido' }, 400); }
+      try { b = await lerJson(); } catch (e) { return json({ erro: (e as Error).message === 'grande' ? 'corpo maior que 1 MB' : 'JSON inválido' }, 400); }
       const mudar: Record<string, unknown> = {};
       if (b.origens !== undefined) {
         const o = Array.isArray(b.origens) ? b.origens.map((x) => String(x).trim().toLowerCase().replace(/\/$/, '')).filter(Boolean) : null;

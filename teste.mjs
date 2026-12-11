@@ -87,8 +87,102 @@ const pedir = async (qs) => (await fetch(`${BASE}/relatorio?projeto=teste&${qs}`
   assert.ok(tabela.periodo?.desde && tabela.periodo?.ate);
   assert.equal((await fetch(url)).status, 401, 'tabela exige a chave do relatório');
   assert.equal((await fetch(`${BASE}/relatorio?projeto=teste&campanhas=1&desde=x&ate=y`, { headers: { 'x-chave': CHAVE } })).status, 400, 'período inválido');
+  const opcoes = await fetch(`${BASE}/relatorio?projeto=teste&campanhas=1&dias=1&visao=calendario&toque=primeiro`, { headers: { 'x-chave': CHAVE } });
+  assert.equal(opcoes.status, 200); const comNegocios = await opcoes.json();
+  assert.equal(comNegocios.visao, 'calendario'); assert.equal(comNegocios.toque, 'primeiro'); assert.ok(comNegocios.negocios);
+  assert.match(comNegocios.moeda, /^[A-Z]{3}$/, 'moeda do projeto');
+  assert.equal((await fetch(`${BASE}/relatorio?projeto=teste&campanhas=1&visao=agora`, { headers: { 'x-chave': CHAVE } })).status, 400);
   assert.equal((await fetch(`${BASE}/relatorio?projeto=nao-existe&campanhas=1&dias=1`, { headers: { 'x-chave': CHAVE } })).status, 404, 'projeto inexistente');
   assert.equal((await fetch(url, { method: 'POST', headers: { 'x-chave': CHAVE } })).status, 405, 'endpoint é só GET');
+}
+// Negócios: configuração explícita, idempotência, rejeição por linha e consulta dos últimos registros.
+{
+  const atribuicaoUrl = `${BASE}/relatorio?projeto=teste&atribuicao=1`;
+  const atribuicaoBody = { conversoes: [], receita: { tipo: 'liquida', unidade: 'contrato', base: 'valor pago' },
+    estagios: ['lead', 'fechado', 'perdido'], motivos_perda: ['preço'], maturacao_percentil: 90 };
+  const cfg = await fetch(atribuicaoUrl, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' }, body: JSON.stringify({ atribuicao: atribuicaoBody }) });
+  assert.equal(cfg.status, 200, 'configura estágios para receber negócios');
+  const postNegocio = async (body, chave = CHAVE) => fetch(`${BASE}/relatorio?projeto=teste&negocio=1`, { method: 'POST', headers: { 'x-chave': chave, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const negocio = { id: `crm-${run}`, estagio: 'fechado', data: new Date().toISOString().slice(0, 10), receita: 123.45, codigos: [] };
+  const prazoAntes = (await (await fetch(atribuicaoUrl, { headers: { 'x-chave': CHAVE } })).json()).guardar_atribuicao_dias;
+  if (prazoAntes == null) {
+    assert.equal((await postNegocio(negocio)).status, 409, 'atribuição desligada não recebe negócio');
+    assert.equal((await fetch(atribuicaoUrl, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' }, body: JSON.stringify({ guardar_atribuicao_dias: 730 }) })).status, 200);
+  }
+  let resp = await postNegocio(negocio); assert.equal(resp.status, 200); assert.equal((await resp.json()).mudou, true);
+  resp = await postNegocio(negocio); assert.equal(resp.status, 200); assert.equal((await resp.json()).mudou, false, 'reenvio idêntico não muda');
+  assert.equal((await postNegocio({ ...negocio, id: 'cliente@exemplo.com' })).status, 400);
+  // CRM em inglês: nomes de campo e estágio "won" são aceitos
+  const ingles = await postNegocio({ id: `en-${run}`, stage: 'Closed Won', close_date: negocio.data, amount: 10, codes: [] });
+  assert.equal(ingles.status, 200); assert.equal((await ingles.json()).negocio.estagio, 'fechado');
+  assert.equal((await postNegocio({ ...negocio, id: `decl-${run}`, origem_declarada: { campanha: 999999999 } })).status, 400, 'campanha declarada que não existe');
+  const lote = await fetch(`${BASE}/relatorio?projeto=teste&negocios=1`, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' },
+    body: JSON.stringify({ negocios: [{ ...negocio, id: `planilha-${run}` }, { ...negocio, id: 'email@exemplo.com' }] }) });
+  assert.equal(lote.status, 200); const resultadoLote = await lote.json();
+  assert.equal(resultadoLote.gravados, 1); assert.equal(resultadoLote.rejeitados.length, 1); assert.equal(resultadoLote.rejeitados[0].linha, 2);
+  const lista = await fetch(`${BASE}/relatorio?projeto=teste&negocios=1`, { headers: { 'x-chave': CHAVE } });
+  assert.equal(lista.status, 200); assert.ok((await lista.json()).negocios.some((n) => n.id === negocio.id));
+  const grande = await fetch(`${BASE}/relatorio?projeto=teste&negocios=1`, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' },
+    body: JSON.stringify({ negocios: Array.from({ length: 201 }, (_, i) => ({ ...negocio, id: `g${i}-${run}` })) }) });
+  assert.equal(grande.status, 400, 'lote passa de 200');
+  // a chave de resultados (a que fica no CRM) grava negócios, mas não lista nem lê relatório
+  const CR = process.env.TEL_CHAVE_RESULTADO;
+  if (CR) {
+    const gravouCR = await postNegocio({ ...negocio, id: `crm-r-${run}` }, CR);
+    assert.equal(gravouCR.status, 200, 'RESULTADO_CHAVE grava');
+    assert.deepEqual(Object.keys(await gravouCR.json()).sort(), ['id', 'mudou'], 'e a resposta não devolve o negócio');
+    // versão antiga com a chave do CRM: ignorada, sem devolver o que já estava gravado
+    await postNegocio({ ...negocio, id: `crm-v-${run}`, updated_at: '2026-12-05T00:00:00Z' }, CR);
+    const velhoCR = await (await postNegocio({ ...negocio, id: `crm-v-${run}`, receita: 9, updated_at: '2026-12-01T00:00:00Z' }, CR)).json();
+    assert.deepEqual(velhoCR, { id: `crm-v-${run}`, mudou: false, ignorado: 'versao_antiga' });
+    // sobrescrever o que veio da API e declarar base completa são da chave do relatório
+    assert.equal((await fetch(`${BASE}/relatorio?projeto=teste&negocios=1&sobrescrever=1`, { method: 'POST', headers: { 'x-chave': CR, 'content-type': 'application/json' }, body: JSON.stringify({ negocios: [] }) })).status, 401, 'RESULTADO_CHAVE não sobrescreve');
+    assert.equal((await fetch(atribuicaoUrl, { method: 'POST', headers: { 'x-chave': CR, 'content-type': 'application/json' }, body: JSON.stringify({ negocios_completo: null }) })).status, 401, 'nem declara base completa');
+    assert.equal((await fetch(`${BASE}/relatorio?projeto=teste&negocios=1`, { headers: { 'x-chave': CR } })).status, 401, 'RESULTADO_CHAVE não lista');
+    assert.equal((await fetch(`${BASE}/relatorio?projeto=teste&campanhas=1`, { headers: { 'x-chave': CR } })).status, 401, 'nem lê relatório');
+    assert.equal((await fetch(atribuicaoUrl, { method: 'POST', headers: { 'x-chave': CR, 'content-type': 'application/json' }, body: JSON.stringify({ guardar_atribuicao_dias: 30 }) })).status, 401, 'nem altera configuração');
+  }
+  // com negócio gravado, a moeda não muda (os valores antigos passariam a valer em outra moeda)
+  const trocaMoeda = await fetch(atribuicaoUrl, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' },
+    body: JSON.stringify({ atribuicao: { ...atribuicaoBody, receita: { ...atribuicaoBody.receita, moeda: 'EUR' } } }) });
+  assert.equal(trocaMoeda.status, 409, 'moeda travada');
+  // tipo da receita também travado com negócios (líquida → bruta mudaria o sentido dos valores antigos)
+  const trocaTipo = await fetch(atribuicaoUrl, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' },
+    body: JSON.stringify({ atribuicao: { ...atribuicaoBody, receita: { ...atribuicaoBody.receita, tipo: 'bruta' } } }) });
+  assert.equal(trocaTipo.status, 409, 'receita travada');
+  // mesma versão (updated_at) com conteúdo diferente: conflito; planilha sem versão só sobrescreve com &sobrescrever=1
+  const versionado = { ...negocio, id: `ver-${run}`, updated_at: '2026-12-05T00:00:00Z' };
+  assert.equal((await postNegocio(versionado)).status, 200);
+  assert.equal((await postNegocio({ ...versionado, receita: 999 })).status, 409, 'mesma versão, outro conteúdo');
+  const planilha = (q) => fetch(`${BASE}/relatorio?projeto=teste&negocios=1${q}`, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' },
+    body: JSON.stringify({ negocios: [{ ...negocio, id: versionado.id, receita: 5 }] }) }).then((r) => r.json());
+  assert.deepEqual([(await planilha('')).versionados, (await planilha('&sobrescrever=1')).gravados], [1, 1]);
+  // negócio mais velho que o prazo de guarda: recusado (a faxina apagaria)
+  assert.equal((await postNegocio({ ...negocio, id: `antigo-${run}`, data: '2015-01-01' })).status, 400, 'fora do prazo');
+  // período completo: uma operação à parte, sempre com data final; no lote é recusado (lote com recusa declararia o que não chegou)
+  const diaAtras = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+  const postAtrib = (corpo) => fetch(atribuicaoUrl, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
+  assert.equal((await postAtrib({ negocios_completo: { desde: diaAtras(20), ate: null } })).status, 400, 'sem data final');
+  assert.equal((await postAtrib({ negocios_completo: { desde: diaAtras(20), ate: diaAtras(2) } })).status, 200);
+  const estadoBase = (await (await fetch(atribuicaoUrl, { headers: { 'x-chave': CHAVE } })).json()).negocios;
+  assert.deepEqual([estadoBase.completo_desde, estadoBase.completo_ate], [diaAtras(20), diaAtras(2)]); assert.ok(estadoBase.recebido_em);
+  assert.equal((await fetch(`${BASE}/relatorio?projeto=teste&negocios=1`, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' },
+    body: JSON.stringify({ negocios: [], completo: { desde: diaAtras(20), ate: diaAtras(2) } }) })).status, 400, 'completo no lote');
+  // a moeda que a prévia mostrou não é a do projeto: o lote inteiro é recusado
+  const loteEsperado = (esperado) => fetch(`${BASE}/relatorio?projeto=teste&negocios=1`, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' },
+    body: JSON.stringify({ negocios: [{ ...negocio, id: `esp-${run}` }], esperado }) });
+  assert.equal((await loteEsperado({ moeda: 'XTS', receita: atribuicaoBody.receita })).status, 409, 'moeda diferente da prévia');
+  // x-idioma: en devolve o erro em inglês (o painel em inglês manda); sem ele, português
+  const emIngles = await fetch(`${BASE}/relatorio?projeto=teste&negocio=1`, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json', 'x-idioma': 'en' }, body: JSON.stringify({ ...negocio, id: 'a b' }) });
+  assert.match((await emIngles.json()).erro, /^id: use 1 to 100 letters/);
+  // limpar a configuração com negócios gravados também é recusado (seria trocar a definição da receita em dois passos)
+  assert.equal((await postAtrib({ atribuicao: {} })).status, 409, 'receita travada ao limpar');
+  // corpo grande sem Content-Length (enviado aos pedaços): para no primeiro MB
+  const pedaco = new TextEncoder().encode(' '.repeat(256 * 1024));
+  const corpoPartes = new ReadableStream({ start(c) { for (let i = 0; i < 5; i++) c.enqueue(pedaco); c.close(); } });
+  const enorme = await fetch(`${BASE}/relatorio?projeto=teste&negocios=1`, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' }, body: corpoPartes, duplex: 'half' });
+  assert.ok([400, 413].includes(enorme.status), 'corpo de mais de 1 MB recusado: ' + enorme.status);
+  assert.equal((await postNegocio({ ...negocio, id: `velho-${run}`, receita: 1, amount: 2 })).status, 400, 'mesmo campo em duas línguas com valores diferentes');
 }
 const v = await pedir(`dias=1&caminho=${encodeURIComponent(c('/v2'))}`);
 assert.equal(v.resumo.sessoes, 3, 'o robô não entrou');
@@ -143,7 +237,8 @@ const atribReq = (corpo) => fetch(atribUrl, { method: corpo ? 'POST' : 'GET', he
 const atribuicaoOriginal = await (await atribReq()).json();
 assert.ok(Object.hasOwn(atribuicaoOriginal, 'guardar_atribuicao_dias'));
 assert.equal((await atribReq({ guardar_atribuicao_dias: 29 })).status, 400, 'prazo de retenção abaixo do mínimo');
-const atribuicaoTeste = { conversoes: [`lead${run}`], receita: { tipo: 'bruta', unidade: 'venda', base: 'valor vendido' }, estagios: ['lead', 'fechado', 'perdido'], motivos_perda: [], maturacao_percentil: 80 };
+// mesma definição de receita do bloco dos negócios (tipo, unidade e base): com negócio gravado, mudar é recusado (409)
+const atribuicaoTeste = { conversoes: [`lead${run}`], receita: { tipo: 'liquida', unidade: 'contrato', base: 'valor pago' }, estagios: ['lead', 'fechado', 'perdido'], motivos_perda: [], maturacao_percentil: 80 };
 assert.equal((await atribReq({ atribuicao: { ...atribuicaoTeste, estagios: ['lead'] } })).status, 400, 'atribuição inválida');
 assert.equal((await atribReq({ atribuicao: atribuicaoTeste, guardar_atribuicao_dias: 730 })).status, 400, 'uma operação por POST');
 assert.equal((await atribReq({ atribuicao: atribuicaoTeste })).status, 200);
@@ -226,7 +321,9 @@ try {
     assert.ok(recebidos.some((r) => r.text.includes(msg) && r.content === r.text), 'texto pronto para Slack e Discord');
   }
 } finally {
-  await atribReq({ atribuicao: atribuicaoOriginal.atribuicao, guardar_atribuicao_dias: atribuicaoOriginal.guardar_atribuicao_dias });
+  // uma operação por POST: prazo e atribuição em dois pedidos
+  await atribReq({ guardar_atribuicao_dias: atribuicaoOriginal.guardar_atribuicao_dias });
+  await atribReq({ atribuicao: atribuicaoOriginal.atribuicao ?? {} });
   await cfgReq({ origens: original.origens, config: original.config, ...(ouvinte ? { alertas: original.alertas } : {}) });   // devolve como estava
   ouvinte?.close();
 }

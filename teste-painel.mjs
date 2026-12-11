@@ -10,7 +10,7 @@ const API = 'https://abc123.supabase.co/functions/v1/relatorio';
 const navegador = await chromium.launch();
 
 // Relatório de exemplo = o do modo demonstração, com dois textos "maliciosos" vindos do site.
-const demo = await navegador.newPage();
+const demo = await navegador.newPage({ locale: 'pt-BR' });
 await demo.goto(PAINEL + '?demo');
 const REL = await demo.evaluate(() => REL);
 await demo.close();
@@ -31,11 +31,11 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 const CANAIS_VALIDOS = ['busca', 'social', 'video', 'offline', 'indicacao', 'direto', 'outro'];
 const diaSP = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(d);
 
-async function abrir({ chave = 'k1', erro401 = false, url = PAINEL } = {}) {
-  const c = await navegador.newContext({ acceptDownloads: true });
+async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt-BR' } = {}) {
+  const c = await navegador.newContext({ locale, acceptDownloads: true });
   const pedidos = [];
   let config = { origens: ['https://exemplo.com.br'], guardar_dias: 400, config: { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off' } };
-  let atrib = { atribuicao: {}, guardar_atribuicao_dias: null, campanhas: [], investimentos: [] };
+  let atrib = { atribuicao: {}, guardar_atribuicao_dias: null, campanhas: [], investimentos: [], negocios: { recebido_em: null, completo_desde: null, completo_ate: null }, moedaTravada: false };
   let campanhasRoi = {
     cobertura: { estado: 'completa', desde: '2026-01-01', metas: true },
     contatos_configurados: true,
@@ -47,9 +47,11 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL } = {}) {
     total: { visitas: 120, contatos: 9, investimento: 1500.00, custo_por_contato: 166.67 }
   };
   let seqCamp = 1, seqInv = 1;
+  // negócios do CRM (?negocios=1): GET lista; POST { negocios } grava os válidos e relata os rejeitados (linha 1 = primeiro item)
+  let negociosLista = [];
   await c.route(API + '**', async (r) => {
     const q = r.request(), u = new URL(q.url()), corpo = q.postData() ? JSON.parse(q.postData()) : null;
-    pedidos.push({ metodo: q.method(), params: Object.fromEntries(u.searchParams), chave: q.headers()['x-chave'], corpo });
+    pedidos.push({ metodo: q.method(), params: Object.fromEntries(u.searchParams), chave: q.headers()['x-chave'], idioma: q.headers()['x-idioma'], corpo });
     const json = (b, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(b), headers: { 'access-control-allow-origin': '*' } });
     if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'x-chave, content-type', 'access-control-allow-methods': 'GET, POST' } });
     if (erro401 || q.headers()['x-chave'] !== chave) return json({ erro: 'chave inválida' }, 401);
@@ -69,6 +71,25 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL } = {}) {
       const base = typeof campanhasRoi === 'function' ? campanhasRoi(periodo) : campanhasRoi;
       return json({ periodo, ...base });
     }
+    if (u.searchParams.get('negocios')) {
+      if (q.method() === 'GET') return json({ negocios: negociosLista });
+      if (!Array.isArray(corpo?.negocios) || corpo.negocios.length > 200) return json({ erro: 'envie { negocios: [...] } com até 200' }, 400);
+      if (corpo.completo !== undefined) return json({ erro: 'completo não vai no lote' }, 400);
+      // a moeda que a prévia mostrou: o servidor (aqui, atrib.moedaServidor) mudou depois dela, o lote é recusado
+      if (corpo.esperado && corpo.esperado.moeda !== (atrib.moedaServidor ?? 'BRL')) return json({ erro: 'a moeda ou a definição da receita mudou desde a prévia: recarregue o painel e importe de novo' }, 409);
+      if (u.searchParams.get('sobrescrever') === '1') atrib.sobrescreveu = (atrib.sobrescreveu ?? 0) + 1;
+      if (atrib.falharNegocios != null && atrib.falharNegocios-- <= 0) { atrib.falharNegocios = null; return json({ erro: 'falha ao gravar negócio' }, 500); }
+      const rejeitados = []; let versionados = 0;
+      // "API-…": negócio que o CRM atualizou pela API; sem &sobrescrever=1, a planilha não sobrescreve
+      corpo.negocios.forEach((x, i) => {
+        const erro = !/^[A-Za-z0-9_.:\/-]{1,100}$/.test(String(x.id)) ? 'id inválido'
+          : x.estagio === 'fechado' && typeof x.receita !== 'number' ? 'receita deve ser número' : null;
+        if (erro) rejeitados.push({ linha: i + 1, id: x.id, erro });
+        else if (String(x.id).startsWith('API-') && u.searchParams.get('sobrescrever') !== '1') versionados++;
+        else negociosLista.unshift({ ...x });
+      });
+      return json({ gravados: corpo.negocios.length - rejeitados.length - versionados, sem_mudanca: 0, versao_antiga: 0, versionados, rejeitados });
+    }
     if (u.searchParams.get('atribuicao')) {
       const proj = u.searchParams.get('projeto');
       if (!proj) return json({ erro: 'falta projeto' }, 400);
@@ -77,11 +98,16 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL } = {}) {
         return { ...cp, contatos: conf ? (cp._contatos ?? 5) : null };
       };
       if (q.method() === 'GET') {
-        return json({ atribuicao: atrib.atribuicao, guardar_atribuicao_dias: atrib.guardar_atribuicao_dias, campanhas: atrib.campanhas.map(campComContatos), investimentos: atrib.investimentos });
+        return json({ atribuicao: atrib.atribuicao, guardar_atribuicao_dias: atrib.guardar_atribuicao_dias, campanhas: atrib.campanhas.map(campComContatos), investimentos: atrib.investimentos, negocios: atrib.negocios });
       }
       if (q.method() !== 'POST' || !corpo || typeof corpo !== 'object') return json({ erro: 'pedido inválido' }, 400);
-      const chaves = ['atribuicao', 'guardar_atribuicao_dias', 'campanha', 'investimento'].filter((k) => corpo[k] !== undefined);
-      if (chaves.length !== 1) return json({ erro: 'envie apenas um de: atribuicao, guardar_atribuicao_dias, campanha, investimento' }, 400);
+      const chaves = ['atribuicao', 'guardar_atribuicao_dias', 'campanha', 'investimento', 'negocios_completo'].filter((k) => corpo[k] !== undefined);
+      if (chaves.length !== 1) return json({ erro: 'envie apenas um de: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo' }, 400);
+      if (corpo.negocios_completo !== undefined) {
+        const c = corpo.negocios_completo;
+        atrib.negocios = { ...atrib.negocios, completo_desde: c?.desde ?? null, completo_ate: c?.ate ?? null };
+        return json({ negocios_completo: { desde: c?.desde ?? null, ate: c?.ate ?? null } });
+      }
       if (corpo.guardar_atribuicao_dias !== undefined) {
         const d = corpo.guardar_atribuicao_dias;
         if (d !== null && (!Number.isInteger(d) || d < 30 || d > 3650)) {
@@ -101,9 +127,10 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL } = {}) {
         const motivos_perda = a.motivos_perda.map((x) => textoSim(String(x).trim(), 80)).filter(Boolean);
         if (motivos_perda.length > 12) return json({ erro: 'motivos de perda: máximo de 12 itens' }, 400);
         if (a.maturacao_percentil !== 80 && a.maturacao_percentil !== 90) return json({ erro: 'percentil de maturação deve ser 80 ou 90' }, 400);
+        if (atrib.moedaTravada && (a.receita.moeda || 'BRL') !== (atrib.atribuicao.receita?.moeda || 'BRL')) return json({ erro: 'moeda: não muda depois de lançar investimento ou receber negócio' }, 409);
         atrib.atribuicao = {
           conversoes: a.conversoes.map((x) => textoSim(String(x).trim(), 80)).filter(Boolean),
-          receita: { tipo: a.receita.tipo, unidade: a.receita.unidade, base: textoSim(a.receita.base.trim(), 200) },
+          receita: { tipo: a.receita.tipo, unidade: a.receita.unidade, base: textoSim(a.receita.base.trim(), 200), moeda: a.receita.moeda || 'BRL' },
           estagios, motivos_perda, maturacao_percentil: a.maturacao_percentil
         };
         return json({ atribuicao: atrib.atribuicao });
@@ -170,7 +197,7 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL } = {}) {
   });
   const pg = await c.newPage();
   await pg.goto(url);
-  return { c, pg, pedidos, ultimo: () => pedidos.at(-1), definirCampanhas: (v) => { campanhasRoi = v; } };
+  return { c, pg, pedidos, ultimo: () => pedidos.at(-1), definirCampanhas: (v) => { campanhasRoi = v; }, definirNegocios: (v) => { negociosLista = v; }, atrib: () => atrib };
 }
 const entrar = async (pg, servidor = 'abc123', chave = 'k1') => {
   await pg.fill('#servidor', servidor); await pg.fill('#chave', chave); await pg.click('#entrar button');
@@ -331,7 +358,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
 }
 // 7) celular: a Essencial cabe sem rolagem infinita (números, 5 fontes e metas)
 {
-  const c = await navegador.newContext({ viewport: { width: 390, height: 844 } });
+  const c = await navegador.newContext({ locale: 'pt-BR', viewport: { width: 390, height: 844 } });
   const pg = await c.newPage();
   await pg.goto(PAINEL + '?demo'); await pg.waitForTimeout(300);
   const altura = await pg.evaluate(() => document.documentElement.scrollHeight);
@@ -503,7 +530,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
 //     investimentos (chave UUID reaproveitada em falha, correção com motivo obrigatório e histórico riscado), sem innerHTML
 {
   // ?demo traz dados equivalentes em gerarDemo()
-  const cDemo = await navegador.newContext();
+  const cDemo = await navegador.newContext({ locale: 'pt-BR' });
   const pgDemo = await cDemo.newPage();
   await pgDemo.goto(PAINEL + '?demo');
   await pgDemo.click('text=Configurações'); await pgDemo.waitForTimeout(200);
@@ -580,7 +607,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.deepEqual(postRegra.corpo, {
     atribuicao: {
       conversoes: ['Pediu orçamento', 'Clicou no WhatsApp'],
-      receita: { tipo: 'comissao', unidade: 'contrato', base: '10% do contrato fechado' },
+      receita: { tipo: 'comissao', unidade: 'contrato', base: '10% do contrato fechado', moeda: 'BRL' },
       estagios: ['novo', 'qualificado', 'proposta', 'fechado', 'perdido'],
       motivos_perda: ['Preço', 'Prazo', 'Sem resposta'],
       maturacao_percentil: 90
@@ -592,7 +619,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
 
   // 12a.2) EMENDA 2 item 15: desligado com atribuição configurada mostra o aviso exato; salva 30..3650 ou null via POST { guardar_atribuicao_dias }
   assert.ok((await sec.locator('.atrib-retencao').textContent()).includes(
-    'Sem esse prazo, a origem some junto com as medições e o ROI de ciclos longos fica incompleto.'), 'aviso com atribuição configurada e prazo desligado');
+    'Sem esse prazo, a origem some junto com as medições e o retorno de ciclos longos fica incompleto.'), 'aviso com atribuição configurada e prazo desligado');
   assert.match(await sec.locator('.atrib-retencao').textContent(), /Guardar a origem das visitas por \(dias\)/);
   assert.match(await sec.locator('.atrib-retencao').textContent(), /página de transparência do site/);
   await sec.locator('input[name=guardar_atribuicao_dias]').fill('15');
@@ -602,7 +629,16 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await sec.getByText('Salvar prazo').click(); await t.pg.waitForTimeout(200);
   assert.deepEqual(t.ultimo().corpo, { guardar_atribuicao_dias: 730 });
   assert.equal(await sec.locator('.atrib-sem-prazo').count(), 0, 'aviso some depois de ligar o prazo');
+  // desligar apaga origem e negócios na hora: pede confirmação dizendo isso; recusar não envia nada
   await sec.locator('input[name=guardar_atribuicao_dias]').fill('');
+  let pergunta = '';
+  t.pg.once('dialog', (d) => { pergunta = d.message(); d.dismiss(); });
+  const antesDesligar = t.pedidos.length;
+  await sec.getByText('Salvar prazo').click(); await t.pg.waitForTimeout(200);
+  assert.match(pergunta, /apaga agora, sem volta, a origem das visitas guardada e todos os negócios do CRM/);
+  assert.equal(t.pedidos.length, antesDesligar, 'recusou: nada enviado');
+  assert.match(await sec.locator('.atrib-retencao').textContent(), /Vazio = desligado: apaga na hora a origem das visitas e os negócios do CRM guardados/);
+  t.pg.once('dialog', (d) => d.accept());
   await sec.getByText('Salvar prazo').click(); await t.pg.waitForTimeout(200);
   assert.deepEqual(t.ultimo().corpo, { guardar_atribuicao_dias: null });
   assert.equal(await sec.locator('.atrib-sem-prazo').count(), 1, 'vazio desliga e volta o aviso');
@@ -663,7 +699,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await sec.locator('input[name=investimento_fim]').fill('2026-06-30');
   await sec.getByText('Lançar investimento').click(); await t.pg.waitForTimeout(200);
   assert.deepEqual(t.ultimo().corpo, {
-    investimento: { campanha: 1, inicio: '2026-06-10', fim: '2026-06-30', valor: 500, lancado_por: 'Equipe', chave: chave1 }
+    investimento: { campanha: 1, inicio: '2026-06-10', fim: '2026-06-30', valor: 500, lancado_por: 'Equipe', chave: chave1, moeda: 'BRL' }
   });
   assert.equal(await sec.locator('.atrib-investimentos tbody tr').count(), 1);
   assert.equal(await sec.locator('.atrib-investimentos tr.substituido').count(), 0);
@@ -688,7 +724,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await sec.locator('input[name=investimento_motivo]').fill('Nota fiscal ajustada');
   await sec.getByText('Salvar correção').click(); await t.pg.waitForTimeout(200);
   assert.deepEqual(t.ultimo().corpo, {
-    investimento: { substitui: 1, campanha: 1, inicio: '2026-06-10', fim: '2026-06-30', valor: 750.5, lancado_por: 'Coordenação', motivo: 'Nota fiscal ajustada', chave: chaveCorr }
+    investimento: { substitui: 1, campanha: 1, inicio: '2026-06-10', fim: '2026-06-30', valor: 750.5, lancado_por: 'Coordenação', motivo: 'Nota fiscal ajustada', chave: chaveCorr, moeda: 'BRL' }
   });
   assert.equal(await sec.locator('.atrib-investimentos tbody tr').count(), 2, 'histórico mantém o antigo e o novo');
   assert.equal(await sec.locator('.atrib-investimentos tr.substituido').count(), 1, 'antigo marcado como substituído');
@@ -706,18 +742,18 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 
   // ?demo#campanhas: 4 campanhas coerentes (rateada, encerrada, custo null -> "—", sem investimento)
-  const cDemo = await navegador.newContext();
+  const cDemo = await navegador.newContext({ locale: 'pt-BR' });
   const pgDemo = await cDemo.newPage();
   await pgDemo.goto(PAINEL + '?demo#campanhas'); await pgDemo.waitForTimeout(200);
   const nomesAbas = await pgDemo.$$eval('#abas a', (as) => as.map((a) => a.textContent));
   assert.equal(nomesAbas[nomesAbas.indexOf('Conversão') + 1], 'Campanhas', 'Campanhas fica logo depois de Conversão');
   const secDemo = pgDemo.locator('section.campanhas-roi');
-  assert.equal(await secDemo.locator('table:not(.sem-campanha) tbody tr').count(), 4, '4 campanhas no demo');
+  assert.equal(await secDemo.locator('table.camp-tab tbody tr').count(), 4, '4 campanhas no demo');
   assert.equal(await secDemo.locator('table.sem-campanha tbody tr').count(), 4, 'demo mostra o orgânico');
-  assert.match(await secDemo.locator('table:not(.sem-campanha) tbody tr').nth(0).textContent(), /Black Friday Instagram.*encerrada.*proporcional/);
-  assert.equal(await secDemo.locator('table:not(.sem-campanha) tbody tr').nth(2).locator('td').nth(4).textContent(), '—', 'contatos 0 -> custo por contato null = —');
-  assert.equal(await secDemo.locator('table:not(.sem-campanha) tbody tr').nth(3).locator('td').nth(1).textContent(), brl.format(0), 'campanha sem investimento = R$ 0,00');
-  assert.match(await secDemo.locator('table:not(.sem-campanha) tfoot tr.total').textContent(), /Total das campanhas cadastradas.*1\.900,00.*1\.365.*78.*24,36/);
+  assert.match(await secDemo.locator('table.camp-tab tbody tr').nth(0).textContent(), /Black Friday Instagram.*encerrada.*proporcional/);
+  assert.equal(await secDemo.locator('table.camp-tab tbody tr').nth(2).locator('td').nth(4).textContent(), '—', 'contatos 0 -> custo por contato null = —');
+  assert.equal(await secDemo.locator('table.camp-tab tbody tr').nth(3).locator('td').nth(1).textContent(), brl.format(0), 'campanha sem investimento = R$ 0,00');
+  assert.match(await secDemo.locator('table.camp-tab tfoot tr.total').textContent(), /Total das campanhas cadastradas.*1\.900,00.*1\.365.*78.*24,36/);
   assert.match(await secDemo.textContent(), /parte do investimento que cai nos dias do período/);
   assert.ok(!(await secDemo.textContent()).includes('false'), 'aviso que não se aplica não vira o texto "false"');
   await cDemo.close();
@@ -743,7 +779,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await entrar(t.pg);
   await aba(t.pg, 'Campanhas'); await t.pg.waitForTimeout(200);
   const pedInicial = t.pedidos.filter((p) => p.params.campanhas === '1').at(-1);
-  assert.deepEqual(pedInicial.params, { projeto: 'meu-site', campanhas: '1', dias: '30' });
+  assert.deepEqual(pedInicial.params, { projeto: 'meu-site', campanhas: '1', dias: '30', visao: 'safra', toque: 'ultimo' });
 
   const sec = t.pg.locator('section.campanhas-roi');
   assert.equal(await sec.locator('.aviso').count(), 0, 'cobertura completa e configurada: nenhum aviso de pendência');
@@ -775,7 +811,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
 
   // Período selecionado: trocar para 7 dias e para período personalizado busca campanhas=1 com o mesmo período
   await t.pg.selectOption('#dias', '7'); await t.pg.waitForTimeout(250);
-  assert.deepEqual(t.pedidos.filter((p) => p.params.campanhas === '1').at(-1).params, { projeto: 'meu-site', campanhas: '1', dias: '7' });
+  assert.deepEqual(t.pedidos.filter((p) => p.params.campanhas === '1').at(-1).params, { projeto: 'meu-site', campanhas: '1', dias: '7', visao: 'safra', toque: 'ultimo' });
   await t.pg.selectOption('#dias', 'p');
   await t.pg.fill('#desde', '2026-11-11');
   await t.pg.fill('#ate', '2026-12-10');
@@ -880,7 +916,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
     total_sem_campanha: { visitas: 8, contatos: 1 }
   });
   await t.pg.click('#atualizar'); await t.pg.waitForTimeout(250);
-  const linhaSL = t.pg.locator('section.campanhas-roi table:not(.sem-campanha) tbody tr').nth(0);
+  const linhaSL = t.pg.locator('section.campanhas-roi table.camp-tab tbody tr').nth(0);
   assert.equal(await linhaSL.locator('td').nth(1).textContent(), 'não lançado', 'investimento desconhecido não é R$ 0,00');
   assert.equal(await linhaSL.locator('td').nth(4).textContent(), '—');
   assert.match(await t.pg.locator('section.campanhas-roi').textContent(), /1 campanha está sem investimento lançado/);
@@ -889,6 +925,366 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await t.pg.click('#abas a[href="#essencial"]'); await t.pg.waitForTimeout(150);
   assert.equal(await t.pg.locator('#f-fonte').isDisabled(), false, 'filtros voltam nas outras abas');
   await t.c.close();
+}
+
+// 14) receita (etapa "b"): colunas de receita com "~", cobertura, maturação, negócios fora das campanhas, visão/toque,
+//     calendário, sem estágios, CSV com visão e toque, importação da planilha (";" e ",", aspas, número brasileiro,
+//     rejeitadas com a linha da planilha), lista de negócios sem HTML vindo de fora
+{
+  const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+  const cDemo = await navegador.newContext({ locale: 'pt-BR' });
+  const pgDemo = await cDemo.newPage();
+  await pgDemo.goto(PAINEL + '?demo#campanhas'); await pgDemo.waitForTimeout(200);
+  const secDemo = pgDemo.locator('section.campanhas-roi');
+  const cab = await secDemo.locator('table.camp-tab thead th').allTextContents();
+  // sem CAC nem ROI: custo por negócio ganho e retorno por R$ (ROAS); taxa = ganhos ÷ decididos; toques intermediários
+  assert.deepEqual(cab.slice(6), ['Fechamentos', 'Receita', 'Custo por negócio ganho', 'Retorno por R$', 'Taxa de fechamento', 'Toques intermediários']);
+  assert.deepEqual((await secDemo.locator('table.camp-tab tbody tr').nth(0).locator('td').allTextContents()).slice(6),
+    ['4', brl.format(12000), '~' + brl.format(250), '~' + brl.format(12) + ' por ' + brl.format(1), '~40%', '1 · ' + brl.format(3000)]);
+  assert.equal(await secDemo.locator('table.camp-tab tbody tr').nth(0).locator('td').nth(8).locator('.incerto').getAttribute('title'), 'base menor que 30: pista, não conclusão');
+  assert.equal(await secDemo.locator('table.camp-tab tbody tr').nth(3).locator('td').nth(9).textContent(), '—', 'investimento 0: retorno não existe');
+  assert.deepEqual((await secDemo.locator('table.camp-tab tfoot td').allTextContents()).slice(6, 9), ['7', brl.format(18200), brl.format(271.43)]);
+  assert.match(await secDemo.textContent(), /Negócios fechados no período \(pela data de fechamento\): 18\. 13 com origem medida, 3 declarados, 2 sem origem/);
+  assert.match(await secDemo.locator('.maturacao').textContent(), /\(38 dias, estimado com 41 fechamentos\)\. Os resultados ainda podem mudar\./);
+  assert.equal(await secDemo.locator('.incompleto').count(), 0, 'demo declara o período completo');
+  // CSV: número puro (sem "~", que viraria texto) e a coluna de base pequena; o total e a moeda vão junto
+  const [csvDemo] = await Promise.all([pgDemo.waitForEvent('download'), secDemo.getByText('Exportar CSV').click()]);
+  const linhasDemo = readFileSync(await csvDemo.path(), 'utf8').replace(/^\uFEFF/, '').split('\r\n');
+  assert.match(linhasDemo[0], / · moeda BRL · origem das visitas completa · último negócio recebido \d{2}\/\d{2}\/\d{4} · período declarado completo · fechados no período 18, com origem medida 13$/);
+  assert.doesNotMatch(linhasDemo.join('\n'), /~/);
+  assert.match(linhasDemo[1], /;Base pequena \(menos de 30\)$/);
+  assert.equal(linhasDemo[2], 'Campanha;Black Friday Instagram;1.000;sim;640;40;5;25;4;12.000;250;12;40;1;3.000;custo por negócio ganho, retorno, taxa de fechamento');
+  assert.ok(linhasDemo.includes('Total das campanhas cadastradas;;1.900;;1.365;78;5;24,36;7;18.200;271,43;9,58;;;;'), 'linha de total');
+  assert.ok(linhasDemo.includes('Sem campanha cadastrada;"facebook · social (utm_campaign ""promo-velha"" não cadastrada)";;;45;1;;;0;0;;;;;;'), 'utm não cadastrada não vira "não lançado"');
+  assert.ok(linhasDemo.some((l) => l.startsWith('Fora das campanhas (pela data de fechamento);Sem origem;')));
+  assert.doesNotMatch(await secDemo.textContent(), /piso|ROI|CAC/, 'nada de ROI, CAC ou "piso"');
+  assert.match(await secDemo.locator('.maturacao').textContent(), /Safra em maturação.*\(38 dias/);
+  assert.deepEqual(await secDemo.locator('table.negocios-fora tbody td:first-child').allTextContents(),
+    ['Origem declarada: Vitrine QR Code', 'Origem declarada: Indicação', 'Sem origem'], 'código sem origem com 0 não aparece');
+  assert.deepEqual((await secDemo.locator('table.sem-campanha tfoot td').allTextContents()).slice(3), ['6', brl.format(15900)]);
+  await cDemo.close();
+
+  const t = await abrir();
+  const base = (configurado, recebido = true, completo = true) => ({
+    cobertura: { estado: 'completa', desde: '2026-01-01', metas: true }, contatos_configurados: true,
+    campanhas: [{ id: 1, nome: 'Busca', canal: 'busca', utm_campaign: 'b', proxy: null, inicio: '2026-11-01', fim: null,
+      visitas: 300, contatos: 40, contatos_pos_campanha: 0, investimento: 1000, rateado: false, custo_por_contato: 25,
+      fechamentos: 31, receita: 9300, perdidos: 2, abertos: 0, assistidos: { negocios: 0, receita: 0 },
+      taxa_fechamento: 31 / 33, custo_por_ganho: 32.26, retorno: 9.3, incerto: { taxa_fechamento: false, custo_por_contato: false, custo_por_ganho: false, retorno: false } }],
+    sem_campanha: [], total: { visitas: 300, contatos: 40, investimento: 1000, custo_por_contato: 25, campanhas_sem_investimento: 0,
+      fechamentos: 31, receita: 9300, custo_por_ganho: 32.26, retorno: 9.3 }, total_sem_campanha: { visitas: 0, contatos: 0 },
+    negocios: { configurado, recebido_em: recebido ? '2026-12-01T13:00:00Z' : null, completo, cobertura: { fechados: 31, medidos: 31, declarados: 0, sem_origem: 0 }, declarados: [],
+      sem_origem: { fechamentos: 0, receita: 0 }, codigo_sem_origem: { fechamentos: 0, receita: 0 }, maturacao: { janela_dias: null, em_maturacao: false, abertos: 0 } }
+  });
+  t.definirCampanhas(base(true));
+  await entrar(t.pg);
+  await aba(t.pg, 'Campanhas'); await t.pg.waitForTimeout(200);
+  const linha = t.pg.locator('section.campanhas-roi table.camp-tab tbody tr').nth(0);
+  assert.equal(await linha.locator('td').nth(8).textContent(), brl.format(32.26), 'base 30 ou mais: sem "~"');
+  assert.equal(await linha.locator('td').nth(9).textContent(), brl.format(9.3) + ' por ' + brl.format(1));
+  assert.equal(await linha.locator('td').nth(10).textContent(), '94%', '31 ganhos ÷ 33 decididos');
+  assert.equal(await t.pg.locator('section.campanhas-roi .maturacao').count(), 0, 'safra madura sem aviso');
+  assert.match(await t.pg.locator('section.campanhas-roi .camp-cobertura').textContent(), /Último negócio recebido: 01\/12\/2026/);
+  await t.pg.selectOption('#camp-visao', 'calendario'); await t.pg.waitForTimeout(200);
+  assert.equal(t.pedidos.filter((p) => p.params.campanhas === '1').at(-1).params.visao, 'calendario');
+  assert.match(await t.pg.locator('section.campanhas-roi').textContent(), /Calendário mostra o fluxo do período: .* Por isso custo por negócio ganho e retorno não aparecem aqui; para decidir verba, use a safra/);
+  // calendário: sem as colunas de custo por negócio ganho e retorno (receita de verba de meses antes)
+  assert.deepEqual((await t.pg.locator('section.campanhas-roi table.camp-tab thead th').allTextContents()).slice(6), ['Fechamentos', 'Receita', 'Taxa de fechamento', 'Toques intermediários']);
+  await t.pg.selectOption('#camp-toque', 'primeiro'); await t.pg.waitForTimeout(200);
+  assert.equal(t.pedidos.filter((p) => p.params.campanhas === '1').at(-1).params.toque, 'primeiro');
+  assert.equal(await t.pg.locator('#camp-visao').inputValue(), 'calendario', 'a escolha continua depois de buscar de novo');
+  const [csv] = await Promise.all([t.pg.waitForEvent('download'), t.pg.locator('section.campanhas-roi').getByText('Exportar CSV').click()]);
+  const txt = readFileSync(await csv.path(), 'utf8').replace(/^\uFEFF/, '').split('\r\n');
+  assert.match(txt[0], /^Campanhas · visão calendário · primeiro toque · \d{2}\/\d{2}\/\d{4} a \d{2}\/\d{2}\/\d{4} · moeda BRL · origem das visitas completa · último negócio recebido 01\/12\/2026 · período declarado completo · fechados no período 31, com origem medida 31$/);
+  assert.match(txt[1], /^Linha;Nome;Investimento;Investimento proporcional;Visitas;Contatos;Contatos após o fim;Custo por contato;Fechamentos;Receita;Custo por negócio ganho;Retorno por 1 investido \(ROAS\);Taxa de fechamento \(%\);/);
+  assert.equal(txt[2], 'Campanha;Busca;1.000;;300;40;0;25;31;9.300;32,26;9,3;94;0;0;');
+  // recebeu negócios, mas o período não foi declarado completo: aviso com o caminho para declarar
+  t.definirCampanhas(base(true, true, false));
+  await t.pg.click('#atualizar'); await t.pg.waitForTimeout(250);
+  assert.match(await t.pg.locator('section.campanhas-roi .incompleto').textContent(), /Receita observada: .* declarar o período completo em Configurações → Negócios do CRM/);
+  // sem estágios configurados: aviso e "—" em tudo de receita
+  t.definirCampanhas(base(false));
+  await t.pg.click('#atualizar'); await t.pg.waitForTimeout(250);
+  assert.match(await t.pg.locator('section.campanhas-roi').textContent(), /Configure os estágios em Configurações para receber negócios do CRM/);
+  assert.deepEqual((await linha.locator('td').allTextContents()).slice(6), Array(4).fill('—'));
+  // configurado mas nenhum negócio recebido: aviso e "—" (receita desconhecida, não zero)
+  t.definirCampanhas(base(true, false));
+  await t.pg.click('#atualizar'); await t.pg.waitForTimeout(250);
+  assert.match(await t.pg.locator('section.campanhas-roi .nunca-sincronizado').textContent(), /Nenhum negócio recebido do CRM ainda/);
+  assert.deepEqual((await linha.locator('td').allTextContents()).slice(6), Array(4).fill('—'));
+  // maturação desconhecida (menos de 5 fechados): aviso próprio, não "madura"
+  t.definirCampanhas({ ...base(true), negocios: { ...base(true).negocios, maturacao: { janela_dias: null, em_maturacao: null, abertos: 0 } } });
+  await t.pg.selectOption('#camp-visao', 'safra'); await t.pg.waitForTimeout(250);
+  assert.match(await t.pg.locator('section.campanhas-roi .maturacao').textContent(), /Maturação desconhecida/);
+
+  // Configurações → Negócios do CRM
+  t.definirNegocios([{ id: '<img src=x onerror="window.__xss=1">', estagio: 'fechado', data: '2026-11-20', receita: 4500, codigos: [{ codigo: 'k', data: '2026-11-01' }] }]);
+  await t.pg.click('text=Configurações'); await t.pg.waitForTimeout(300);
+  const neg = t.pg.locator('.atrib-negocios');
+  assert.equal(t.pedidos.filter((p) => p.params.negocios === '1').length, 0, 'lista só carrega quando abre');
+  await neg.locator('summary').click(); await t.pg.waitForTimeout(150);
+  assert.deepEqual(await neg.locator('.negocios-lista tbody td').allTextContents(), ['<img src=x onerror="window.__xss=1">', 'fechado', '20/11/2026', brl.format(4500), '1']);
+  assert.equal(await neg.locator('img').count(), 0); assert.equal(await t.pg.evaluate(() => window.__xss), undefined);
+  // importar lê e mostra a prévia (quantos, quanto, em que moeda); só envia depois de confirmar
+  let previa = '';
+  const enviar = async (nome, conteudo, enc) => {
+    await neg.locator('input[name=planilha_negocios]').setInputFiles({ name: nome, mimeType: 'text/csv', buffer: Buffer.from(conteudo, enc) });
+    await neg.getByText('Importar planilha').click(); await t.pg.waitForTimeout(150);
+    previa = await neg.locator('.negocios-previa').count() ? await neg.locator('.negocios-previa').textContent() : '';
+    if (previa) { await neg.locator('.negocios-confirmar').click(); await t.pg.waitForTimeout(250); }
+  };
+  const antes = t.pedidos.length;
+  await enviar('faltando.csv', 'id;estagio\nX;fechado\n');
+  assert.match(await neg.locator('.negocios-resultado').textContent(), /Falta a coluna codigos/);
+  assert.equal(t.pedidos.length, antes, 'erro da planilha não envia nada');
+  // ";" (Excel em português): aspas na célula de códigos, número brasileiro, data DD/MM/AAAA, origem que não existe, id inválido
+  await enviar('crm.csv', '\uFEFFid;codigos;estagio;data;receita;referencia;motivo_perda;origem_declarada\r\n' +
+    'CRM-1;"k3m9q2x|2026-11-02;a8d2k4p|02/11/2026";fechado;20/11/2026;"1.234,56";"350.000,00";;\r\n' +
+    'CRM-2;;fechado;2026-11-21;800;;;inventada\r\n' +
+    'CRM@3;;perdido;2026-11-22;;;preço;\r\n' +
+    '\r\n' +
+    'CRM-4;;fechado;2026-11-23;"1.500";;;Social\r\n');
+  assert.equal(previa, '3 negócios lidos, receita dos ganhos ' + brl.format(2734.56) + ' (BRL); 1 linhas recusadas na leitura.');
+  const post = t.pedidos.filter((p) => p.metodo === 'POST' && p.params.negocios === '1').at(-1);
+  assert.deepEqual(post.corpo.negocios, [
+    { id: 'CRM-1', estagio: 'fechado', codigos: [{ codigo: 'k3m9q2x', data: '2026-11-02' }, { codigo: 'a8d2k4p', data: '2026-11-02' }], data: '2026-11-20', receita: 1234.56, referencia: 350000 },
+    { id: 'CRM@3', estagio: 'perdido', codigos: [], data: '2026-11-22', motivo_perda: 'preço' },
+    { id: 'CRM-4', estagio: 'fechado', codigos: [], data: '2026-11-23', receita: 1500, origem_declarada: { canal: 'social' } }]);
+  assert.match(await neg.locator('.negocios-resultado p').textContent(), /^2 gravados, 0 sem mudança, 2 rejeitados\.$/);
+  assert.deepEqual(await neg.locator('table.rejeitadas tbody tr').evaluateAll((trs) => trs.map((tr) => tr.cells[0].textContent + ' ' + tr.cells[1].textContent)),
+    ['3 CRM-2', '4 CRM@3'], 'linha da planilha, não a posição no envio');
+  // "," com aspas, número americano (formato escolhido)
+  await neg.locator('select[name=formato_numero]').selectOption('us');
+  await enviar('crm2.csv', 'id,codigos,estagio,receita\nCRM-9,"k3m9q2x|2026-11-02;a8d2k4p|2026-11-03",fechado,1500.5\n');
+  const post2 = t.pedidos.filter((p) => p.metodo === 'POST' && p.params.negocios === '1').at(-1);
+  assert.deepEqual(post2.corpo.negocios, [{ id: 'CRM-9', estagio: 'fechado', receita: 1500.5,
+    codigos: [{ codigo: 'k3m9q2x', data: '2026-11-02' }, { codigo: 'a8d2k4p', data: '2026-11-03' }] }]);
+  assert.match(await neg.locator('.negocios-resultado').textContent(), /1 gravados, 0 sem mudança, 0 rejeitados/);
+  assert.equal(await neg.locator('.negocios-lista tbody tr').count(), 4, 'lista aberta recarrega depois de importar');
+  // planilha de CRM em inglês: nomes de coluna, número americano com moeda, data mês/dia
+  assert.equal(await neg.locator('select[name=formato_data]').inputValue(), 'dmy', 'navegador em português: dia/mês');
+  await neg.locator('select[name=formato_data]').selectOption('mdy');
+  // o projeto é em reais: "R$" passa; "$" e "US$" são outra moeda e a linha é recusada, nunca lida como reais
+  await enviar('hubspot.csv', 'Deal ID,Visit Codes,Deal Stage,Close Date,Amount,Loss Reason,Declared Source\n' +
+    'D-1,k3m9q2x|2026-11-02,closed won,11/20/2026,"R$1,234.56",,\nD-2,,lost,12/1/2026,,price,\nD-3,,won,11/05/2026,"2,500",,referral\n' +
+    'D-4,,won,11/06/2026,$300,,\nD-5,,won,11/06/2026,"US$ 2,500",,\n');
+  assert.deepEqual(t.pedidos.filter((p) => p.metodo === 'POST' && p.params.negocios === '1').at(-1).corpo.negocios, [
+    { id: 'D-1', estagio: 'closed won', codigos: [{ codigo: 'k3m9q2x', data: '2026-11-02' }], data: '2026-11-20', receita: 1234.56 },
+    { id: 'D-2', estagio: 'lost', codigos: [], data: '2026-12-01', motivo_perda: 'price' },
+    { id: 'D-3', estagio: 'won', codigos: [], data: '2026-11-05', receita: 2500, origem_declarada: { canal: 'indicacao' } }], 'canal em inglês com o painel em português');
+  assert.deepEqual(await neg.locator('table.rejeitadas tbody tr').evaluateAll((trs) => trs.map((tr) => tr.cells[0].textContent + ' ' + tr.cells[2].textContent)),
+    ['5 receita: moeda diferente da do projeto (BRL): "$300"', '6 receita: moeda diferente da do projeto (BRL): "US$ 2,500"']);
+  await neg.locator('select[name=formato_numero]').selectOption('br');
+  // Excel salvo em Windows-1252: o acento chega certo
+  await neg.locator('select[name=formato_data]').selectOption('dmy');
+  await enviar('ansi.csv', 'id;codigos;estagio;data;motivo_perda\r\nX-1;;perdido;05/11/2026;pre\xe7o\r\n', 'latin1');
+  assert.deepEqual(t.pedidos.filter((p) => p.metodo === 'POST' && p.params.negocios === '1').at(-1).corpo.negocios,
+    [{ id: 'X-1', estagio: 'perdido', codigos: [], data: '2026-11-05', motivo_perda: 'preço' }]);
+  // planilha grande: vai em partes de 200 (limite do servidor), e a linha rejeitada continua a da planilha
+  const antesGrande = t.pedidos.filter((p) => p.metodo === 'POST' && p.params.negocios === '1').length;
+  await enviar('grande.csv', 'id;codigos;estagio\n' + Array.from({ length: 450 }, (_, i) => (i === 300 ? 'X@' : 'G-') + i + ';;lead').join('\n') + '\n');
+  await t.pg.waitForTimeout(400);
+  const partes = t.pedidos.filter((p) => p.metodo === 'POST' && p.params.negocios === '1').slice(antesGrande).map((p) => p.corpo.negocios.length);
+  assert.deepEqual(partes, [200, 200, 50]);
+  assert.match(await neg.locator('.negocios-resultado p').textContent(), /^449 gravados, 0 sem mudança, 1 rejeitados\.$/);
+  assert.deepEqual(await neg.locator('table.rejeitadas tbody tr').evaluateAll((trs) => trs.map((tr) => tr.cells[0].textContent + ' ' + tr.cells[1].textContent)), ['302 X@300']);
+  // arquivo malformado: recusado inteiro, sem enviar nada
+  const postsNeg = () => t.pedidos.filter((p) => p.metodo === 'POST' && p.params.negocios === '1').length;
+  const antesRuim = postsNeg();
+  await enviar('dois-valores.csv', 'id;codigos;estagio;receita;amount\nA-1;;fechado;100;1000\n');
+  assert.match(await neg.locator('.negocios-resultado').textContent(), /Colunas com o mesmo sentido: receita \(receita, amount\)\. Deixe uma só\./);
+  await enviar('aspas.csv', 'id;codigos;estagio\nA-1;"k3m9q2x|2026-11-02;fechado\nA-2;;lead\n');
+  assert.match(await neg.locator('.negocios-resultado').textContent(), /Aspas abertas e não fechadas a partir da linha 2/);
+  assert.equal(postsNeg(), antesRuim, 'arquivo malformado não envia nada');
+  // linha a linha: coluna deslocada, 1e3, parênteses, texto no meio, ID repetido com conteúdo diferente (linha física, com célula de 2 linhas)
+  await enviar('linhas.csv', 'id;codigos;estagio;receita;motivo_perda\nB-1;;fechado;1e3;\nB-2;;fechado;(1.500,00);\nB-3;;fechado;100abc200;\n' +
+    'B-4;;fechado;10\nB-5;;perdido;;"pre\nço"\nB-6;;fechado;5;\nB-6;;fechado;6;\nB-7;;fechado;R$ 7,50;\n');
+  assert.equal(previa, '2 negócios lidos, receita dos ganhos ' + brl.format(7.5) + ' (BRL); 6 linhas recusadas na leitura.');
+  assert.deepEqual(await neg.locator('table.rejeitadas tbody tr').evaluateAll((trs) => trs.map((tr) => tr.cells[0].textContent + ' ' + tr.cells[2].textContent)), [
+    '2 receita: número inválido: "1e3"', '3 receita: número inválido: "(1.500,00)"', '4 receita: número inválido: "100abc200"', '5 4 colunas; o cabeçalho tem 5',
+    '8 ID repetido na planilha com conteúdo diferente (linhas 8, 9)', '9 ID repetido na planilha com conteúdo diferente (linhas 8, 9)'], 'B-5 (célula de 2 linhas) passa e empurra a contagem');
+  // negócio atualizado pela API: a planilha não sobrescreve sem marcar; marcando, vai com &sobrescrever=1
+  await enviar('api.csv', 'id;codigos;estagio\nAPI-1;;lead\nP-1;;lead\n');
+  assert.match(await neg.locator('.negocios-resultado p').textContent(), /^1 gravados, 0 sem mudança, 1 não sobrescritos \(atualizados pela API; marque "Sobrescrever" para corrigir pela planilha\), 0 rejeitados\.$/);
+  await neg.locator('input[name=sobrescrever]').check();
+  await enviar('api.csv', 'id;codigos;estagio\nAPI-1;;lead\n');
+  assert.match(previa, /Negócios atualizados pela API serão sobrescritos/);
+  assert.equal(t.pedidos.filter((p) => p.metodo === 'POST' && p.params.negocios === '1').at(-1).params.sobrescrever, '1');
+  await neg.locator('input[name=sobrescrever]').uncheck();
+  // as opções valem como estavam na prévia: desmarcar "Sobrescrever" depois da prévia não muda o envio confirmado
+  await neg.locator('input[name=sobrescrever]').check();
+  await neg.locator('input[name=planilha_negocios]').setInputFiles({ name: 'cong.csv', mimeType: 'text/csv', buffer: Buffer.from('id;codigos;estagio\nAPI-2;;lead\n') });
+  await neg.getByText('Importar planilha').click(); await t.pg.waitForTimeout(150);
+  await neg.locator('input[name=sobrescrever]').uncheck();
+  await neg.locator('.negocios-confirmar').click(); await t.pg.waitForTimeout(250);
+  assert.equal(t.pedidos.filter((p) => p.metodo === 'POST' && p.params.negocios === '1').at(-1).params.sobrescrever, '1', 'congelado na prévia');
+  // a planilha declara o período completo: depois de todas as partes, numa operação à parte, e só sem recusa
+  const hojeIso = await t.pg.evaluate(() => dataIso());
+  const declaracoes = () => t.pedidos.filter((p) => p.corpo?.negocios_completo !== undefined).length;
+  await neg.locator('input[name=completo_desde]').fill('2026-10-01');
+  await neg.locator('input[name=planilha_completa]').check();
+  let decl0 = declaracoes();
+  await enviar('completa.csv', 'id;codigos;estagio\n' + Array.from({ length: 401 }, (_, i) => 'C-' + i + ';;lead').join('\n') + '\n');
+  assert.match(previa, /Se tudo entrar sem recusa, declara completo o período de 01\/10\/2026 a \d{2}\/\d{2}\/\d{4}\./);
+  assert.ok(t.pedidos.filter((p) => p.metodo === 'POST' && p.params.negocios === '1').slice(-3).every((p) => p.corpo.completo === undefined), 'nada de completo nas partes');
+  assert.deepEqual(t.pedidos.filter((p) => p.corpo?.negocios_completo !== undefined).at(-1).corpo, { negocios_completo: { desde: '2026-10-01', ate: hojeIso } });
+  assert.equal(declaracoes(), decl0 + 1);
+  // três partes, recusa na primeira (servidor): não declara
+  decl0 = declaracoes();
+  await enviar('recusa.csv', 'id;codigos;estagio\nR 0;;lead\n' + Array.from({ length: 400 }, (_, i) => 'R-' + i + ';;lead').join('\n') + '\n');
+  assert.equal(declaracoes(), decl0, 'recusa no servidor: sem declaração');
+  assert.match(await neg.locator('.negocios-sem-declaracao').textContent(), /Período não declarado completo: 1 linhas recusadas/);
+  // negócio da API que a planilha contradiz e não sobrescreveu (versionado): conflito sem resolver, não declara
+  await enviar('versionado.csv', 'id;codigos;estagio\nAPI-9;;lead\nV-1;;lead\n');
+  assert.equal(declaracoes(), decl0, 'versionado: sem declaração');
+  assert.match(await neg.locator('.negocios-sem-declaracao').textContent(), /0 linhas recusadas e 1 negócios da API não sobrescritos/);
+  // a moeda mudou entre a prévia (BRL) e o envio: o lote é recusado, nada gravado, nada declarado
+  await neg.locator('input[name=planilha_negocios]').setInputFiles({ name: 'moeda.csv', mimeType: 'text/csv', buffer: Buffer.from('id;codigos;estagio;receita\nU-1;;fechado;"100,00"\n') });
+  await neg.getByText('Importar planilha').click(); await t.pg.waitForTimeout(150);
+  t.atrib().moedaServidor = 'USD';
+  await neg.locator('.negocios-confirmar').click(); await t.pg.waitForTimeout(250);
+  assert.deepEqual(t.pedidos.filter((p) => p.metodo === 'POST' && p.params.negocios === '1').at(-1).corpo.esperado,
+    JSON.parse(JSON.stringify({ moeda: 'BRL', receita: { tipo: t.atrib().atribuicao?.receita?.tipo, unidade: t.atrib().atribuicao?.receita?.unidade, base: t.atrib().atribuicao?.receita?.base } })));
+  assert.match(await neg.locator('.negocios-resultado').textContent(), /a moeda ou a definição da receita mudou desde a prévia/);
+  assert.equal(declaracoes(), decl0, 'moeda mudou: sem declaração');
+  t.atrib().moedaServidor = 'BRL';
+  // recusa na leitura da planilha: a prévia avisa e também não declara
+  await enviar('recusa-local.csv', 'id;codigos;estagio;receita\nL-1;;fechado;1e3\nL-2;;lead;\n');
+  assert.match(previa, /O período não será declarado completo: há linhas recusadas\./);
+  assert.equal(declaracoes(), decl0, 'recusa local: sem declaração');
+  await neg.locator('input[name=planilha_completa]').uncheck();
+  // aspas no meio do campo: arquivo recusado (lido de outro jeito, 1"2"3 virava 123)
+  const antesAspas = t.pedidos.length;
+  await enviar('aspas.csv', 'id;codigos;estagio;receita\nQ-1;;fechado;1"2"3\n');
+  assert.match(await neg.locator('.negocios-resultado').textContent(), /Aspas no meio de um campo na linha 2/);
+  await enviar('aspas2.csv', 'id;codigos;estagio;receita\nQ-1;;fechado;"12"3\n');
+  assert.match(await neg.locator('.negocios-resultado').textContent(), /Aspas no meio de um campo na linha 2/);
+  assert.equal(t.pedidos.length, antesAspas, 'nada enviado');
+  // valores: espaço só nas pontas e entre a moeda e o número; símbolo de várias moedas pede o código
+  assert.deepEqual(await t.pg.evaluate(() => [['1 2', 'br', 'BRL'], ['1\n2', 'br', 'BRL'], ['1. 234,56', 'br', 'BRL'], [' R$ 100,00 ', 'br', 'BRL'], ['100,00 BRL', 'br', 'BRL'],
+    ['$300', 'us', 'USD'], ['US$ 300', 'us', 'USD'], ['USD 1,234.50', 'us', 'USD'], ['£5', 'us', 'GBP'], ['€ 5,10', 'br', 'EUR']].map(([x, f, m]) => { const r = lerValor(x, f, m); return r.erro ?? r.valor; })),
+    ['número inválido (espaço no meio): "1 2"', 'número inválido (espaço no meio): "1\n2"', 'número inválido (espaço no meio): "1. 234,56"', 100, 100,
+     'o símbolo "$" vale para várias moedas: escreva USD ou US$, ou só o número: "$300"', 300, 1234.5,
+     'o símbolo "£" vale para várias moedas: escreva GBP, ou só o número: "£5"', 5.1]);
+  // navegador sem Intl.supportedValuesOf: nenhum símbolo provado de uma moeda só; vale o código
+  assert.deepEqual(await t.pg.evaluate(() => {
+    const orig = Intl.supportedValuesOf; Intl.supportedValuesOf = undefined; MAPA_SIMBOLOS = null;
+    try { return [['R$ 10,00', 'br', 'BRL'], ['BRL 10,00', 'br', 'BRL'], ['1.000.000.000.000,00', 'br', 'BRL']].map(([x, f, m]) => { const r = lerValor(x, f, m); return r.erro ?? r.valor; }); }
+    finally { Intl.supportedValuesOf = orig; MAPA_SIMBOLOS = null; }
+  }), ['moeda diferente da do projeto (BRL): "R$ 10,00"', 10, 'valor grande demais: "1.000.000.000.000,00"']);
+  // separador: ";" dentro de aspas no cabeçalho não decide
+  assert.deepEqual(await t.pg.evaluate(() => lerCsv('"id","codigos","a;b;c;d"\n1,2,3\n').map((r) => r.c)), [['id', 'codigos', 'a;b;c;d'], ['1', '2', '3']]);
+  // proteção contra fórmula no CSV: "-1+2" ganha apóstrofo; "-12,5" é número
+  assert.deepEqual(await t.pg.evaluate(() => { const cel = (v) => { let s = String(v); if (/^[=+@\t\r]/.test(s) || (s.startsWith('-') && !/^-\d+([.,]\d+)*$/.test(s))) s = "'" + s; return s; }; return ['-1+2', '-12,5'].map(cel); }), ["'-1+2", '-12,5']);
+  // parou no meio: o que as partes anteriores gravaram aparece
+  t.atrib().falharNegocios = 1;
+  await enviar('meio.csv', 'id;codigos;estagio\n' + Array.from({ length: 300 }, (_, i) => 'M-' + i + ';;lead').join('\n') + '\n');
+  assert.match(await neg.locator('.negocios-resultado').textContent(), /^Parou no meio: 200 gravados e 0 sem mudança nas partes anteriores já valem\. falha ao gravar negócio$/);
+  // declarar o período completo pelo formulário: sempre com data final (receber negócio não estende)
+  await t.pg.locator('form.negocios-completo input[name=completo_desde]').fill('2026-09-01');
+  await t.pg.locator('form.negocios-completo input[name=completo_ate]').fill('2026-11-30');
+  await t.pg.locator('form.negocios-completo').getByText('Declarar período completo').click(); await t.pg.waitForTimeout(200);
+  assert.deepEqual(t.pedidos.filter((p) => p.corpo?.negocios_completo !== undefined).at(-1)?.corpo, { negocios_completo: { desde: '2026-09-01', ate: '2026-11-30' } });
+  assert.match(await t.pg.locator('form.negocios-completo').textContent(), /Período completo declarado: de 01\/09\/2026 a 30\/11\/2026\./);
+  // moeda: escolher outra não muda nada antes de salvar; recusada (409) volta para a salva
+  t.atrib().moedaTravada = true;
+  const regras = t.pg.locator('.atrib-regras');
+  await regras.locator('select[name=receita_moeda]').selectOption('USD');
+  assert.match(await t.pg.locator('.atrib-investimentos').textContent(), /Valor \(BRL\)/, 'o valor investido continua na moeda salva');
+  await regras.locator('input[name=receita_base]').fill('valor pago');
+  await regras.getByText('Salvar atribuição').click(); await t.pg.waitForTimeout(200);
+  assert.match(await regras.textContent(), /moeda: não muda depois de lançar investimento ou receber negócio/);
+  assert.equal(await regras.locator('select[name=receita_moeda]').inputValue(), 'BRL', 'recusada, volta para a moeda salva');
+  await t.c.close();
+
+  const usd = await abrir({ url: PAINEL + '?idioma=en', locale: 'en-US' });
+  const usdData = base(true); usdData.moeda = 'USD'; usd.definirCampanhas(usdData);
+  await entrar(usd.pg); await usd.pg.click('#abas a[href="#campanhas"]'); await usd.pg.waitForTimeout(250);
+  assert.equal(await usd.pg.locator('section.campanhas-roi table.camp-tab tbody tr').nth(0).locator('td').nth(7).textContent(), '$9,300.00', 'USD comes from the campaigns response and uses the viewer locale');
+  const [usdCsv] = await Promise.all([usd.pg.waitForEvent('download'), usd.pg.locator('section.campanhas-roi').getByText('Export CSV').click()]);
+  const usdRows = readFileSync(await usdCsv.path(), 'utf8').replace(/^\uFEFF/, '').split('\r\n');
+  assert.match(usdRows[0], /^Campaigns · cohort view · last touch · \d{2}\/\d{2}\/\d{4} to \d{2}\/\d{2}\/\d{4} · currency USD · visit sources complete · last deal received 12\/01\/2026 · period declared complete · closed in period 31, with a measured source 31$/);
+  assert.match(usdRows[1], /^Row;Name;Investment;Proportional investment;Visits;Contacts;Contacts after end;/);
+  // em inglês, o painel pede ao servidor as mensagens de erro em inglês; em português, não manda nada
+  assert.ok(usd.pedidos.length && usd.pedidos.every((p) => p.idioma === 'en'), 'x-idioma: en em todo pedido');
+  assert.ok(t.pedidos.every((p) => p.idioma === undefined), 'painel em português não manda x-idioma');
+  await usd.c.close();
+}
+
+// 15) idioma do painel, preferência, formatação e moeda da atribuição
+{
+  const en = await navegador.newContext({ locale: 'en-US' });
+  const pg = await en.newPage();
+  await pg.goto(PAINEL + '?demo&idioma=en'); await pg.waitForTimeout(200);
+  assert.equal(await pg.locator('html').getAttribute('lang'), 'en');
+  assert.equal(await pg.locator('#idioma-painel').inputValue(), 'en');
+  assert.ok((await pg.locator('#abas').innerText()).includes('Overview'));
+  assert.ok((await pg.locator('#abas').innerText()).includes('Campaigns'));
+  assert.equal(await pg.locator('#dias option').nth(0).textContent(), 'Last 24 hours');
+  const textosAbas = [];
+  const capturarInterface = () => pg.evaluate(() => {
+    const controles = [...document.querySelectorAll('input, textarea, select, [title], [aria-label]')]
+      .filter((el) => el.getClientRects().length)
+      .flatMap((el) => [el.value, el.placeholder, el.title, el.getAttribute('aria-label'),
+        ...(el.tagName === 'SELECT' ? [...el.options].map((op) => op.textContent) : [])])
+      .filter(Boolean);
+    return [document.body.innerText, ...controles].join('\n');
+  });
+  for (const link of await pg.locator('#abas a').all()) { await link.click(); await pg.waitForTimeout(100); textosAbas.push(await capturarInterface()); }
+  await pg.getByRole('button', { name: 'Settings' }).click(); await pg.waitForTimeout(200);
+  assert.ok((await pg.locator('#configuracoes').innerText()).includes('Revenue type'));
+  assert.ok((await pg.locator('#configuracoes').innerText()).includes('Currency'));
+  assert.ok((await pg.locator('#configuracoes').innerText()).includes('Deal stages'));
+  textosAbas.push(await capturarInterface());
+  // não só abrir: os textos que só aparecem depois de clicar (editar, corrigir, salvar, importar) também em inglês
+  const cfg = pg.locator('#configuracoes');
+  await cfg.locator('.atrib-campanhas').getByRole('button', { name: 'Edit' }).first().click();
+  await cfg.locator('.atrib-investimentos').getByRole('button', { name: 'Correct' }).first().click();
+  await cfg.getByRole('button', { name: 'Save retention' }).click();
+  await cfg.getByRole('button', { name: 'Save attribution' }).click();
+  await cfg.getByRole('button', { name: 'Declare complete period' }).click();
+  await cfg.locator('input[name=planilha_negocios]').setInputFiles({ name: 'en.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Deal ID,Visit Codes,Deal Stage,Amount\nD-1,,won,"1,234.56"\nD-2,,won,1e3\nD-3,,won\n') });
+  await cfg.getByRole('button', { name: 'Import spreadsheet' }).click(); await pg.waitForTimeout(150);
+  textosAbas.push(await capturarInterface());
+  await cfg.locator('.negocios-confirmar').click(); await pg.waitForTimeout(100);
+  textosAbas.push(await capturarInterface());
+  const excecoesIdioma = [
+    { nome: 'fusos', re: /\b(?:America|Europe|Etc)\/[A-Za-z_+-]+(?:\/[A-Za-z_+-]+)?\b/g },
+    { nome: 'códigos de idioma', re: /\b(?:pt|en)-[A-Z]{2}\b/g },
+    { nome: 'URLs, domÃ­nios e caminhos', re: /(?:https?:\/\/[^\s)]+|(?:\b[A-Za-z0-9-]+\.)+[A-Za-z]{2,}\b|\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]+)/g }
+  ];
+  const residual = [];
+  const regexPt = /(?:[ãõçÃÕÇáéíóúâêôà]|\b(?:não|Não|de|para|com|sem|visitas|Visitas|campanha|Campanhas|período|Exportar|Salvar|dias|página|Páginas|fonte|aparelho|antes|hoje)\b)/i;
+  for (const linha of textosAbas.join('\n').split('\n')) {
+    const limpa = excecoesIdioma.reduce((s, x) => s.replace(x.re, ' '), linha).trim();
+    if (limpa && regexPt.test(limpa)) residual.push(limpa);
+  }
+  assert.deepEqual(residual, [], `Portuguese remains in the English UI (exceptions: ${excecoesIdioma.map((x) => x.nome).join(', ')}):\n${residual.join('\n')}`);
+  assert.equal(await pg.evaluate(() => (1234.56).toLocaleString('en-US')), '1,234.56');
+  assert.equal(await pg.evaluate(() => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'BRL' }).format(1234.56)), 'R$1,234.56');
+  assert.equal(await pg.evaluate(() => { const d = new Date('2026-11-20T12:00:00Z'); return `${String(d.getUTCMonth()+1).padStart(2,'0')}/${String(d.getUTCDate()).padStart(2,'0')}/${d.getUTCFullYear()}`; }), '11/20/2026');
+  await pg.close(); await en.close();
+
+  const pt = await navegador.newContext({ locale: 'en-US' });
+  await pt.addInitScript(() => localStorage.setItem('tel-prefs', JSON.stringify({ idioma: 'en' })));
+  const ptpg = await pt.newPage(); await ptpg.goto(PAINEL + '?demo&idioma=pt'); await ptpg.waitForTimeout(150);
+  assert.equal(await ptpg.locator('html').getAttribute('lang'), 'pt-BR', 'URL em português supera o idioma do navegador');
+  assert.equal(await ptpg.locator('#idioma-painel').inputValue(), 'pt');
+  await ptpg.close(); await pt.close();
+
+  const detectar = await navegador.newContext({ locale: 'en-US' });
+  const detpg = await detectar.newPage(); await detpg.goto(PAINEL + '?demo'); await detpg.waitForTimeout(150);
+  assert.equal(await detpg.locator('#idioma-painel').inputValue(), 'en', 'idioma do navegador é detectado');
+  await detpg.close(); await detectar.close();
+
+  const pref = await navegador.newContext({ locale: 'pt-BR' });
+  await pref.addInitScript(() => localStorage.setItem('tel-prefs', JSON.stringify({ idioma: 'en' })));
+  const prefpg = await pref.newPage(); await prefpg.goto(PAINEL + '?demo'); await prefpg.waitForTimeout(150);
+  assert.equal(await prefpg.locator('#idioma-painel').inputValue(), 'en', 'saved preference beats browser locale');
+  await Promise.all([prefpg.waitForNavigation(), prefpg.locator('#idioma-painel').selectOption('pt')]);
+  assert.equal(await prefpg.locator('#idioma-painel').inputValue(), 'pt', 'language switch saves and reloads in the selected language');
+  await pref.close();
 }
 
 await navegador.close();

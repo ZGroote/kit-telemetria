@@ -11,10 +11,49 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 
 ## Não lançado
 
-**Para atualizar a partir da 2.1:** [migração] `20261205000000_diagnostico.sql` até `20261211000000_campanhas_organico.sql`
+**Para atualizar a partir da 2.1:** [migração] `20261205000000_diagnostico.sql` até `20261212000000_negocios.sql`
 · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
 
 ### Adicionado
+- [migração funções] Negócios do CRM (receita): `negocios`, lista substituível de códigos e histórico apenas quando há
+  mudança real; faxina respeita `guardar_atribuicao_dias`. Regras puras validam estágio, valores, identificador opaco,
+  origem declarada e códigos de visita. A API aceita webhook individual, lote com rejeição por linha e consulta dos
+  últimos 200; campanhas recebem visão safra/calendário e toque primeiro/último, fechamento, receita, custo por negócio
+  ganho, retorno por real (ROAS), taxa de fechamento (ganhos ÷ decididos), perdas, abertos, toques intermediários,
+  cobertura e maturação. Sem CAC nem ROI: sem identificar clientes e sem o custo do que foi vendido, os nomes
+  prometeriam mais do que a conta entrega. O cálculo não trata referência como receita, investimento não lançado como
+  zero, cobertura parcial como completa nem CRM sem nenhum negócio recebido como receita zero. Receber negócios não
+  prova que chegaram todos: custo por negócio ganho, retorno e taxa só aparecem com o período declarado completo
+  (`negocios_completo`, sempre com data final, com a chave do relatório, fora do lote; a faxina o encurta quando
+  apaga negócios), e custo e retorno nunca na visão calendário (fluxo do período, não eficiência). Primeiro,
+  último e intermediários são pontas e meio de uma sequência só por negócio (só toques até o fechamento, ou até hoje
+  no aberto, pela visita observada); fechamento com data de amanhã conta como aberto. A origem vem da visita enquanto
+  ela existe e a faxina copia a versão final para o negócio antes de ela expirar; a cobertura é pela data de
+  fechamento nas duas visões; a maturação conta um valor por negócio, diz quantos usou e fica desconhecida com menos
+  de 5. O CRM grava com a `RESULTADO_CHAVE` (só escrita: a resposta não devolve o negócio), em lotes de até 200 e
+  corpo de até 1 MB contado em bytes; versões (`atualizado_em`): a mais antiga é ignorada, a igual com conteúdo
+  diferente é conflito, a do futuro é recusada, e a planilha sem versão só sobrescreve negócio da API com
+  `sobrescrever` (só com a chave do relatório). A gravação confere, depois da trava, a configuração com que o
+  servidor validou o negócio. Data no futuro, data mais velha que o prazo de guarda, código repetido com datas diferentes e
+  campo em duas línguas com valores diferentes são recusados. A moeda (2 casas decimais) e o tipo e a unidade da
+  receita travam com lançamentos (a configuração também não pode ser apagada com negócios guardados), e o lançamento
+  de investimento confere a moeda que o painel mostrou. A retenção e o desligar da atribuição apagam negócios, códigos, histórico e o estado
+  da base. README: “Negócios do CRM (receita)”.
+  O painel mostra receita, custo por negócio ganho, retorno e taxa por campanha (com "~" quando a base é menor que 30),
+  cobertura dos negócios, último negócio recebido, aviso de receita observada sem período completo, aviso de safra em
+  maturação, os negócios fora das campanhas e o CSV (números puros, coluna de base pequena, tipo de linha, total, moeda
+  e estado da base); em Configurações, declara o período completo e importa a planilha do CRM (vírgula ou ponto e
+  vírgula, colunas e canais em português, inglês ou espanhol, data e número no formato escolhido, só o símbolo da
+  moeda do projeto, Excel em UTF-8 ou Windows-1252) com prévia antes de enviar, recusando arquivo malformado e
+  mostrando as linhas recusadas pelo número no arquivo. Desligar a retenção pede confirmação; a moeda exibida é só a
+  salva. A importação manda a moeda e a definição da receita da prévia (`esperado`) e só declara o período se nada foi
+  recusado nem deixado de sobrescrever. Com `x-idioma: en` (o painel em inglês manda), as mensagens de erro da API e
+  das linhas recusadas vêm em inglês.
+  O CRM pode mandar campos e estágios em inglês ou espanhol (`stage`, `amount`, `won`, `lost`…; `closed` e
+  `cerrado` sozinhos não, por serem ambíguos), e o projeto tem moeda (`receita.moeda`, ISO 4217, padrão BRL).
+- [painel] Painel em inglês: pela língua do navegador, pelo seletor PT | EN (lembrado) ou por `?idioma=en`; números,
+  datas e dados de demonstração na língua escolhida, dinheiro na moeda do projeto. As mensagens de erro do servidor
+  também, pelo cabeçalho `x-idioma: en`.
 - [migração funções painel] Aba **Campanhas** (README, "Atribuição e investimento"): por campanha, investimento
   (rateado por dias), visitas e contatos por safra, custo por contato e pós-campanha, com total; embaixo, as visitas sem
   campanha cadastrada por origem (orgânico, direto, outros sites, `utm_campaign` não cadastrada). Avisos de cobertura

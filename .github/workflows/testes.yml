@@ -63,7 +63,7 @@ jobs:
           supabase start -x studio,imgproxy,realtime,storage-api,logflare,vector,supavisor,postgres-meta
       - name: Funções coletar e relatorio
         run: |
-          printf 'RELATORIO_CHAVE=ci-%s\nALERTAS_MINUTOS=0\n' "$(openssl rand -hex 16)" > /tmp/funcoes.env
+          printf 'RELATORIO_CHAVE=ci-%s\nRESULTADO_CHAVE=crm-%s\nALERTAS_MINUTOS=0\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" > /tmp/funcoes.env
           nohup supabase functions serve --no-verify-jwt --env-file /tmp/funcoes.env > /tmp/funcoes.log 2>&1 &
           for i in $(seq 60); do
             curl -sf "http://127.0.0.1:54321/functions/v1/coletar?projeto=teste" > /dev/null && exit 0
@@ -72,7 +72,7 @@ jobs:
           cat /tmp/funcoes.log; exit 1
       - name: teste.mjs
         # alertas: as funções rodam no Docker e chegam a esta máquina pelo host.docker.internal
-        run: TEL_URL=http://127.0.0.1:54321 TEL_CHAVE=$(grep RELATORIO_CHAVE /tmp/funcoes.env | cut -d= -f2) TEL_ALERTAS=host.docker.internal node teste.mjs
+        run: TEL_URL=http://127.0.0.1:54321 TEL_CHAVE=$(grep RELATORIO_CHAVE /tmp/funcoes.env | cut -d= -f2) TEL_CHAVE_RESULTADO=$(grep RESULTADO_CHAVE /tmp/funcoes.env | cut -d= -f2) TEL_ALERTAS=host.docker.internal node teste.mjs
       - name: Carga (300 envios, 30 ao mesmo tempo)
         run: TEL_URL=http://127.0.0.1:54321 node teste-carga.mjs
       - if: failure()
@@ -102,14 +102,14 @@ jobs:
       - name: Servidor direto (IP pela conexão)
         run: |
           echo "ci-$(openssl rand -hex 16)" > /tmp/chave
-          RELATORIO_CHAVE=$(cat /tmp/chave) ALERTAS_MINUTOS=0 nohup deno run --config servidor/deno.json --frozen --allow-net --allow-env --allow-read servidor/main.ts > /tmp/servidor.log 2>&1 &
+          RELATORIO_CHAVE=$(cat /tmp/chave) RESULTADO_CHAVE=crm-$(cat /tmp/chave) ALERTAS_MINUTOS=0 nohup deno run --config servidor/deno.json --frozen --allow-net --allow-env --allow-read servidor/main.ts > /tmp/servidor.log 2>&1 &
           for i in $(seq 60); do
             curl -sf "http://127.0.0.1:8000/functions/v1/coletar?projeto=teste" > /dev/null && exit 0
             sleep 2
           done
           cat /tmp/servidor.log; exit 1
       - name: teste.mjs no servidor direto
-        run: TEL_URL=http://127.0.0.1:8000 TEL_CHAVE=$(cat /tmp/chave) TEL_SERVIDOR=1 TEL_ALERTAS=1 node teste.mjs
+        run: TEL_URL=http://127.0.0.1:8000 TEL_CHAVE=$(cat /tmp/chave) TEL_CHAVE_RESULTADO=crm-$(cat /tmp/chave) TEL_SERVIDOR=1 TEL_ALERTAS=1 node teste.mjs
       - name: Carga no servidor direto
         run: TEL_URL=http://127.0.0.1:8000 node teste-carga.mjs
       - name: Compose completo, como numa VPS (Caddy com HTTPS em localhost)

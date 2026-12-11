@@ -102,7 +102,8 @@ button:disabled{opacity:.65;cursor:default}
 </head>
 <body>
 <header>
-  <h1>Telemetria</h1>
+  <h1 id="titulo-painel">Telemetria</h1>
+  <select id="idioma-painel" aria-label="Idioma"><option value="pt">PT</option><option value="en">EN</option></select>
   <select id="projeto" aria-label="Projeto"></select>
   <select id="dias" aria-label="Período">
     <option value="1">Últimas 24 h</option><option value="7">7 dias</option>
@@ -141,6 +142,32 @@ const apiDe = (v) => { v = v.trim().replace(/\/+$/, '');
 let API = PERGUNTAR ? apiDe(ler('tel-servidor') || '') : API_FIXA;
 let chave = ler('tel-chave') || '';
 let prefs = {}; try { prefs = JSON.parse(ler('tel-prefs')) || {}; } catch (e) {}
+const qpIdioma = new URLSearchParams(location.search).get('idioma');
+const idioma = qpIdioma === 'en' || qpIdioma === 'pt' ? qpIdioma
+  : ['en', 'pt'].includes(prefs.idioma) ? prefs.idioma
+    : ((navigator.languages || [navigator.language || '']).find((x) => /^(pt|en)(-|$)/i.test(x)) || '').toLowerCase().startsWith('en') ? 'en' : 'pt';
+const EN = idioma === 'en';
+const T = (pt, en) => EN ? en : pt;
+const LOC = EN ? 'en-US' : 'pt-BR';
+let MOEDA = 'BRL';
+const meioNome = (v) => {
+  if (v === 'busca') return T('busca', 'search');
+  if (v === 'direto') return T('direto', 'direct');
+  if (v === 'indicacao') return T('indicação', 'referral');
+  if (v === 'email') return T('email', 'email');
+  if (v === 'pago') return T('pago', 'paid');
+  if (v === 'ia') return T('ia', 'AI');
+  if (v === 'video') return T('vídeo', 'video');
+  if (v === 'referencia') return T('referência', 'referral');
+  return v;
+};
+const dispositivoNome = (v) => v === 'celular' ? T('celular', 'mobile') : v === 'computador' ? T('computador', 'desktop') : v === 'tablet' ? 'tablet' : v;
+const estagioNome = (v) => v === 'fechado' ? T('fechado', 'closed') : v === 'perdido' ? T('perdido', 'lost') : v === 'proposta' ? T('proposta', 'proposal') : v === 'qualificado' ? T('qualificado', 'qualified') : v === 'contato' ? T('contato', 'contact') : v;
+document.documentElement.lang = EN ? 'en' : 'pt-BR';
+const seletorIdioma = $('idioma-painel'); seletorIdioma.value = idioma;
+seletorIdioma.setAttribute('aria-label', T('Idioma', 'Language'));
+seletorIdioma.onchange = () => { prefs.idioma = seletorIdioma.value; gravar('tel-prefs', JSON.stringify(prefs));
+  const u = new URL(location.href); u.searchParams.set('idioma', seletorIdioma.value); if (u.href === location.href) location.reload(); else location.href = u.href; };
 
 // Monta elementos sem innerHTML: dado vindo do site nunca vira HTML.
 function h(tag, props, ...filhos) {
@@ -151,24 +178,33 @@ function h(tag, props, ...filhos) {
 }
 // Número do Postgres pode vir como string; null/lixo vira null.
 const N = (v) => v == null || v === '' || !Number.isFinite(+v) ? null : +v;
-const num = (v, d = 1) => N(v) == null ? '—' : N(v).toLocaleString('pt-BR', { maximumFractionDigits: d });
+const num = (v, d = 1) => N(v) == null ? '—' : N(v).toLocaleString(LOC, { maximumFractionDigits: d });
 // Porcentagem sempre com o n ao lado; "~" = menos de 30 na base (amostra pequena: pista, não conclusão).
 const pctCurto = (a, b) => N(b) ? num(100 * N(a) / N(b)) + '%' : '—';
-const pct = (a, b) => N(b) ? `${N(b) < 30 ? '~' : ''}${pctCurto(a, b)} (${num(a, 0)} de ${num(b, 0)})` : '—';
+const pct = (a, b) => N(b) ? `${N(b) < 30 ? '~' : ''}${pctCurto(a, b)} (${num(a, 0)} ${T('de', 'of')} ${num(b, 0)})` : '—';
 const seg = (v) => { v = N(v); return v == null ? '—' : v < 60 ? `${Math.round(v)} s` : `${Math.floor(v / 60)} min ${Math.round(v % 60)} s`; };
 const ms = (v) => { v = N(v); return v == null ? '—' : v >= 1000 ? num(v / 1000) + ' s' : Math.round(v) + ' ms'; };
-const diaBR = (d) => String(d).split('-').reverse().join('/');
+const diaBR = (d) => { if (EN) { const [a, m, dia] = String(d).split('-'); return `${m}/${dia}/${a}`; } return String(d).split('-').reverse().join('/'); };
 const dataIso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const fmtMoeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-const moeda = (v) => N(v) == null ? '—' : fmtMoeda.format(N(v));
+const moeda = (v) => N(v) == null ? '—' : new Intl.NumberFormat(LOC, { style: 'currency', currency: MOEDA }).format(N(v));
 const faixa = (v, bom, ruim) => { v = N(v); return v == null ? '' : v <= bom ? 'bom' : v <= ruim ? 'med' : 'ruim'; };
 const colorir = (v, txt, bom, ruim) => v == null ? '—' : h('span', { className: faixa(v, bom, ruim) }, txt);
 
 // Tabela: colunas = [título, função(linha), numérica?]. Coluna com título vazio (barra) não vai para o CSV.
 function tabela(linhas, colunas, classe) {
-  if (!linhas.length) return h('p', { className: 'vazio' }, 'Nada ainda.');
+  if (!linhas.length) return h('p', { className: 'vazio' }, T('Nada ainda.', 'Nothing yet.'));
   const el = h('div', { className: 'tabela' }, h('table', null,
-    h('thead', null, h('tr', null, colunas.map(([t, , n]) => h('th', { className: n ? 'n' : '' }, t)))),
+    h('thead', null, h('tr', null, colunas.map(([t, , n]) => h('th', { className: n ? 'n' : '' }, T(t, ({
+      'Visitas': 'Visits', 'Visitantes': 'Visitors', 'Conversões': 'Conversions', 'Taxa': 'Rate', 'Valor': 'Value', 'Dia': 'Day',
+      'Campanha': 'Campaign', 'Página': 'Page', 'Aberturas': 'Page views', 'Tempo médio': 'Average time', 'Rolou até': 'Scrolled to', 'Saídas': 'Exits',
+      'Parte': 'Section', 'Alcance': 'Reach', 'Tempo': 'Time', 'Botão/link': 'Button/link', 'Vai para': 'Destination', 'Cliques': 'Clicks',
+      'O quê': 'Event', 'Vezes': 'Times', 'Campo': 'Field', 'Passo': 'Step', '% do início': '% of start', '% da etapa anterior': '% of previous step',
+      'Tempo desde o passo anterior': 'Time from previous step', 'Entrou por': 'Landed on', 'Veio de': 'Source', 'Chegaram ao fim': 'Reached the end',
+      'Ponto': 'Point', 'Aparelho': 'Device', 'Tipo': 'Type', 'Sistema': 'Operating system', 'Navegador': 'Browser', 'Fuso': 'Time zone',
+      'Idioma': 'Language', 'Rede': 'Network', 'Erro': 'Error', 'Onde': 'Where', 'Último': 'Last seen', 'ID no CRM': 'CRM ID', 'Estágio': 'Stage',
+      'Data': 'Date', 'Receita': 'Revenue', 'Códigos': 'Codes', 'Nome': 'Name', 'Canal': 'Channel', 'Proxy': 'Tracking method', 'Início': 'Start',
+      'Fim': 'End', 'Contatos': 'Contacts', 'Situação': 'Status', 'Motivo': 'Reason', 'Lançado por': 'Entered by', 'Em': 'On'
+    })[t] || t))))),
     h('tbody', null, linhas.map((l) => h('tr', { className: classe ? classe(l) : '' }, colunas.map(([, f, n]) => h('td', { className: n ? 'n' : '' }, f(l))))))));
   el._csv = { linhas, colunas };
   return el;
@@ -177,19 +213,19 @@ const barra = (v, max) => h('div', { className: 'barra', style: `width:${N(max) 
 const bloco = (titulo, dica, ...c) => {
   const t = c.flat().find((e) => e && e._csv);
   return h('section', null,
-    h('div', { className: 'topo' }, h('h2', null, titulo), t && h('button', { className: 'mini', onclick: () => exportar(titulo, t._csv) }, 'Exportar CSV')),
+    h('div', { className: 'topo' }, h('h2', null, titulo), t && h('button', { className: 'mini', onclick: () => exportar(titulo, t._csv) }, T('Exportar CSV', 'Export CSV'))),
     dica && h('p', { className: 'dica' }, dica), c);
 };
 
 // CSV com ";" e BOM UTF-8 (Excel em português). Texto que parece fórmula ganha um apóstrofo.
-function exportar(nome, { linhas, colunas }) {
+function exportar(nome, { linhas, colunas }, cabeca) {
   const cs = colunas.filter((c) => c[0]);
   const cel = (v) => {
     let s = v instanceof Node ? v.textContent : v == null ? '' : String(v);
-    if (/^[=+@\t\r]|^-(?!\d)/.test(s)) s = "'" + s;
+    if (/^[=+@\t\r]/.test(s) || (s.startsWith('-') && !/^-\d+([.,]\d+)*$/.test(s))) s = "'" + s;
     return /[;"\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
   };
-  const txt = [cs.map((c) => cel(c[0])), ...linhas.map((l) => cs.map((c) => cel(c[1](l))))].map((r) => r.join(';')).join('\r\n');
+  const txt = [...(cabeca ? [[cel(cabeca)]] : []), cs.map((c) => cel(T(c[0], c[3] || c[0]))), ...linhas.map((l) => cs.map((c) => cel(c[1](l))))].map((r) => r.join(';')).join('\r\n');
   const a = h('a', {
     href: URL.createObjectURL(new Blob(['﻿' + txt], { type: 'text/csv;charset=utf-8' })),
     download: nome.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.csv'
@@ -201,37 +237,41 @@ function exportar(nome, { linhas, colunas }) {
 // Variação contra o período anterior de mesma duração, com o número de antes ao lado (inv: subir é ruim).
 function variacao(atual, antes, inv, fmt = (x) => num(x, 0)) {
   atual = N(atual); antes = N(antes);
-  if (atual == null || antes == null) return h('small', null, 'sem comparação');
-  const anterior = h('small', { className: 'antes' }, 'antes: ' + fmt(antes));
-  if (!antes) return [h('small', null, 'novo no período'), anterior];
+  if (atual == null || antes == null) return h('small', null, T('sem comparação', 'no comparison'));
+  const anterior = h('small', { className: 'antes' }, T('antes: ', 'previous: ') + fmt(antes));
+  if (!antes) return [h('small', null, T('novo no período', 'new in this period')), anterior];
   const p = 100 * (atual - antes) / antes;
-  if (Math.abs(p) < 0.05) return [h('small', null, '= igual ao anterior'), anterior];
+  if (Math.abs(p) < 0.05) return [h('small', null, T('= igual ao anterior', '= unchanged')), anterior];
   return [h('small', { className: (p > 0) !== !!inv ? 'bom' : 'ruim' }, `${p > 0 ? '▲' : '▼'} ${num(Math.abs(p))}%`), anterior];
 }
 const card = (titulo, valor, ...extra) => h('div', { className: 'card' }, h('b', null, valor), h('span', null, titulo), extra);
 
 async function pedir(qs, opcoes = {}) {
   if (DEMO) {
-    if (qs.includes('atribuicao=1')) return structuredClone(REL.atribuicao);
-    if (qs.includes('campanhas=1')) return structuredClone(REL.campanhas_roi);
-    return qs.includes('projeto=') ? REL : [{ id: 'demo', nome: 'exemplo.com.br', sessoes: REL.resumo.sessoes }];
+    if (qs.includes('atribuicao=1')) { const d = structuredClone(REL.atribuicao); MOEDA = d.atribuicao?.receita?.moeda || 'BRL'; return d; }
+    if (qs.includes('campanhas=1')) { const d = structuredClone(REL.campanhas_roi); MOEDA = d.moeda || 'BRL'; return d; }
+    if (qs.includes('negocios=1')) return opcoes.method === 'POST' ? { gravados: 0, sem_mudanca: 0, rejeitados: [] } : structuredClone(REL.negocios_demo);
+    return qs.includes('projeto=') ? REL : [{ id: 'demo', nome: T('exemplo.com.br', 'example.com'), sessoes: REL.resumo.sessoes }];
   }
-  const r = await fetch(`${API}${qs}`, { ...opcoes, headers: { 'x-chave': chave, ...opcoes.headers } }).catch((e) => {
-    if (PERGUNTAR) { mostrarEntrar('Não consegui falar com esse endereço. Confira o endereço do projeto.'); throw new Error('chave'); }
+  const r = await fetch(`${API}${qs}`, { ...opcoes, headers: { 'x-chave': chave, ...(EN ? { 'x-idioma': 'en' } : {}), ...opcoes.headers } }).catch((e) => {
+    if (PERGUNTAR) { mostrarEntrar(T('Não consegui falar com esse endereço. Confira o endereço do projeto.', 'Could not reach this address. Check the project URL.')); throw new Error('chave'); }
     throw e;
   });
-  if (r.status === 401) { try { localStorage.removeItem('tel-chave'); } catch (e) {} chave = ''; mostrarEntrar('Chave inválida.'); throw new Error('chave'); }
+  if (r.status === 401) { try { localStorage.removeItem('tel-chave'); } catch (e) {} chave = ''; mostrarEntrar(T('Chave inválida.', 'Invalid key.')); throw new Error('chave'); }
   if (!r.ok) {
     const erro = await r.json().catch(() => null);
     throw new Error(erro?.erro || 'HTTP ' + r.status);
   }
-  return r.json();
+  const d = await r.json();
+  if (qs.includes('campanhas=1')) MOEDA = d?.moeda || 'BRL';
+  if (qs.includes('atribuicao=1')) MOEDA = d?.atribuicao?.receita?.moeda || d?.receita?.moeda || MOEDA;
+  return d;
 }
 function mostrarEntrar(aviso) {
   $('entrar').hidden = false;
   $('entrar-texto').textContent = (aviso ? aviso + ' ' : '') + (PERGUNTAR
-    ? 'Informe o endereço do seu projeto Supabase e a chave do relatório (ficam salvos só neste navegador).'
-    : 'Cole a chave do relatório (fica salva só neste navegador).');
+    ? T('Informe o endereço do seu projeto Supabase e a chave do relatório (ficam salvos só neste navegador).', 'Enter your Supabase project URL and report key (saved only in this browser).')
+    : T('Cole a chave do relatório (fica salva só neste navegador).', 'Paste the report key (saved only in this browser).'));
   $('servidor').hidden = !PERGUNTAR; $('servidor').required = PERGUNTAR;
   if (PERGUNTAR && !$('servidor').value) $('servidor').value = ler('tel-servidor') || '';
   fecharConfig();
@@ -245,17 +285,45 @@ $('entrar').onsubmit = (e) => {
   if (PERGUNTAR) { gravar('tel-servidor', $('servidor').value.trim()); API = apiDe($('servidor').value); }
   $('entrar').hidden = true; iniciar().catch(erroTela);
 };
-const erroTela = (e) => e.message !== 'chave' && relatorio.replaceChildren(h('p', { className: 'ruim' }, 'Erro: ' + e.message));
+function traduzirEstrutura() {
+  document.title = T('Painel de telemetria', 'Analytics dashboard');
+  $('titulo-painel').textContent = T('Telemetria', 'Telemetry');
+  $('projeto').setAttribute('aria-label', T('Projeto', 'Project'));
+  const textos = {
+    'dias': [['Últimas 24 h', 'Last 24 hours'], ['7 dias', '7 days'], ['30 dias', '30 days'], ['90 dias', '90 days'], ['1 ano', '1 year'], ['Personalizado', 'Custom']],
+    'f-caminho': [['Todas as páginas', 'All pages']], 'f-fonte': [['Todas as fontes', 'All sources']],
+    'f-disp': [['Todos os aparelhos', 'All devices']]
+  };
+  $('dias').setAttribute('aria-label', T('Período', 'Period'));
+  $('desde').setAttribute('aria-label', T('De', 'From'));
+  $('ate').setAttribute('aria-label', T('Até (inclusive)', 'Through (inclusive)'));
+  for (const [id, pares] of Object.entries(textos)) for (let i = 0; i < pares.length; i++) if ($(id).options[i]) $(id).options[i].textContent = T(...pares[i]);
+  $('f-caminho').setAttribute('aria-label', T('Página', 'Page')); $('f-fonte').setAttribute('aria-label', T('Fonte', 'Source'));
+  $('f-disp').setAttribute('aria-label', T('Dispositivo', 'Device'));
+  $('atualizar').textContent = T('Atualizar', 'Refresh');
+  $('abas').setAttribute('aria-label', T('Partes do painel', 'Dashboard sections'));
+  $('demo').firstChild.textContent = T('Modo demonstração: dados inventados de um site fictício (exemplo.com.br). ', 'Demo mode: fictional data from a sample website (example.com). ');
+  $('demo').querySelector('a').textContent = T('Instale no seu site em 15 minutos', 'Install on your site in 15 minutes');
+  $('demo').querySelector('a').href = 'https://github.com/ZGroote/kit-telemetria#quick-start';
+  $('entrar-texto').textContent = T('Cole a chave do relatório (fica salva só neste navegador).', 'Paste the report key (saved only in this browser).');
+  $('servidor').placeholder = T('https://SEU-ID.supabase.co', 'https://YOUR-ID.supabase.co');
+  $('servidor').setAttribute('aria-label', T('Endereço do projeto Supabase', 'Supabase project URL'));
+  $('chave').setAttribute('aria-label', T('Chave do relatório', 'Report key'));
+  $('entrar').querySelector('button').textContent = T('Entrar', 'Sign in');
+}
+traduzirEstrutura();
+const erroTela = (e) => e.message !== 'chave' && relatorio.replaceChildren(h('p', { className: 'ruim' }, T('Erro: ', 'Error: ') + e.message));
 
 // Opções dos filtros só crescem (a selecionada nunca some); zeram ao trocar de projeto.
 const FILTROS = ['caminho', 'fonte', 'disp'];
 function addOpcao(id, v) {
   const s = $(id);
-  if (v && ![...s.options].some((o) => o.value === v)) s.append(h('option', { value: v, textContent: v }));
+  if (v && ![...s.options].some((o) => o.value === v)) s.append(h('option', { value: v, textContent: id === 'f-caminho' ? caminhoNome(v) : id === 'f-disp' ? dispositivoNome(v) : v }));
 }
 function zerarFiltros() { for (const f of FILTROS) { const s = $('f-' + f); while (s.options.length > 1) s.remove(1); s.value = ''; } }
 function filtrar(f, v) { addOpcao('f-' + f, v); $('f-' + f).value = v; carregar(); }
-const linkFiltro = (f, v) => v == null ? '—' : h('button', { className: 'link', title: 'Filtrar por este valor', onclick: () => filtrar(f, v) }, v);
+const caminhoNome = (v) => EN ? String(v).replace('/produtos/camiseta-basica', '/products/basic-shirt').replace('/produtos', '/products').replace('/carrinho', '/cart').replace('/contato', '/contact') : v;
+const linkFiltro = (f, v) => v == null ? '—' : h('button', { className: 'link', title: T('Filtrar por este valor', 'Filter by this value'), onclick: () => filtrar(f, v) }, f === 'caminho' ? caminhoNome(v) : v);
 
 // Período: 'dias=N' ou desde/ate (meia-noite local; "até" é exclusivo, então vai o dia seguinte).
 function periodo() {
@@ -295,28 +363,30 @@ async function iniciar() {
 
 // Motivos da validação do navegador (validity) em português, com o que costuma resolver.
 const RECUSAS = {
-  valueMissing: ['campo obrigatório em branco', 'deixe claro que ele é obrigatório, ou deixe de exigir'],
-  typeMismatch: ['formato inválido', 'mostre um exemplo no rótulo, como nome@exemplo.com'],
-  patternMismatch: ['fora do formato pedido', 'mostre o formato esperado ou aceite variações (com e sem traço, espaço ou parênteses)'],
-  tooShort: ['texto curto demais', 'diga no rótulo o tamanho mínimo'],
-  tooLong: ['texto longo demais', 'diga no rótulo o tamanho máximo'],
-  rangeUnderflow: ['valor abaixo do mínimo', 'mostre o mínimo aceito'],
-  rangeOverflow: ['valor acima do máximo', 'mostre o máximo aceito'],
-  stepMismatch: ['valor fora dos intervalos aceitos', 'mostre os valores aceitos'],
-  badInput: ['valor que o navegador não entendeu', 'confira o tipo do campo (número, data…)'],
-  customError: ['recusa da validação do site', 'confira se a mensagem mostrada explica o que corrigir']
+  valueMissing: [T('campo obrigatório em branco', 'required field is empty'), T('deixe claro que ele é obrigatório, ou deixe de exigir', 'mark it as required or remove the requirement')],
+  typeMismatch: [T('formato inválido', 'invalid format'), T('mostre um exemplo no rótulo, como nome@exemplo.com', 'show an example in the label, such as name@example.com')],
+  patternMismatch: [T('fora do formato pedido', 'does not match the required format'), T('mostre o formato esperado ou aceite variações (com e sem traço, espaço ou parênteses)', 'show the expected format or accept variations (with or without dashes, spaces, or parentheses)')],
+  tooShort: [T('texto curto demais', 'text is too short'), T('diga no rótulo o tamanho mínimo', 'state the minimum length in the label')],
+  tooLong: [T('texto longo demais', 'text is too long'), T('diga no rótulo o tamanho máximo', 'state the maximum length in the label')],
+  rangeUnderflow: [T('valor abaixo do mínimo', 'value is below the minimum'), T('mostre o mínimo aceito', 'show the minimum allowed')],
+  rangeOverflow: [T('valor acima do máximo', 'value is above the maximum'), T('mostre o máximo aceito', 'show the maximum allowed')],
+  stepMismatch: [T('valor fora dos intervalos aceitos', 'value is not on an accepted step'), T('mostre os valores aceitos', 'show the accepted values')],
+  badInput: [T('valor que o navegador não entendeu', 'value the browser could not read'), T('confira o tipo do campo (número, data…)', 'check the field type (number, date…)')],
+  customError: [T('recusa da validação do site', 'site validation error'), T('confira se a mensagem mostrada explica o que corrigir', 'check whether the message explains what needs fixing')]
 };
 const recusaNome = (k) => Object.hasOwn(RECUSAS, k) ? RECUSAS[k][0] : String(k);
-const recusaDica = (k) => Object.hasOwn(RECUSAS, k) ? RECUSAS[k][1] : 'confira a mensagem que o site mostra';
+const recusaDica = (k) => Object.hasOwn(RECUSAS, k) ? RECUSAS[k][1] : T('confira a mensagem que o site mostra', 'check the message shown by the site');
 const BASE = 30;   // abaixo disso o número é pista: sem sugestão nem comparação com o período anterior
 
 // Abas do relatório. Link direto: painel/#conversao (o filtro e o período valem para todas).
-const ABAS = [['essencial', 'Essencial'], ['origem', 'Origem e público'], ['conteudo', 'Conteúdo'],
-  ['conversao', 'Conversão'], ['campanhas', 'Campanhas'], ['qualidade', 'Qualidade'], ['mapa', 'Mapa de calor']];
+const ABAS = [['essencial', 'Essencial', 'Overview'], ['origem', 'Origem e público', 'Traffic & audience'], ['conteudo', 'Conteúdo', 'Content'],
+  ['conversao', 'Conversão', 'Conversion'], ['campanhas', 'Campanhas', 'Campaigns'], ['qualidade', 'Qualidade', 'Quality'], ['mapa', 'Mapa de calor', 'Heatmap']];
+const nomeAba = (pt, en) => T(pt, en);
 const abaAtual = () => ABAS.some(([id]) => '#' + id === location.hash) ? location.hash.slice(1) : 'essencial';
-$('abas').append(...ABAS.map(([id, nome]) => h('a', { href: '#' + id }, nome)));
+$('abas').append(...ABAS.map(([id, pt, en]) => h('a', { href: '#' + id }, nomeAba(pt, en))));
 let desenhar = null;   // redesenha a aba atual com o último relatório, sem buscar de novo
 let invalidarCampanhas = null;   // depois de salvar campanha/investimento/metas: a aba Campanhas busca de novo
+let visaoCamp = 'safra', toqueCamp = 'ultimo';   // aba Campanhas: safra|calendario, ultimo|primeiro toque
 addEventListener('hashchange', () => desenhar?.());
 
 let seq = 0;
@@ -324,9 +394,9 @@ async function carregar() {
   const projeto = $('projeto').value, per = periodo(), n = ++seq;
   gravar('tel-prefs', JSON.stringify(prefs = {
     projeto, dias: $('dias').value, desde: $('desde').value, ate: $('ate').value,
-    caminho: $('f-caminho').value, fonte: $('f-fonte').value, disp: $('f-disp').value
+    caminho: $('f-caminho').value, fonte: $('f-fonte').value, disp: $('f-disp').value, idioma
   }));
-  if (!per) return relatorio.replaceChildren(h('p', { className: 'vazio' }, 'Escolha as duas datas (o início não pode ser depois do fim).'));
+  if (!per) return relatorio.replaceChildren(h('p', { className: 'vazio' }, T('Escolha as duas datas (o início não pode ser depois do fim).', 'Choose both dates (the start date must be on or before the end date).')));
   let qs = `?projeto=${encodeURIComponent(projeto)}&${per}`;
   for (const f of FILTROS) if ($('f-' + f).value) qs += `&${f}=${encodeURIComponent($('f-' + f).value)}`;
   desenhar = null;   // até chegar o novo relatório, trocar de aba não mostra o antigo
@@ -352,7 +422,7 @@ async function carregar() {
   const v = r.vitals || {};
   const vit = (titulo, val, txt, bom, ruim) => {
     const fx = faixa(val, bom, ruim);
-    return card(titulo, txt, h('small', { className: fx }, { bom: 'bom', med: 'precisa melhorar', ruim: 'ruim', '': 'sem dados' }[fx]));
+    return card(titulo, txt, h('small', { className: fx }, ({ bom: T('bom', 'good'), med: T('precisa melhorar', 'needs improvement'), ruim: T('ruim', 'poor'), '': T('sem dados', 'no data') })[fx]));
   };
   const fpe = L('funil_por_entrada');
   const celFunil = (en, et) => N(fpe.find((x) => x.entrada === en && x.etapa === et)?.sessoes) || 0;
@@ -377,124 +447,125 @@ async function carregar() {
   const sugestoes = L('campos').filter((c) => N(c.chegaram) >= BASE && abandono(c) >= 10)
     .sort((x, y) => abandono(y) - abandono(x)).slice(0, 3).map((c) => {
       const e = recusa(c);
-      return `${pctCurto(c.pararam, c.chegaram)} de quem chega em "${c.campo}" (${c.caminho}) para ali` +
-        (e ? `; a recusa mais comum é ${recusaNome(e.erro)} (${num(e.n, 0)} vezes): ${recusaDica(e.erro)}.` : '.');
+      return T(`${pctCurto(c.pararam, c.chegaram)} de quem chega em "${c.campo}" (${caminhoNome(c.caminho)}) para ali`, `${pctCurto(c.pararam, c.chegaram)} of visitors who reach "${c.campo}" (${caminhoNome(c.caminho)}) stop there`) +
+        (e ? T(`; a recusa mais comum é ${recusaNome(e.erro)} (${num(e.n, 0)} vezes): ${recusaDica(e.erro)}.`, `; most common validation error: ${recusaNome(e.erro)} (${num(e.n, 0)} times): ${recusaDica(e.erro)}.`) : '.');
     });
   // "Direto" dominando sem nenhuma campanha quase sempre é link sem etiqueta, não defeito: explica em vez de deixar parecer quebrado.
   const direto = L('fontes').filter((f) => f.fonte === 'direto').reduce((t, f) => t + (N(f.sessoes) || 0), 0);
   const avisoDireto = () => r.filtros?.fonte || L('campanhas').length || !(N(s.sessoes) > 0) || direto / N(s.sessoes) <= 0.7 ? '' :
     h('p', { className: 'aviso', role: 'note' },
-      `${pct(direto, s.sessoes)} das visitas chegaram como "direto" e nenhum link tem campanha. Não é defeito: sem link etiquetado, ` +
-      'a origem não tem como aparecer (WhatsApp, e-mail, QR code, link digitado ou salvo chegam assim). Crie um link para cada lugar onde você divulga em ',
-      h('a', { href: '#origem', onclick: () => setTimeout(() => document.querySelector('.links')?.scrollIntoView()) }, 'Origem e público → Links de divulgação'),
-      ' e abra o site uma vez com ', h('code', null, '?telemetria=off'), ' em cada aparelho seu para não contar as suas visitas. ',
-      h('a', { href: 'https://github.com/ZGroote/kit-telemetria#de-onde-veio-a-visita', target: '_blank', rel: 'noopener' }, 'Saiba mais'));
-  const metas = () => bloco('Metas', 'Objetivos do site: quantas visitas cumpriram cada um.',
+      T(`${pct(direto, s.sessoes)} das visitas chegaram como "direto" e nenhum link tem campanha. Não é defeito: sem link etiquetado, a origem não tem como aparecer (WhatsApp, e-mail, QR code, link digitado ou salvo chegam assim). Crie um link para cada lugar onde você divulga em `,
+        `${pct(direto, s.sessoes)} of visits arrived as "direct" and no campaign-tagged links were found. This is expected: without tagged links, the source cannot be identified (WhatsApp, email, QR codes, typed or saved links arrive this way). Create a separate link for each place you promote your site in `),
+      h('a', { href: '#origem', onclick: () => setTimeout(() => document.querySelector('.links')?.scrollIntoView()) }, T('Origem e público → Links de divulgação', 'Traffic & audience → Promotion links')),
+      T(' e abra o site uma vez com ', ' and open the site once with '), h('code', null, '?telemetria=off'),
+      T(' em cada aparelho seu para não contar as suas visitas. ', ' on each of your devices so your visits are not counted. '),
+      h('a', { href: 'https://github.com/ZGroote/kit-telemetria#de-onde-veio-a-visita', target: '_blank', rel: 'noopener' }, T('Saiba mais', 'Learn more')));
+  const metas = () => bloco(T('Metas', 'Goals'), T('Objetivos do site: quantas visitas cumpriram cada um.', 'Site goals: how many visits completed each one.'),
     L('goals').length
       ? h('div', { className: 'cards' }, L('goals').map((g) => card(g.nome, num(g.sessoes, 0),
-          h('small', null, `${num(g.vezes, 0)} vezes · ${pct(g.sessoes, s.sessoes)} das visitas`), N(g.valor) != null && h('small', null, 'valor somado: ' + num(g.valor, 2)))))
-      : h('p', { className: 'vazio' }, 'Nenhuma meta registrada ainda.'));
+          h('small', null, T(`${num(g.vezes, 0)} vezes · ${pct(g.sessoes, s.sessoes)} das visitas`, `${num(g.vezes, 0)} times · ${pct(g.sessoes, s.sessoes)} of visits`)), N(g.valor) != null && h('small', null, T('valor somado: ', 'total value: ') + num(g.valor, 2)))))
+      : h('p', { className: 'vazio' }, T('Nenhuma meta registrada ainda.', 'No goals recorded yet.')));
   // Abas: cada uma só é montada quando aberta (e guardada até o próximo carregamento).
   const abas = {
     essencial: () => [
       h('div', { className: 'cards' },
-        card('Visitas (sessões)', num(s.sessoes, 0), variacao(s.sessoes, a.sessoes)),
-        card('Visitantes únicos', num(s.visitantes, 0), variacao(s.visitantes, a.visitantes)),
-        card('Páginas abertas', num(s.visualizacoes, 0), variacao(s.visualizacoes, a.visualizacoes)),
-        card('Tempo por visita', seg(s.tempo_medio_sessao_s), variacao(s.tempo_medio_sessao_s, a.tempo_medio_sessao_s, false, seg)),
-        card('Saíram na 1ª página', pctCurto(s.sairam_na_primeira_pagina, s.sessoes), h('small', null, `${num(s.sairam_na_primeira_pagina, 0)} de ${num(s.sessoes, 0)}`), variacao(sai(s), sai(a), true, (x) => num(x) + '%')),
-        card('Conversões', num(s.conversoes, 0), h('small', null, `taxa ${pct(s.conversoes, s.sessoes)}`), variacao(s.conversoes, a.conversoes))),
-      h('p', { className: 'dica' }, 'Visita = uma aba aberta no site (sessão). Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo); "—" = sem dado (coletado antes da versão 2). Variação: comparada ao período anterior de mesma duração. Porcentagens vêm com o n: "~" = menos de 30 na base, trate como pista.'),
+        card(T('Visitas (sessões)', 'Visits (sessions)'), num(s.sessoes, 0), variacao(s.sessoes, a.sessoes)),
+        card(T('Visitantes únicos', 'Unique visitors'), num(s.visitantes, 0), variacao(s.visitantes, a.visitantes)),
+        card(T('Páginas abertas', 'Page views'), num(s.visualizacoes, 0), variacao(s.visualizacoes, a.visualizacoes)),
+        card(T('Tempo por visita', 'Time per visit'), seg(s.tempo_medio_sessao_s), variacao(s.tempo_medio_sessao_s, a.tempo_medio_sessao_s, false, seg)),
+        card(T('Saíram na 1ª página', 'Exited on first page'), pctCurto(s.sairam_na_primeira_pagina, s.sessoes), h('small', null, `${num(s.sairam_na_primeira_pagina, 0)} ${T('de', 'of')} ${num(s.sessoes, 0)}`), variacao(sai(s), sai(a), true, (x) => num(x) + '%')),
+        card(T('Conversões', 'Conversions'), num(s.conversoes, 0), h('small', null, `${T('taxa', 'rate')} ${pct(s.conversoes, s.sessoes)}`), variacao(s.conversoes, a.conversoes))),
+      h('p', { className: 'dica' }, T('Visita = uma aba aberta no site (sessão). Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo); "—" = sem dado (coletado antes da versão 2). Variação: comparada ao período anterior de mesma duração. Porcentagens vêm com o n: "~" = menos de 30 na base, trate como pista.', 'A visit is one open browser tab on the site (session). Unique visitors are the daily sum of distinct people (without cookies, the same person on different days is counted again); "—" = no data (collected before version 2). Change is compared with the previous period of the same length. Percentages include the sample size: "~" means fewer than 30 observations, so treat it as a hint.')),
       // só aparece com "Reconhecer quem volta" ligado nas configurações e gente que consentiu
-      !r.pessoas ? '' : bloco('Quem volta', 'Só visitas de quem aceitou ser reconhecido (Configurações → Reconhecer quem volta + Telemetria.consentir()).', null,
+      !r.pessoas ? '' : bloco(T('Quem volta', 'Returning visitors'), T('Só visitas de quem aceitou ser reconhecido (Configurações → Reconhecer quem volta + Telemetria.consentir()).', 'Only visits from people who agreed to be recognized (Settings → Recognize returning visitors + Telemetria.consentir()).'), null,
         h('div', { className: 'cards' },
-          card('Pessoas reconhecidas', num(r.pessoas.pessoas, 0)),
-          card('Voltaram', num(r.pessoas.voltaram, 0), h('small', null, `${pct(r.pessoas.voltaram, r.pessoas.pessoas)} das reconhecidas`)),
-          card('Visitas reconhecidas', num(r.pessoas.visitas_reconhecidas, 0), h('small', null, `${pct(r.pessoas.visitas_reconhecidas, s.sessoes)} das visitas`)))),
-      bloco('Principais fontes', 'As 5 fontes com mais visitas. Clique numa fonte para filtrar o painel por ela. Valor = soma do valor das metas, inclusive as que o CRM informou.',
-        avisoDireto(), tabela([...L('fontes')].sort((x, y) => N(y.sessoes) - N(x.sessoes)).slice(0, 5), [['Fonte', (f) => linkFiltro('fonte', f.fonte)], ['Meio', (f) => f.meio],
-          ['Visitas', (f) => num(f.sessoes, 0), 1], ['Conversões', (f) => num(f.conversoes, 0), 1], ['Taxa', (f) => pct(f.conversoes, f.sessoes), 1],
-          ['Valor', (f) => num(valorFonte(f), 2), 1]]),
-        L('fontes').length > 5 && h('a', { className: 'mais', href: '#origem' }, `Todas as ${L('fontes').length} fontes e as campanhas →`)),
+          card(T('Pessoas reconhecidas', 'Recognized people'), num(r.pessoas.pessoas, 0)),
+          card(T('Voltaram', 'Returned'), num(r.pessoas.voltaram, 0), h('small', null, T(`${pct(r.pessoas.voltaram, r.pessoas.pessoas)} das reconhecidas`, `${pct(r.pessoas.voltaram, r.pessoas.pessoas)} of recognized people`))),
+          card(T('Visitas reconhecidas', 'Recognized visits'), num(r.pessoas.visitas_reconhecidas, 0), h('small', null, T(`${pct(r.pessoas.visitas_reconhecidas, s.sessoes)} das visitas`, `${pct(r.pessoas.visitas_reconhecidas, s.sessoes)} of visits`))))),
+      bloco(T('Principais fontes', 'Top sources'), T('As 5 fontes com mais visitas. Clique numa fonte para filtrar o painel por ela. Valor = soma do valor das metas, inclusive as que o CRM informou.', 'The 5 sources with the most visits. Click a source to filter the dashboard. Value is the sum of goal values, including those reported by the CRM.'),
+        avisoDireto(), tabela([...L('fontes')].sort((x, y) => N(y.sessoes) - N(x.sessoes)).slice(0, 5), [[T('Fonte', 'Source'), (f) => linkFiltro('fonte', f.fonte)], [T('Meio', 'Medium'), (f) => meioNome(f.meio)],
+          [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('Conversões', 'Conversions'), (f) => num(f.conversoes, 0), 1], [T('Taxa', 'Rate'), (f) => pct(f.conversoes, f.sessoes), 1],
+          [T('Valor', 'Value'), (f) => num(valorFonte(f), 2), 1]]),
+        L('fontes').length > 5 && h('a', { className: 'mais', href: '#origem' }, T(`Todas as ${L('fontes').length} fontes e as campanhas →`, `All ${L('fontes').length} sources and campaigns →`))),
       metas()],
     origem: () => [
-      bloco('Visitas por dia', null, tabela(L('por_dia'), [['Dia', (d) => diaBR(d.dia)], ['', (d) => barra(d.sessoes, maxDia)],
-        ['Visitas', (d) => num(d.sessoes, 0), 1], ['Visitantes', (d) => num(d.visitantes, 0), 1]])),
-      bloco('Fontes', 'De onde vêm as visitas. Clique numa fonte para filtrar o painel por ela. Valor = soma do valor das metas, inclusive as que o CRM informou (proposta, contrato).',
-        avisoDireto(), tabela(L('fontes'), [['Fonte', (f) => linkFiltro('fonte', f.fonte)], ['Meio', (f) => f.meio], ['', (f) => barra(f.sessoes, maxFonte)],
-          ['Visitas', (f) => num(f.sessoes, 0), 1], ['Visitantes', (f) => num(f.visitantes, 0), 1], ['Conversões', (f) => num(f.conversoes, 0), 1],
-          ['Taxa', (f) => pct(f.conversoes, f.sessoes), 1], ['Valor', (f) => num(valorFonte(f), 2), 1]])),
+      bloco(T('Visitas por dia', 'Visits by day'), null, tabela(L('por_dia'), [[T('Dia', 'Day'), (d) => diaBR(d.dia)], ['', (d) => barra(d.sessoes, maxDia)],
+        [T('Visitas', 'Visits'), (d) => num(d.sessoes, 0), 1], [T('Visitantes', 'Visitors'), (d) => num(d.visitantes, 0), 1]])),
+      bloco(T('Fontes', 'Sources'), T('De onde vêm as visitas. Clique numa fonte para filtrar o painel por ela. Valor = soma do valor das metas, inclusive as que o CRM informou (proposta, contrato).', 'Where visits came from. Click a source to filter the dashboard. Value is the sum of goal values, including those reported by the CRM (proposal, contract).'),
+        avisoDireto(), tabela(L('fontes'), [[T('Fonte', 'Source'), (f) => linkFiltro('fonte', f.fonte)], [T('Meio', 'Medium'), (f) => meioNome(f.meio)], ['', (f) => barra(f.sessoes, maxFonte)],
+          [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('Visitantes', 'Visitors'), (f) => num(f.visitantes, 0), 1], [T('Conversões', 'Conversions'), (f) => num(f.conversoes, 0), 1],
+          [T('Taxa', 'Rate'), (f) => pct(f.conversoes, f.sessoes), 1], [T('Valor', 'Value'), (f) => num(valorFonte(f), 2), 1]])),
       h('div', { className: 'duas' },
-        bloco('Campanhas', 'Links com utm_campaign.',
-          tabela(L('campanhas'), [['Campanha', (c) => c.campanha], ['Fonte', (c) => c.fonte], ['Visitas', (c) => num(c.sessoes, 0), 1],
-            ['Conversões', (c) => num(c.conversoes, 0), 1], ['Taxa', (c) => pct(c.conversoes, c.sessoes), 1]])),
-        bloco('Páginas de entrada', 'Por qual página as visitas entraram no site e quantas converteram.',
-          tabela(L('entradas'), [['Entrou por', (x) => x.entrada], ['Visitas', (x) => num(x.sessoes, 0), 1],
-            ['Conversões', (x) => num(x.conversoes, 0), 1], ['Taxa', (x) => pct(x.conversoes, x.sessoes), 1]]))),
+        bloco(T('Campanhas', 'Campaigns'), T('Links com utm_campaign.', 'Links with utm_campaign.'),
+          tabela(L('campanhas'), [[T('Campanha', 'Campaign'), (c) => c.campanha], [T('Fonte', 'Source'), (c) => c.fonte], [T('Visitas', 'Visits'), (c) => num(c.sessoes, 0), 1],
+            [T('Conversões', 'Conversions'), (c) => num(c.conversoes, 0), 1], [T('Taxa', 'Rate'), (c) => pct(c.conversoes, c.sessoes), 1]])),
+      bloco(T('Páginas de entrada', 'Landing pages'), T('Por qual página as visitas entraram no site e quantas converteram.', 'Which pages visitors landed on and how many converted.'),
+          tabela(L('entradas'), [[T('Entrou por', 'Landed on'), (x) => caminhoNome(x.entrada)], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1],
+            [T('Conversões', 'Conversions'), (x) => num(x.conversoes, 0), 1], [T('Taxa', 'Rate'), (x) => pct(x.conversoes, x.sessoes), 1]]))),
       h('div', { className: 'duas' },
-        bloco('Aparelhos', null,
-          tabela(L('dispositivos'), [['Tipo', (d) => d.dispositivo], ['Sistema', (d) => d.sistema], ['Navegador', (d) => d.navegador], ['Visitas', (d) => num(d.sessoes, 0), 1]])),
-        bloco('Fuso e idioma', 'Do navegador, sem IP: dá a região aproximada (um fuso do Brasil cobre vários estados).',
-          tabela(L('localidade'), [['Fuso', (x) => x.fuso], ['Idioma', (x) => x.idioma], ['Visitas', (x) => num(x.sessoes, 0), 1], ['Conversões', (x) => pct(x.conversoes, x.sessoes), 1]]))),
+        bloco(T('Aparelhos', 'Devices'), null,
+          tabela(L('dispositivos'), [[T('Tipo', 'Type'), (d) => dispositivoNome(d.dispositivo)], [T('Sistema', 'Operating system'), (d) => d.sistema], [T('Navegador', 'Browser'), (d) => d.navegador], [T('Visitas', 'Visits'), (d) => num(d.sessoes, 0), 1]])),
+        bloco(T('Fuso e idioma', 'Time zone and language'), T('Do navegador, sem IP: dá a região aproximada (um fuso do Brasil cobre vários estados).', 'From the browser, without IP: gives an approximate region (one Brazilian time zone spans several states).'),
+          tabela(L('localidade'), [[T('Fuso', 'Time zone'), (x) => x.fuso], [T('Idioma', 'Language'), (x) => x.idioma], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1], [T('Conversões', 'Conversions'), (x) => pct(x.conversoes, x.sessoes), 1]]))),
       linksCurtos(r.site, L('paginas').map((p) => p.caminho))],
     conteudo: () => [
-      bloco('Páginas', 'Aberturas = vezes que a página abriu (recarregar conta de novo); Visitas = visitas diferentes que a abriram (é o que o funil conta). Saída = foi a última página da visita. Velocidade em p75 (75% das visitas ficam no valor ou melhor): LCP bom até 2,5 s, INP bom até 200 ms, CLS bom até 0,1.',
+      bloco(T('Páginas', 'Pages'), T('Aberturas = vezes que a página abriu (recarregar conta de novo); Visitas = visitas diferentes que a abriram (é o que o funil conta). Saída = foi a última página da visita. Velocidade em p75 (75% das visitas ficam no valor ou melhor): LCP bom até 2,5 s, INP bom até 200 ms, CLS bom até 0,1.', 'Page views count every load, including reloads; visits count distinct visits that opened the page (used in the funnel). Exit means it was the last page in a visit. Speed is p75 (75% of visits are at or below this value): LCP good up to 2.5 s, INP up to 200 ms, CLS up to 0.1.'),
         tabela(L('paginas'), [
-          ['Página', (p) => linkFiltro('caminho', p.caminho)], ['Aberturas', (p) => num(p.visualizacoes, 0), 1], ['Visitas', (p) => num(p.sessoes, 0), 1], ['Tempo médio', (p) => seg(p.tempo_medio_s), 1],
-          ['Rolou até', (p) => N(p.rolagem_media) == null ? '—' : num(p.rolagem_media, 0) + '%', 1], ['Saídas', (p) => pct(p.saidas, p.visualizacoes), 1],
+          [T('Página', 'Page'), (p) => linkFiltro('caminho', p.caminho)], [T('Aberturas', 'Page views'), (p) => num(p.visualizacoes, 0), 1], [T('Visitas', 'Visits'), (p) => num(p.sessoes, 0), 1], [T('Tempo médio', 'Average time'), (p) => seg(p.tempo_medio_s), 1],
+          [T('Rolou até', 'Scrolled to'), (p) => N(p.rolagem_media) == null ? '—' : num(p.rolagem_media, 0) + '%', 1], [T('Saídas', 'Exits'), (p) => pct(p.saidas, p.visualizacoes), 1],
           ['LCP', (p) => colorir(N(p.lcp_p75_ms), ms(p.lcp_p75_ms), 2500, 4000), 1],
           ['INP', (p) => colorir(N(p.inp_p75_ms), ms(p.inp_p75_ms), 200, 500), 1],
           ['CLS', (p) => colorir(N(p.cls_p75), num(p.cls_p75, 3), 0.1, 0.25), 1],
-          ['Carregou em', (p) => ms(p.carga_p75_ms), 1]])),
-      bloco('Partes da página', 'Alcance = em quantas aberturas a pessoa chegou a ver essa parte. Tempo = quanto ficou nela, entre quem chegou.',
-        tabela(L('secoes'), [['Página', (x) => x.caminho], ['Parte', (x) => x.secao], ['', (x) => barra(x.alcance, 100)],
-          ['Alcance', (x) => N(x.aberturas) ? pct(x.viram, x.aberturas) : num(x.alcance, 0) + '%', 1], ['Tempo', (x) => seg(x.tempo_medio_s), 1]])),
+          [T('Carregou em', 'Load time'), (p) => ms(p.carga_p75_ms), 1]])),
+      bloco(T('Partes da página', 'Page sections'), T('Alcance = em quantas aberturas a pessoa chegou a ver essa parte. Tempo = quanto ficou nela, entre quem chegou.', 'Reach is the share of page views where this section appeared. Time is how long visitors spent there.'),
+        tabela(L('secoes'), [[T('Página', 'Page'), (x) => caminhoNome(x.caminho)], [T('Parte', 'Section'), (x) => x.secao], ['', (x) => barra(x.alcance, 100)],
+          [T('Alcance', 'Reach'), (x) => N(x.aberturas) ? pct(x.viram, x.aberturas) : num(x.alcance, 0) + '%', 1], [T('Tempo', 'Time'), (x) => seg(x.tempo_medio_s), 1]])),
       h('div', { className: 'duas' },
-        bloco('Mais clicados', null, tabela(L('cliques'), [['Página', (c) => c.caminho], ['Botão/link', (c) => c.alvo], ['Vai para', (c) => c.destino || '—'], ['Cliques', (c) => num(c.cliques, 0), 1], ['Visitas', (c) => num(c.sessoes, 0), 1]])),
-        bloco('Ninguém clicou', 'Botões e links que apareceram na tela e não tiveram nenhum clique no período.',
-          tabela(L('nunca_clicados'), [['Página', (c) => c.caminho], ['Botão/link', (c) => c.alvo]]))),
+        bloco(T('Mais clicados', 'Most clicked'), null, tabela(L('cliques'), [[T('Página', 'Page'), (c) => caminhoNome(c.caminho)], [T('Botão/link', 'Button/link'), (c) => c.alvo], [T('Vai para', 'Destination'), (c) => c.destino || '—'], [T('Cliques', 'Clicks'), (c) => num(c.cliques, 0), 1], [T('Visitas', 'Visits'), (c) => num(c.sessoes, 0), 1]])),
+        bloco(T('Ninguém clicou', 'No clicks'), T('Botões e links que apareceram na tela e não tiveram nenhum clique no período.', 'Buttons and links that appeared on screen but received no clicks during this period.'),
+          tabela(L('nunca_clicados'), [[T('Página', 'Page'), (c) => caminhoNome(c.caminho)], [T('Botão/link', 'Button/link'), (c) => c.alvo]]))),
       h('div', { className: 'duas' },
-        bloco('Acontecimentos', 'O que o site registrou com Telemetria.evento(nome).', tabela(L('eventos'), [['O quê', (e) => e.nome], ['Vezes', (e) => num(e.vezes, 0), 1], ['Visitas', (e) => num(e.sessoes, 0), 1]])),
-        bloco('Detalhes dos acontecimentos', 'Os campos (props) mandados em Telemetria.evento(nome, props), um valor por linha.',
-          tabela(L('eventos_props'), [['O quê', (e) => e.nome], ['Campo', (e) => e.campo], ['Valor', (e) => e.valor], ['Vezes', (e) => num(e.vezes, 0), 1], ['Visitas', (e) => num(e.sessoes, 0), 1]])))],
+        bloco(T('Acontecimentos', 'Events'), T('O que o site registrou com Telemetria.evento(nome).', 'Events recorded by the site with Telemetria.evento(name).'), tabela(L('eventos'), [[T('O quê', 'Event'), (e) => e.nome], [T('Vezes', 'Times'), (e) => num(e.vezes, 0), 1], [T('Visitas', 'Visits'), (e) => num(e.sessoes, 0), 1]])),
+        bloco(T('Detalhes dos acontecimentos', 'Event details'), T('Os campos (props) mandados em Telemetria.evento(nome, props), um valor por linha.', 'Fields (props) sent with Telemetria.evento(name, props), one value per row.'),
+          tabela(L('eventos_props'), [[T('O quê', 'Event'), (e) => e.nome], [T('Campo', 'Field'), (e) => e.campo], [T('Valor', 'Value'), (e) => e.valor], [T('Vezes', 'Times'), (e) => num(e.vezes, 0), 1], [T('Visitas', 'Visits'), (e) => num(e.sessoes, 0), 1]])))],
     conversao: () => [
       metas(),
-      bloco('Funil', 'Das visitas ao site, quantas chegaram em cada passo. A maior queda (em vermelho) é onde as pessoas desistem.',
-        tabela(funil, [['Passo', (f) => funil.indexOf(f) === pior ? `${f.etapa} (maior queda)` : f.etapa], ['', (f) => barra(f.sessoes, topoFunil)],
-          ['Visitas', (f) => num(f.sessoes, 0), 1], ['% do início', (f) => pct(f.sessoes, topoFunil), 1],
-          ['% da etapa anterior', (f) => funil.indexOf(f) ? pct(f.sessoes, funil[funil.indexOf(f) - 1].sessoes) : '—', 1],
-          ['Tempo desde o passo anterior', (f) => { const t = L('tempo_etapas').find((x) => x.etapa === f.etapa);
-            return t ? `${seg(t.mediana_s)} (n ${num(t.n, 0)})` : '—'; }, 1]],
+      bloco(T('Funil', 'Funnel'), T('Das visitas ao site, quantas chegaram em cada passo. A maior queda (em vermelho) é onde as pessoas desistem.', 'How many site visits reached each step. The largest drop (in red) is where people leave.'),
+        tabela(funil, [[T('Passo', 'Step'), (f) => funil.indexOf(f) === pior ? T(`${f.etapa} (maior queda)`, `${f.etapa} (largest drop)`) : f.etapa], ['', (f) => barra(f.sessoes, topoFunil)],
+          [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('% do início', '% of start'), (f) => pct(f.sessoes, topoFunil), 1],
+          [T('% da etapa anterior', '% of previous step'), (f) => funil.indexOf(f) ? pct(f.sessoes, funil[funil.indexOf(f) - 1].sessoes) : '—', 1],
+          [T('Tempo desde o passo anterior', 'Time from previous step'), (f) => { const t = L('tempo_etapas').find((x) => x.etapa === f.etapa);
+            return t ? T(`${seg(t.mediana_s)} (n ${num(t.n, 0)})`, `${seg(t.mediana_s)} (n ${num(t.n, 0)})`) : '—'; }, 1]],
           (f) => funil.indexOf(f) === pior ? 'queda' : '')),
-      funil.length < 2 ? '' : bloco('Funil por página de entrada', 'O mesmo funil separado pela página por onde a visita entrou: % das visitas que entraram por ali e chegaram em cada passo.',
-        tabela(entradasFunil, [['Entrou por', (en) => en], ...funil.map((f, i) => [f.etapa,
+      funil.length < 2 ? '' : bloco(T('Funil por página de entrada', 'Funnel by landing page'), T('O mesmo funil separado pela página por onde a visita entrou: % das visitas que entraram por ali e chegaram em cada passo.', 'The same funnel split by landing page: the share of visits from each page that reached each step.'),
+        tabela(entradasFunil, [[T('Entrou por', 'Landed on'), (en) => caminhoNome(en)], ...funil.map((f, i) => [f.etapa,
           (en) => i ? pct(celFunil(en, f.etapa), celFunil(en, funil[0].etapa)) : num(celFunil(en, f.etapa), 0), 1])])),
-      bloco('Formulário', `Até qual campo as visitas chegaram (só o nome do campo, nunca o que foi digitado). Pararam aqui = último campo de quem não converteu. Recusa = motivo da validação do navegador. Antes = "pararam aqui" no período anterior, só com ${BASE} ou mais em cada período (p.p. = pontos percentuais).`,
+      bloco(T('Formulário', 'Forms'), T(`Até qual campo as visitas chegaram (só o nome do campo, nunca o que foi digitado). Pararam aqui = último campo de quem não converteu. Recusa = motivo da validação do navegador. Antes = "pararam aqui" no período anterior, só com ${BASE} ou mais em cada período (p.p. = pontos percentuais).`, `How far visitors got in the form (field names only; typed values are never collected). Stopped here is the last field reached by visitors who did not convert. Error is the browser validation reason. Previous is the stopped-here rate in the previous period, only when both periods have at least ${BASE} observations (pp = percentage points).`),
         sugestoes.length ? h('ul', { className: 'sugestoes' }, sugestoes.map((t) => h('li', null, t)))
-          : L('campos').length ? h('p', { className: 'vazio' }, `Sem sugestão ainda: elas aparecem quando ${BASE} visitas chegam a um campo e 10% ou mais param nele.`) : '',
-        tabela(L('campos'), [['Página', (c) => c.caminho], ['Campo', (c) => c.campo], ['Chegaram', (c) => num(c.chegaram, 0), 1],
-          ['Pararam aqui', (c) => pct(c.pararam, c.chegaram), 1], ['Antes', comparar, 1], ['Erros', (c) => num(c.erros, 0), 1],
-          ['Recusa mais comum', (c) => { const e = recusa(c); return e ? `${recusaNome(e.erro)} (${pct(e.n, c.erros)})` : '—'; }]])),
-      bloco('Como chegaram ao funil', 'Visitas que entraram no funil: por qual página entraram no site, de onde vieram e quantas foram até o último passo.',
-        tabela(L('entradas_funil'), [['Entrou por', (x) => x.entrada], ['Veio de', (x) => x.origem], ['Visitas', (x) => num(x.sessoes, 0), 1],
-          ['Chegaram ao fim', (x) => pct(x.chegaram_ao_fim, x.sessoes), 1]]))],
+          : L('campos').length ? h('p', { className: 'vazio' }, T(`Sem sugestão ainda: elas aparecem quando ${BASE} visitas chegam a um campo e 10% ou mais param nele.`, `No suggestions yet: they appear when ${BASE} visits reach a field and at least 10% stop there.`)) : '',
+        tabela(L('campos'), [[T('Página', 'Page'), (c) => caminhoNome(c.caminho)], [T('Campo', 'Field'), (c) => c.campo], [T('Chegaram', 'Reached'), (c) => num(c.chegaram, 0), 1],
+          [T('Pararam aqui', 'Stopped here'), (c) => pct(c.pararam, c.chegaram), 1], [T('Antes', 'Previous'), comparar, 1], [T('Erros', 'Errors'), (c) => num(c.erros, 0), 1],
+          [T('Recusa mais comum', 'Most common error'), (c) => { const e = recusa(c); return e ? `${recusaNome(e.erro)} (${pct(e.n, c.erros)})` : '—'; }]])),
+      bloco(T('Como chegaram ao funil', 'Funnel entry points'), T('Visitas que entraram no funil: por qual página entraram no site, de onde vieram e quantas foram até o último passo.', 'Visits entering the funnel: landing page, source, and how many reached the final step.'),
+        tabela(L('entradas_funil'), [[T('Entrou por', 'Landed on'), (x) => caminhoNome(x.entrada)], [T('Veio de', 'Source'), (x) => meioNome(x.origem)], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1],
+          [T('Chegaram ao fim', 'Reached the end'), (x) => pct(x.chegaram_ao_fim, x.sessoes), 1]]))],
     campanhas: () => [abaCampanhas(projeto, per, n, feitas)],
     qualidade: () => [
-      bloco('Velocidade (Web Vitals)', `p75: 75% das visitas ficam neste valor ou melhor${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} amostras` : ''}. LCP: bom até 2,5 s. INP: bom até 200 ms. CLS: bom até 0,1.`,
+      bloco(T('Velocidade (Web Vitals)', 'Performance (Web Vitals)'), T(`p75: 75% das visitas ficam neste valor ou melhor${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} amostras` : ''}. LCP: bom até 2,5 s. INP: bom até 200 ms. CLS: bom até 0,1.`, `p75: 75% of visits are at or below this value${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} samples` : ''}. LCP: good up to 2.5 s. INP: good up to 200 ms. CLS: good up to 0.1.`),
         h('div', { className: 'cards' },
-          vit('LCP (conteúdo principal aparece)', v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000),
-          vit('INP (resposta ao toque/clique)', v.inp_p75_ms, ms(v.inp_p75_ms), 200, 500),
-          vit('CLS (a página "pula")', v.cls_p75, num(v.cls_p75, 3), 0.1, 0.25))),
-      bloco('Aparelho e rede', 'Rede = qualidade estimada da conexão (4g = boa, mesmo no wi-fi); "—" = navegador que não informa (Safari, Firefox). Velocidade em p75.',
-        tabela(L('por_aparelho'), [['Aparelho', (x) => x.dispositivo], ['Rede', (x) => x.rede], ['Visitas', (x) => num(x.sessoes, 0), 1],
-          ['Conversões', (x) => pct(x.conversoes, x.sessoes), 1], ['LCP', (x) => colorir(N(x.lcp_p75_ms), ms(x.lcp_p75_ms), 2500, 4000), 1],
+          vit(T('LCP (conteúdo principal aparece)', 'LCP (main content rendered)'), v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000),
+          vit(T('INP (resposta ao toque/clique)', 'INP (interaction response)'), v.inp_p75_ms, ms(v.inp_p75_ms), 200, 500),
+          vit(T('CLS (a página "pula")', 'CLS (page shift)'), v.cls_p75, num(v.cls_p75, 3), 0.1, 0.25))),
+      bloco(T('Aparelho e rede', 'Device and network'), T('Rede = qualidade estimada da conexão (4g = boa, mesmo no wi-fi); "—" = navegador que não informa (Safari, Firefox). Velocidade em p75.', 'Network is estimated connection quality (4G is considered good, including on Wi-Fi); "—" means the browser did not report it (Safari, Firefox). Speed is p75.'),
+        tabela(L('por_aparelho'), [[T('Aparelho', 'Device'), (x) => dispositivoNome(x.dispositivo)], [T('Rede', 'Network'), (x) => x.rede], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1],
+          [T('Conversões', 'Conversions'), (x) => pct(x.conversoes, x.sessoes), 1], ['LCP', (x) => colorir(N(x.lcp_p75_ms), ms(x.lcp_p75_ms), 2500, 4000), 1],
           ['INP', (x) => colorir(N(x.inp_p75_ms), ms(x.inp_p75_ms), 200, 500), 1], ['CLS', (x) => colorir(N(x.cls_p75), num(x.cls_p75, 3), 0.1, 0.25), 1]])),
       // largura total: 5 colunas e mensagens longas não cabem em meia tela
-      bloco('Erros no site', 'Erros de JavaScript e arquivos que não carregaram.',
-        tabela(L('erros'), [['Página', (e) => e.caminho], ['Erro', (e) => e.mensagem], ['Onde', (e) => e.fonte], ['Vezes', (e) => num(e.vezes, 0), 1],
-          ['Último', (e) => e.ultimo && !isNaN(new Date(e.ultimo)) ? new Date(e.ultimo).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—']]))],
+      bloco(T('Erros no site', 'Site errors'), T('Erros de JavaScript e arquivos que não carregaram.', 'JavaScript errors and files that failed to load.'),
+        tabela(L('erros'), [[T('Página', 'Page'), (e) => caminhoNome(e.caminho)], [T('Erro', 'Error'), (e) => e.mensagem], [T('Onde', 'Where'), (e) => e.fonte], [T('Vezes', 'Times'), (e) => num(e.vezes, 0), 1],
+          [T('Último', 'Last seen'), (e) => e.ultimo && !isNaN(new Date(e.ultimo)) ? new Date(e.ultimo).toLocaleString(LOC, { dateStyle: 'short', timeStyle: 'short' }) : '—']]))],
     mapa: () => [
-      bloco('Mapa de calor', 'Onde as pessoas clicam (inclusive fora de botões). Mais vermelho = mais cliques. Role o mapa para ver a página toda. O fundo é a página como está hoje: se ela mudou, os pontos podem não bater; se o fundo não rolar junto, atualize o telemetria.js do site.',
+      bloco(T('Mapa de calor', 'Heatmap'), T('Onde as pessoas clicam (inclusive fora de botões). Mais vermelho = mais cliques. Role o mapa para ver a página toda. O fundo é a página como está hoje: se ela mudou, os pontos podem não bater; se o fundo não rolar junto, atualize o telemetria.js do site.', 'Where people click, including outside buttons. Redder areas have more clicks. Scroll the map to see the full page. The background shows the current page; if it changed, the points may no longer line up. If the background does not scroll with the map, update the site telemetry.js.'),
         mapaCalor(r))]
   };
   const feitas = {};
@@ -506,11 +577,11 @@ async function carregar() {
     for (const link of $('abas').children) link.setAttribute('aria-current', link.hash === '#' + aba ? 'page' : 'false');
     $('abas').hidden = false;
     relatorio.replaceChildren(
-      h('p', { className: 'modo' + (pseudo ? ' pseudo' : '') }, h('strong', null, 'Modo: '),
-        pseudo ? `reconhece quem volta (${cfg.identificar === 'id' ? 'código no navegador' : 'impressão do aparelho'}), só de quem consentiu. "Quem volta" é só dessas pessoas, não de todo o público.`
-          : cfg.estrito ? 'privacidade máxima (estrito): anônimo, sem cookie e sem IP, sem fuso horário e sem qualidade da rede, só a língua do navegador. Fuso e rede ficam vazios no painel.'
-          : 'anônimo: sem cookie e sem IP; a mesma pessoa em dias diferentes conta de novo.',
-        desligado.length ? ` Desligado: ${desligado.join(', ')}.` : ''),
+      h('p', { className: 'modo' + (pseudo ? ' pseudo' : '') }, h('strong', null, T('Modo: ', 'Mode: ')),
+        pseudo ? T(`reconhece quem volta (${cfg.identificar === 'id' ? 'código no navegador' : 'impressão do aparelho'}), só de quem consentiu. "Quem volta" é só dessas pessoas, não de todo o público.`, `recognizes returning visitors (${cfg.identificar === 'id' ? 'browser ID' : 'device fingerprint'}), only for people who agreed. Returning visitors covers only those people, not the whole audience.`)
+          : cfg.estrito ? T('privacidade máxima (estrito): anônimo, sem cookie e sem IP, sem fuso horário e sem qualidade da rede, só a língua do navegador. Fuso e rede ficam vazios no painel.', 'maximum privacy (strict): anonymous, no cookies or IP, no time zone or network quality, and browser language only. Time zone and network fields are blank in the dashboard.')
+          : T('anônimo: sem cookie e sem IP; a mesma pessoa em dias diferentes conta de novo.', 'anonymous: no cookies or IP; the same person is counted again on different days.'),
+        desligado.length ? T(` Desligado: ${desligado.join(', ')}.`, ` Off: ${desligado.join(', ')}.`) : ''),
       ...(feitas[aba] ??= abas[aba]().flat()));
   };
   desenhar();
@@ -520,9 +591,9 @@ async function carregar() {
 const LARGURA = { celular: 390, tablet: 820, computador: 1280 }, ALTURA = { celular: 844, tablet: 1180, computador: 800 };   // tela típica de cada aparelho
 function mapaCalor(r) {
   const alts = [...(r.alturas || [])].sort((a, b) => N(b.cliques) - N(a.cliques)), celulas = r.mapa_calor || [];
-  if (!alts.length) return h('p', { className: 'vazio' }, 'Nada ainda.');
-  const sel = h('select', { title: 'Página e aparelho' }, alts.map((a, i) =>
-    h('option', { value: i, textContent: `${a.caminho} · ${a.disp} (${num(a.cliques, 0)} cliques)` })));
+  if (!alts.length) return h('p', { className: 'vazio' }, T('Nada ainda.', 'Nothing yet.'));
+  const sel = h('select', { title: T('Página e aparelho', 'Page and device') }, alts.map((a, i) =>
+    h('option', { value: i, textContent: `${caminhoNome(a.caminho)} · ${dispositivoNome(a.disp)} (${num(a.cliques, 0)} ${T('cliques', 'clicks')})` })));
   const rolagem = h('div', { className: 'mapa-rolagem' });
   // O site abre numa moldura do tamanho de uma tela (topo de "tela cheia" fica do tamanho certo) e rola junto com o mapa:
   // o painel pede a rolagem ao telemetria.js da página (?mapa; o telemetria=off não deixa contar a visita). Os pontos são redesenhados a cada rolagem.
@@ -532,12 +603,12 @@ function mapaCalor(r) {
     const tela = h('canvas', { width: W, height: V }), caixa = h('div', { className: 'mapa', style: `width:${W}px;height:${V}px` });
     let f = null;
     if (r.site) {
-      f = h('iframe', { src: r.site + a.caminho + '?telemetria=off&mapa', tabIndex: -1, title: 'Página do site, de fundo',
+      f = h('iframe', { src: r.site + a.caminho + '?telemetria=off&mapa', tabIndex: -1, title: T('Página do site, de fundo', 'Site page background'),
         style: `width:${larg}px;height:${alto}px;transform:scale(${esc})` });
       f.setAttribute('sandbox', 'allow-scripts allow-same-origin');
       caixa.append(f);
     }
-    else caixa.append(h('p', { className: 'vazio', style: 'position:absolute;margin:8px' }, 'Sem o endereço do site nos domínios permitidos: só os pontos.'));
+    else caixa.append(h('p', { className: 'vazio', style: 'position:absolute;margin:8px' }, T('Sem o endereço do site nos domínios permitidos: só os pontos.', 'The site URL is not in the allowed domains: showing points only.')));
     caixa.append(tela);
     const ctx = tela.getContext('2d'), daqui = celulas.filter((c) => c.caminho === a.caminho && c.disp === a.disp);
     const max = Math.max(1, ...daqui.map((c) => N(c.n) || 0)), raio = Math.max(10, 24 * esc);
@@ -698,12 +769,12 @@ function baixarArquivo(nome, blob) {
 function linksCurtos(site, paginas) {
   const ent = (props) => h('input', { required: true, maxLength: 100, autocomplete: 'off', ...props });
   const onde = h('select', { name: 'onde' }, ONDE.map(([t], i) => h('option', { value: i }, t)));
-  const nome = ent({ name: 'nome', maxLength: 40, pattern: '[a-z0-9][a-z0-9\\-]*', title: 'Letras minúsculas, números e hífen' });
-  const destino = ent({ name: 'destino', value: site ? '/' : '', placeholder: site ? '/agendar' : 'https://seusite.com.br/agendar' });
+  const nome = ent({ name: 'nome', maxLength: 40, pattern: '[a-z0-9][a-z0-9\\-]*', title: T('Letras minúsculas, números e hífen', 'Lowercase letters, numbers, and hyphens') });
+  const destino = ent({ name: 'destino', value: site ? '/' : '', placeholder: site ? T('/agendar', '/schedule') : T('https://seusite.com.br/agendar', 'https://example.com/schedule') });
   destino.setAttribute('list', 'links-paginas');
   const fonte = ent({ name: 'fonte' }), meio = ent({ name: 'meio' }), campanha = ent({ name: 'campanha' });
-  const detalhes = h('details', null, h('summary', null, 'Fonte, meio e campanha (como aparece no painel)'),
-    h('div', null, h('label', null, 'Fonte', fonte), h('label', null, 'Meio', meio), h('label', null, 'Campanha', campanha)));
+  const detalhes = h('details', null, h('summary', null, T('Fonte, meio e campanha (como aparece no painel)', 'Source, medium, and campaign (as shown in the dashboard)')),
+    h('div', null, h('label', null, T('Fonte', 'Source'), fonte), h('label', null, T('Meio', 'Medium'), meio), h('label', null, T('Campanha', 'Campaign'), campanha)));
   const preencher = () => {
     const [, n, f, m, c] = ONDE[onde.value];
     nome.value = n; fonte.value = f; meio.value = m; campanha.value = c;
@@ -713,50 +784,50 @@ function linksCurtos(site, paginas) {
   nome.oninput = () => { nome.value = nome.value.toLowerCase().replace(/[^a-z0-9-]/g, ''); };
   const resultado = h('div', { className: 'resultado', role: 'status' });
   const form = h('form', null,
-    h('label', null, 'Onde você vai divulgar', onde),
-    h('label', null, 'Página que o link abre', destino, h('datalist', { id: 'links-paginas' }, paginas.slice(0, 50).map((p) => h('option', { value: p })))),
-    h('label', null, `Nome do link (${site ? site.replace(/^https?:\/\//, '') : 'seusite.com.br'}/…)`, nome),
-    h('button', { type: 'submit' }, 'Criar link'), detalhes);
+    h('label', null, T('Onde você vai divulgar', 'Where will you share it?'), onde),
+    h('label', null, T('Página que o link abre', 'Landing page'), destino, h('datalist', { id: 'links-paginas' }, paginas.slice(0, 50).map((p) => h('option', { value: p, textContent: caminhoNome(p) })))),
+    h('label', null, T(`Nome do link (${site ? site.replace(/^https?:\/\//, '') : 'seusite.com.br'}/…)`, `Link name (${site ? site.replace(/^https?:\/\//, '') : 'example.com'}/…)`), nome),
+    h('button', { type: 'submit' }, T('Criar link', 'Create link')), detalhes);
   const copiar = (texto) => h('button', { type: 'button', onclick: async (e) => {
-    try { await navigator.clipboard.writeText(texto); e.target.textContent = 'Copiado'; } catch (_) { e.target.textContent = 'Selecione e copie'; }
-  } }, 'Copiar');
+    try { await navigator.clipboard.writeText(texto); e.target.textContent = T('Copiado', 'Copied'); } catch (_) { e.target.textContent = T('Selecione e copie', 'Select and copy'); }
+  } }, T('Copiar', 'Copy'));
   form.onsubmit = (e) => {
     e.preventDefault();
     let alvo;
     try { alvo = new URL(destino.value.trim().replace(/^(?![a-z]+:|\/)/i, '/'), site || undefined); } catch (_) {}
     if (!alvo || !/^https?:$/.test(alvo.protocol)) {
-      return resultado.replaceChildren(h('p', { className: 'ruim' }, 'Escreva o endereço completo da página, ex.: https://seusite.com.br/agendar'));
+      return resultado.replaceChildren(h('p', { className: 'ruim' }, T('Escreva o endereço completo da página, ex.: https://seusite.com.br/agendar', 'Enter the full page URL, for example: https://example.com/schedule')));
     }
     const base = site || alvo.origin;
     for (const [k, v] of [['utm_source', fonte], ['utm_medium', meio], ['utm_campaign', campanha]]) alvo.searchParams.set(k, v.value.trim());
     const caminho = alvo.pathname + alvo.search + alvo.hash, completo = base + caminho, curto = base + '/' + nome.value;
     const baixar = h('button', { type: 'button', className: 'principal', onclick: async () => {
-      baixar.disabled = true; baixar.textContent = 'Preparando…';
+      baixar.disabled = true; baixar.textContent = T('Preparando…', 'Preparing…');
       let doc = null;   // a prévia vem da página de destino, se o site deixar ler (GitHub Pages, Netlify com CORS…)
       try { const resp = await fetch(base + alvo.pathname, { signal: AbortSignal.timeout(5000) }); if (resp.ok) doc = new DOMParser().parseFromString(await resp.text(), 'text/html'); } catch (_) {}
       baixarArquivo(nome.value + '.html', new Blob([paginaLinkCurto(caminho, doc)], { type: 'text/html' }));
-      baixar.disabled = false; baixar.textContent = 'Baixar de novo';
-      aviso.textContent = doc ? 'A prévia do link (título, descrição e imagem) é a mesma da página de destino.' :
-        'Não deu para ler a página de destino daqui: o link funciona, mas sem prévia ao ser colado no WhatsApp ou no Instagram.';
-    } }, `Baixar ${nome.value}.html`);
+      baixar.disabled = false; baixar.textContent = T('Baixar de novo', 'Download again');
+      aviso.textContent = doc ? T('A prévia do link (título, descrição e imagem) é a mesma da página de destino.', 'The link preview (title, description, and image) matches the destination page.') :
+        T('Não deu para ler a página de destino daqui: o link funciona, mas sem prévia ao ser colado no WhatsApp ou no Instagram.', 'The destination page could not be read. The link still works, but will not show a preview when shared on WhatsApp or Instagram.');
+    } }, T(`Baixar ${nome.value}.html`, `Download ${nome.value}.html`));
     const aviso = h('small', null);
     // QR do link completo: funciona assim que for impresso, sem depender do arquivo do link curto estar no site
     const qr = qrMatriz(completo), arq = 'qrcode-' + (nome.value || 'link');
     const tela = qrCanvas(qr, 180);
-    tela.setAttribute('role', 'img'); tela.setAttribute('aria-label', 'QR code do link completo');
+    tela.setAttribute('role', 'img'); tela.setAttribute('aria-label', T('QR code do link completo', 'QR code for the full link'));
     resultado.replaceChildren(
-      h('div', null, h('strong', null, 'Link completo, já funciona: '), h('code', null, completo), copiar(completo)),
-      h('div', null, h('strong', null, 'Link curto: '), h('code', null, curto.replace(/^https?:\/\//, '')), copiar(curto)),
-      h('div', null, baixar, h('span', { className: 'dica' }, `Coloque o arquivo na pasta principal do site (junto do index.html) e publique. Aí ${curto.replace(/^https?:\/\//, '')} passa a funcionar.`)),
+      h('div', null, h('strong', null, T('Link completo, já funciona: ', 'Full link, ready to use: ')), h('code', null, completo), copiar(completo)),
+      h('div', null, h('strong', null, T('Link curto: ', 'Short link: ')), h('code', null, curto.replace(/^https?:\/\//, '')), copiar(curto)),
+      h('div', null, baixar, h('span', { className: 'dica' }, T(`Coloque o arquivo na pasta principal do site (junto do index.html) e publique. Aí ${curto.replace(/^https?:\/\//, '')} passa a funcionar.`, `Put the file in your site's root folder (next to index.html) and publish it. Then ${curto.replace(/^https?:\/\//, '')} will work.`))),
       aviso,
       h('div', { className: 'qr' }, tela, h('div', null, h('strong', null, 'QR code'),
-        h('span', { className: 'dica' }, 'Abre o link completo. Para impressos (cartão, panfleto, vitrine), escolha "QR code impresso" acima para separar essas visitas no painel. Imprima com pelo menos 2 cm de lado.'),
+        h('span', { className: 'dica' }, T('Abre o link completo. Para impressos (cartão, panfleto, vitrine), escolha "QR code impresso" acima para separar essas visitas no painel. Imprima com pelo menos 2 cm de lado.', 'Opens the full link. For printed materials (cards, flyers, storefronts), choose "Printed QR code" above to separate those visits in the dashboard. Print at least 2 cm wide.')),
         h('div', null,
-          h('button', { type: 'button', onclick: () => qrCanvas(qr, 1200).toBlob((b) => baixarArquivo(arq + '.png', b)) }, 'Baixar PNG'),
-          h('button', { type: 'button', onclick: () => baixarArquivo(arq + '.svg', new Blob([qrSvg(qr)], { type: 'image/svg+xml' })) }, 'Baixar SVG (gráfica)')))));
+          h('button', { type: 'button', onclick: () => qrCanvas(qr, 1200).toBlob((b) => baixarArquivo(arq + '.png', b)) }, T('Baixar PNG', 'Download PNG')),
+          h('button', { type: 'button', onclick: () => baixarArquivo(arq + '.svg', new Blob([qrSvg(qr)], { type: 'image/svg+xml' })) }, T('Baixar SVG (gráfica)', 'Download SVG (print)'))))));
   };
-  return h('section', { className: 'links' }, h('h2', null, 'Links de divulgação'),
-    h('p', { className: 'dica' }, 'Para o painel saber de onde veio cada visita, divulgue um link diferente em cada lugar. O link completo funciona na hora; o curto fica bonito na bio e nos stories e leva ao mesmo lugar.'),
+  return h('section', { className: 'links' }, h('h2', null, T('Links de divulgação', 'Promotion links')),
+    h('p', { className: 'dica' }, T('Para o painel saber de onde veio cada visita, divulgue um link diferente em cada lugar. O link completo funciona na hora; o curto fica bonito na bio e nos stories e leva ao mesmo lugar.', 'To see where each visit came from, share a different link in each place. The full link works immediately; the short link looks cleaner in bios and stories and leads to the same page.')),
     form, resultado);
 }
 
@@ -784,35 +855,35 @@ function gerarDemo() {
       { fonte: 'facebook', meio: 'social', sessoes: 480, visitantes: 430, conversoes: 6 }, { fonte: 'chatgpt', meio: 'ia', sessoes: 310, visitantes: 290, conversoes: 7 },
       { fonte: 'g1.globo.com', meio: 'indicacao', sessoes: 240, visitantes: 225, conversoes: 2 }],
     campanhas: [{ campanha: 'black-friday', fonte: 'instagram', sessoes: 640, conversoes: 21 }, { campanha: 'black-friday', fonte: 'newsletter', sessoes: 380, conversoes: 22 },
-      { campanha: 'frete-gratis', fonte: 'facebook', sessoes: 210, conversoes: 3 }],
+      { campanha: T('frete-gratis', 'free-shipping'), fonte: 'facebook', sessoes: 210, conversoes: 3 }],
     dispositivos: [{ dispositivo: 'celular', sistema: 'Android', navegador: 'Chrome', sessoes: 3400 }, { dispositivo: 'celular', sistema: 'iOS', navegador: 'Safari', sessoes: 1900 },
       { dispositivo: 'computador', sistema: 'Windows', navegador: 'Chrome', sessoes: 1700 }, { dispositivo: 'computador', sistema: 'macOS', navegador: 'Safari', sessoes: 540 },
       { dispositivo: 'computador', sistema: 'Windows', navegador: 'Edge', sessoes: 330 }, { dispositivo: 'tablet', sistema: 'iOS', navegador: 'Safari', sessoes: 130 }],
     paginas: [
       { caminho: '/', visualizacoes: 7200, sessoes: 6100, visitantes: 5200, tempo_medio_s: 38, rolagem_media: 54, saidas: 1900, taxa_saida: 26.4, lcp_p75_ms: 2100, inp_p75_ms: 150, cls_p75: 0.04, carga_p75_ms: 2600 },
-      { caminho: '/produtos', visualizacoes: 5400, sessoes: 3900, visitantes: 3300, tempo_medio_s: 71, rolagem_media: 68, saidas: 1100, taxa_saida: 20.4, lcp_p75_ms: 3300, inp_p75_ms: 260, cls_p75: 0.12, carga_p75_ms: 3900 },
-      { caminho: '/produtos/camiseta-basica', visualizacoes: 3100, sessoes: 2400, visitantes: 2100, tempo_medio_s: 92, rolagem_media: 77, saidas: 800, taxa_saida: 25.8, lcp_p75_ms: 4300, inp_p75_ms: 540, cls_p75: 0.31, carga_p75_ms: 5000 },
-      { caminho: '/carrinho', visualizacoes: 1500, sessoes: 1300, visitantes: 1150, tempo_medio_s: 64, rolagem_media: 49, saidas: 640, taxa_saida: 42.7, lcp_p75_ms: 1900, inp_p75_ms: 120, cls_p75: 0.02, carga_p75_ms: 2200 },
-      { caminho: '/contato', visualizacoes: 900, sessoes: 820, visitantes: 760, tempo_medio_s: 45, rolagem_media: null, saidas: 600, taxa_saida: 66.7, lcp_p75_ms: null, inp_p75_ms: null, cls_p75: null, carga_p75_ms: null }],
+      { caminho: T('/produtos', '/products'), visualizacoes: 5400, sessoes: 3900, visitantes: 3300, tempo_medio_s: 71, rolagem_media: 68, saidas: 1100, taxa_saida: 20.4, lcp_p75_ms: 3300, inp_p75_ms: 260, cls_p75: 0.12, carga_p75_ms: 3900 },
+      { caminho: T('/produtos/camiseta-basica', '/products/basic-shirt'), visualizacoes: 3100, sessoes: 2400, visitantes: 2100, tempo_medio_s: 92, rolagem_media: 77, saidas: 800, taxa_saida: 25.8, lcp_p75_ms: 4300, inp_p75_ms: 540, cls_p75: 0.31, carga_p75_ms: 5000 },
+      { caminho: T('/carrinho', '/cart'), visualizacoes: 1500, sessoes: 1300, visitantes: 1150, tempo_medio_s: 64, rolagem_media: 49, saidas: 640, taxa_saida: 42.7, lcp_p75_ms: 1900, inp_p75_ms: 120, cls_p75: 0.02, carga_p75_ms: 2200 },
+      { caminho: T('/contato', '/contact'), visualizacoes: 900, sessoes: 820, visitantes: 760, tempo_medio_s: 45, rolagem_media: null, saidas: 600, taxa_saida: 66.7, lcp_p75_ms: null, inp_p75_ms: null, cls_p75: null, carga_p75_ms: null }],
     vitals: { lcp_p75_ms: 2900, inp_p75_ms: 230, cls_p75: 0.08, amostras: 5120 },
-    secoes: [['/', 'topo', 100, 9], ['/', 'destaques', 71, 14], ['/', 'depoimentos', 33, 7], ['/produtos/camiseta-basica', 'fotos', 96, 22],
-      ['/produtos/camiseta-basica', 'tabela de medidas', 41, 18]].map(([caminho, secao, alcance, tempo_medio_s]) => {
+    secoes: [['/', T('topo', 'top'), 100, 9], ['/', T('destaques', 'highlights'), 71, 14], ['/', T('depoimentos', 'testimonials'), 33, 7], [T('/produtos/camiseta-basica', '/products/basic-shirt'), T('fotos', 'photos'), 96, 22],
+      [T('/produtos/camiseta-basica', '/products/basic-shirt'), T('tabela de medidas', 'size chart'), 41, 18]].map(([caminho, secao, alcance, tempo_medio_s]) => {
       const aberturas = caminho === '/' ? 7200 : 3100;
       return { caminho, secao, alcance, tempo_medio_s, aberturas, viram: Math.round(aberturas * alcance / 100) };
     }),
-    entradas: [{ entrada: '/', sessoes: 4100, conversoes: 61 }, { entrada: '/produtos/camiseta-basica', sessoes: 2300, conversoes: 88 },
-      { entrada: '/produtos', sessoes: 1700, conversoes: 39 }, { entrada: '/contato', sessoes: 600, conversoes: 8 }],
+    entradas: [{ entrada: '/', sessoes: 4100, conversoes: 61 }, { entrada: T('/produtos/camiseta-basica', '/products/basic-shirt'), sessoes: 2300, conversoes: 88 },
+      { entrada: T('/produtos', '/products'), sessoes: 1700, conversoes: 39 }, { entrada: T('/contato', '/contact'), sessoes: 600, conversoes: 8 }],
     por_aparelho: [
       { dispositivo: 'celular', rede: '4g', sessoes: 3400, conversoes: 70, lcp_p75_ms: 2700, inp_p75_ms: 210, cls_p75: 0.09, amostras: 2900 },
       { dispositivo: 'computador', rede: '4g', sessoes: 2570, conversoes: 74, lcp_p75_ms: 1800, inp_p75_ms: 110, cls_p75: 0.03, amostras: 2100 },
       { dispositivo: 'celular', rede: '—', sessoes: 1900, conversoes: 41, lcp_p75_ms: 2400, inp_p75_ms: 180, cls_p75: 0.06, amostras: 1500 },
       { dispositivo: 'celular', rede: '3g', sessoes: 420, conversoes: 3, lcp_p75_ms: 5200, inp_p75_ms: 380, cls_p75: 0.11, amostras: 380 },
       { dispositivo: 'tablet', rede: '4g', sessoes: 25, conversoes: 1, lcp_p75_ms: 2200, inp_p75_ms: 150, cls_p75: 0.04, amostras: 20 }],
-    funil_por_entrada: [['/', 4100, [0.45, 0.12, 0.05, 0.012]], ['/produtos/camiseta-basica', 2300, [0.9, 0.3, 0.15, 0.035]], ['/produtos', 1700, [0.8, 0.22, 0.1, 0.02]]]
-      .flatMap(([entrada, n, t]) => [{ entrada, etapa: 'visitou o site', ordem: 0, sessoes: n },
-        ...['viu um produto', 'adicionou ao carrinho', 'iniciou o pagamento', 'comprou'].map((etapa, i) => ({ entrada, etapa, ordem: i + 1, sessoes: Math.round(n * t[i]) }))]),
-    tempo_etapas: [{ etapa: 'viu um produto', mediana_s: 24, n: 3900 }, { etapa: 'adicionou ao carrinho', mediana_s: 95, n: 1300 },
-      { etapa: 'iniciou o pagamento', mediana_s: 140, n: 620 }, { etapa: 'comprou', mediana_s: 210, n: 118 }],
+    funil_por_entrada: [['/', 4100, [0.45, 0.12, 0.05, 0.012]], [T('/produtos/camiseta-basica', '/products/basic-shirt'), 2300, [0.9, 0.3, 0.15, 0.035]], [T('/produtos', '/products'), 1700, [0.8, 0.22, 0.1, 0.02]]]
+      .flatMap(([entrada, n, t]) => [{ entrada, etapa: T('visitou o site', 'visited the site'), ordem: 0, sessoes: n },
+        ...[T('viu um produto', 'viewed a product'), T('adicionou ao carrinho', 'added to cart'), T('iniciou o pagamento', 'started checkout'), T('comprou', 'purchased')].map((etapa, i) => ({ entrada, etapa, ordem: i + 1, sessoes: Math.round(n * t[i]) }))]),
+    tempo_etapas: [{ etapa: T('viu um produto', 'viewed a product'), mediana_s: 24, n: 3900 }, { etapa: T('adicionou ao carrinho', 'added to cart'), mediana_s: 95, n: 1300 },
+      { etapa: T('iniciou o pagamento', 'started checkout'), mediana_s: 140, n: 620 }, { etapa: T('comprou', 'purchased'), mediana_s: 210, n: 118 }],
     config: {}, site: null,
     localidade: [{ fuso: 'America/Sao_Paulo', idioma: 'pt-BR', sessoes: 7400, conversoes: 170 }, { fuso: 'America/Manaus', idioma: 'pt-BR', sessoes: 520, conversoes: 9 },
       { fuso: 'America/Recife', idioma: 'pt-BR', sessoes: 610, conversoes: 11 }, { fuso: 'Europe/Lisbon', idioma: 'pt-PT', sessoes: 140, conversoes: 2 }, { fuso: 'America/Sao_Paulo', idioma: 'en-US', sessoes: 90, conversoes: 1 }],
@@ -827,8 +898,8 @@ function gerarDemo() {
       }
       return Object.values(m);
     })(),
-    eventos_props: [{ nome: 'cupom_aplicado', campo: 'codigo', valor: 'BLACK10', vezes: 160, sessoes: 158 }, { nome: 'cupom_aplicado', campo: 'codigo', valor: 'FRETE', vezes: 50, sessoes: 47 },
-      { nome: 'newsletter_inscricao', campo: 'local', valor: 'rodapé', vezes: 96, sessoes: 96 }],
+    eventos_props: [{ nome: T('cupom_aplicado', 'coupon_applied'), campo: T('codigo', 'code'), valor: 'BLACK10', vezes: 160, sessoes: 158 }, { nome: T('cupom_aplicado', 'coupon_applied'), campo: T('codigo', 'code'), valor: T('FRETE', 'SHIPPING'), vezes: 50, sessoes: 47 },
+      { nome: T('newsletter_inscricao', 'newsletter_signup'), campo: T('local', 'location'), valor: T('rodapé', 'footer'), vezes: 96, sessoes: 96 }],
     campos: [{ caminho: '/carrinho', campo: 'cep', chegaram: 610, erros: 45, pararam: 60 }, { caminho: '/carrinho', campo: 'email', chegaram: 580, erros: 120, pararam: 90 },
       { caminho: '/carrinho', campo: 'telefone', chegaram: 470, erros: 12, pararam: 140 }, { caminho: '/carrinho', campo: 'cartao', chegaram: 300, erros: 85, pararam: 160 }],
     campos_anterior: [{ caminho: '/carrinho', campo: 'cep', chegaram: 560, erros: 40, pararam: 55 }, { caminho: '/carrinho', campo: 'email', chegaram: 540, erros: 90, pararam: 70 },
@@ -839,32 +910,33 @@ function gerarDemo() {
       { caminho: '/carrinho', campo: 'telefone', erro: 'patternMismatch', n: 12 }],
     cliques: [{ caminho: '/', alvo: 'Ver produtos', cliques: 2100, sessoes: 1800 }, { caminho: '/produtos/camiseta-basica', alvo: 'Comprar', cliques: 1250, sessoes: 1100 },
       { caminho: '/', alvo: 'WhatsApp', destino: 'wa.me', cliques: 760, sessoes: 640 }, { caminho: '/carrinho', alvo: 'Finalizar compra', cliques: 560, sessoes: 520 }],
-    nunca_clicados: [{ caminho: '/', alvo: 'Blog' }, { caminho: '/produtos', alvo: 'Ordenar por avaliação' }],
-    funil: [{ etapa: 'visitou o site', ordem: 0, sessoes }, { etapa: 'viu um produto', ordem: 1, sessoes: 3900 }, { etapa: 'adicionou ao carrinho', ordem: 2, sessoes: 1300 },
-      { etapa: 'iniciou o pagamento', ordem: 3, sessoes: 620 }, { etapa: 'comprou', ordem: 4, sessoes: 118 }],
+    nunca_clicados: [{ caminho: '/', alvo: 'Blog' }, { caminho: '/produtos', alvo: T('Ordenar por avaliação', 'Sort by rating') }],
+    funil: [{ etapa: T('visitou o site', 'visited the site'), ordem: 0, sessoes }, { etapa: T('viu um produto', 'viewed a product'), ordem: 1, sessoes: 3900 }, { etapa: T('adicionou ao carrinho', 'added to cart'), ordem: 2, sessoes: 1300 },
+      { etapa: T('iniciou o pagamento', 'started checkout'), ordem: 3, sessoes: 620 }, { etapa: T('comprou', 'purchased'), ordem: 4, sessoes: 118 }],
     entradas_funil: [{ entrada: '/', origem: 'google', sessoes: 760, chegaram_ao_fim: 41 }, { entrada: '/produtos/camiseta-basica', origem: 'instagram', sessoes: 520, chegaram_ao_fim: 38 },
       { entrada: '/produtos', origem: 'direto', sessoes: 340, chegaram_ao_fim: 39 }],
-    goals: [{ nome: 'Compra concluída', vezes: 118, sessoes: 112, taxa: 112 / sessoes * 100, valor: 18432.9 }, { nome: 'Pediu orçamento', vezes: 54, sessoes: 49, taxa: 49 / sessoes * 100, valor: null },
-      { nome: 'Clicou no WhatsApp', vezes: 310, sessoes: 280, taxa: 280 / sessoes * 100, valor: null }],
-    eventos: [{ nome: 'adicionou_ao_carrinho', vezes: 1480, sessoes: 1300 }, { nome: 'cupom_aplicado', vezes: 210, sessoes: 205 }, { nome: 'newsletter_inscricao', vezes: 96, sessoes: 96 }],
+    goals: [{ nome: T('Compra concluída', 'Purchase completed'), vezes: 118, sessoes: 112, taxa: 112 / sessoes * 100, valor: 18432.9 }, { nome: T('Pediu orçamento', 'Requested a quote'), vezes: 54, sessoes: 49, taxa: 49 / sessoes * 100, valor: null },
+      { nome: T('Clicou no WhatsApp', 'Clicked WhatsApp'), vezes: 310, sessoes: 280, taxa: 280 / sessoes * 100, valor: null }],
+    eventos: [{ nome: T('adicionou_ao_carrinho', 'added_to_cart'), vezes: 1480, sessoes: 1300 }, { nome: T('cupom_aplicado', 'coupon_applied'), vezes: 210, sessoes: 205 }, { nome: T('newsletter_inscricao', 'newsletter_signup'), vezes: 96, sessoes: 96 }],
     erros: [{ caminho: '/produtos/camiseta-basica', mensagem: "Cannot read properties of undefined (reading 'preco')", fonte: '/js/produto.js:88', vezes: 37, sessoes: 31, ultimo: iso(0, 9) },
       { caminho: '/', mensagem: 'Falha ao carregar /img/banner-natal.webp', fonte: '/img/banner-natal.webp', vezes: 12, sessoes: 12, ultimo: iso(2, 15) }],
     atribuicao: (() => {
       const dia = (delta) => { const d = new Date(hoje); d.setDate(d.getDate() + delta); return dataIso(d); };
       return {
         atribuicao: {
-          conversoes: ['Compra concluída', 'Pediu orçamento'],
-          receita: { tipo: 'liquida', unidade: 'venda', base: 'Pedido pago sem frete' },
-          estagios: ['contato', 'qualificado', 'proposta', 'fechado', 'perdido'],
-          motivos_perda: ['Preço', 'Prazo', 'Sem resposta', 'Concorrente'],
+          conversoes: [T('Compra concluída', 'Purchase completed'), T('Pediu orçamento', 'Requested a quote')],
+          receita: { tipo: 'liquida', unidade: 'venda', base: T('Pedido pago sem frete', 'Paid order excluding shipping'), moeda: 'BRL' },
+          estagios: ['contato', 'qualificado', 'proposta', T('fechado', 'closed'), T('perdido', 'lost')],
+          motivos_perda: [T('Preço', 'Price'), T('Prazo', 'Timing'), T('Sem resposta', 'No response'), T('Concorrente', 'Competitor')],
           maturacao_percentil: 80
         },
         guardar_atribuicao_dias: 730,
+        negocios: { recebido_em: dia(-1) + 'T13:00:00Z', completo_desde: dia(-90), completo_ate: dia(0) },
         campanhas: [
           { id: 1, canal: 'social', nome: 'Black Friday Instagram', utm_campaign: 'black-friday', proxy: '/ig', inicio: dia(-40), fim: dia(-10), contatos: 40 },
-          { id: 2, canal: 'busca', nome: 'Frete grátis busca', utm_campaign: 'frete-gratis', proxy: 'cupom FRETE', inicio: dia(-20), fim: null, contatos: 14 },
+          { id: 2, canal: 'busca', nome: T('Frete grátis busca', 'Free shipping search'), utm_campaign: 'frete-gratis', proxy: T('cupom FRETE', 'FREESHIP code'), inicio: dia(-20), fim: null, contatos: 14 },
           { id: 3, canal: 'offline', nome: 'Vitrine QR Code', utm_campaign: 'qrcode', proxy: 'QR vitrine', inicio: dia(-25), fim: null, contatos: 0 },
-          { id: 4, canal: 'direto', nome: 'Newsletter quinzenal', utm_campaign: 'newsletter', proxy: null, inicio: dia(-15), fim: null, contatos: 24 }
+      { id: 4, canal: 'direto', nome: T('Newsletter quinzenal', 'Biweekly newsletter'), utm_campaign: 'newsletter', proxy: null, inicio: dia(-15), fim: null, contatos: 24 }
         ],
         investimentos: [
           { id: 1, campanha: 1, inicio: dia(-40), fim: dia(-10), valor: 1200, lancado_por: 'Marketing', lancado_em: iso(40, 10), motivo: null, substituido_por: 2 },
@@ -877,58 +949,85 @@ function gerarDemo() {
     campanhas_roi: (() => {
       const dia = (delta) => { const d = new Date(hoje); d.setDate(d.getDate() + delta); return dataIso(d); };
       return {
+        moeda: 'BRL',
         periodo: { desde: dia(-29), ate: dia(0) },
         cobertura: { estado: 'completa', desde: dia(-180), metas: true },
         contatos_configurados: true,
         campanhas: [
           { id: 1, nome: 'Black Friday Instagram', canal: 'social', utm_campaign: 'black-friday', proxy: '/ig',
             inicio: dia(-40), fim: dia(-10), visitas: 640, contatos: 40, contatos_pos_campanha: 5,
-            investimento: 1000, rateado: true, custo_por_contato: 25 },
-          { id: 2, nome: 'Frete grátis busca', canal: 'busca', utm_campaign: 'frete-gratis', proxy: 'cupom FRETE',
+            investimento: 1000, rateado: true, custo_por_contato: 25,
+            fechamentos: 4, receita: 12000, perdidos: 6, abertos: 9, assistidos: { negocios: 1, receita: 3000 },
+            taxa_fechamento: 0.4, custo_por_ganho: 250, retorno: 12, incerto: { taxa_fechamento: true, custo_por_contato: false, custo_por_ganho: true, retorno: true } },
+          { id: 2, nome: T('Frete grátis busca', 'Free shipping search'), canal: 'busca', utm_campaign: 'frete-gratis', proxy: T('cupom FRETE', 'FREESHIP code'),
             inicio: dia(-20), fim: null, visitas: 210, contatos: 14, contatos_pos_campanha: 0,
-            investimento: 630, rateado: true, custo_por_contato: 45 },
+            investimento: 630, rateado: true, custo_por_contato: 45,
+            fechamentos: 2, receita: 5400, perdidos: 3, abertos: 5, assistidos: { negocios: 0, receita: 0 },
+            taxa_fechamento: 0.4, custo_por_ganho: 315, retorno: 8.57, incerto: { taxa_fechamento: true, custo_por_contato: true, custo_por_ganho: true, retorno: true } },
           { id: 3, nome: 'Vitrine QR Code', canal: 'offline', utm_campaign: 'qrcode', proxy: 'QR vitrine',
             inicio: dia(-25), fim: null, visitas: 95, contatos: 0, contatos_pos_campanha: 0,
-            investimento: 270, rateado: false, custo_por_contato: null },
-          { id: 4, nome: 'Newsletter quinzenal', canal: 'direto', utm_campaign: 'newsletter', proxy: null,
+            investimento: 270, rateado: false, custo_por_contato: null,
+            fechamentos: 0, receita: 0, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 },
+            taxa_fechamento: null, custo_por_ganho: null, retorno: 0, incerto: { taxa_fechamento: true, custo_por_contato: true, custo_por_ganho: true, retorno: true } },
+          { id: 4, nome: T('Newsletter quinzenal', 'Biweekly newsletter'), canal: 'direto', utm_campaign: 'newsletter', proxy: null,
             inicio: dia(-15), fim: null, visitas: 420, contatos: 24, contatos_pos_campanha: 0,
-            investimento: 0, rateado: false, custo_por_contato: 0 }
+            investimento: 0, rateado: false, custo_por_contato: 0,
+            fechamentos: 1, receita: 800, perdidos: 2, abertos: 0, assistidos: { negocios: 1, receita: 1500 },
+            taxa_fechamento: 1 / 3, custo_por_ganho: 0, retorno: null, incerto: { taxa_fechamento: true, custo_por_contato: true, custo_por_ganho: true, retorno: true } }
         ],
-        total: { visitas: 1365, contatos: 78, contatos_pos_campanha: 5, investimento: 1900, custo_por_contato: 24.36 },
+        total: { visitas: 1365, contatos: 78, contatos_pos_campanha: 5, investimento: 1900, custo_por_contato: 24.36,
+          fechamentos: 7, receita: 18200, custo_por_ganho: 271.43, retorno: 9.58 },
+        total_sem_campanha: { visitas: 1925, contatos: 63 },
+        visao: 'safra', toque: 'ultimo',
+        negocios: {
+          configurado: true, recebido_em: dia(-1) + 'T13:00:00Z', completo: true, completo_desde: dia(-90), completo_ate: dia(0),
+          cobertura: { fechados: 18, medidos: 13, declarados: 3, sem_origem: 2 },
+          declarados: [{ campanha: 3, canal: null, fechamentos: 1, receita: 1500 }, { campanha: null, canal: 'indicacao', fechamentos: 2, receita: 5200 }],
+          sem_origem: { fechamentos: 2, receita: 3100 },
+          codigo_sem_origem: { fechamentos: 0, receita: 0 },
+          maturacao: { janela_dias: 38, em_maturacao: true, abertos: 14, observacoes: 41 }
+        },
         sem_campanha: [
-          { fonte: 'instagram', meio: 'social', campanha: null, visitas: 880, contatos: 31 },
-          { fonte: 'google', meio: 'busca', campanha: null, visitas: 610, contatos: 22 },
-          { fonte: 'direto', meio: 'direto', campanha: null, visitas: 390, contatos: 9 },
-          { fonte: 'facebook', meio: 'social', campanha: 'promo-velha', visitas: 45, contatos: 1 }
+          { fonte: 'instagram', meio: 'social', campanha: null, visitas: 880, contatos: 31, fechamentos: 3, receita: 9000 },
+          { fonte: 'google', meio: 'busca', campanha: null, visitas: 610, contatos: 22, fechamentos: 2, receita: 4400 },
+          { fonte: 'direto', meio: 'direto', campanha: null, visitas: 390, contatos: 9, fechamentos: 1, receita: 2500 },
+          { fonte: 'facebook', meio: 'social', campanha: 'promo-velha', visitas: 45, contatos: 1, fechamentos: 0, receita: 0 }
         ]
       };
-    })()
+    })(),
+    negocios_demo: {
+      negocios: [
+        { id: 'CRM-1042', estagio: 'fechado', data: dataIso(), receita: 4500, referencia: 150000, codigos: [{ codigo: 'k3m9q2x', data: dataIso() }] },
+        { id: 'CRM-1039', estagio: 'perdido', data: dataIso(), receita: null, referencia: null, motivo_perda: T('preço', 'price'), codigos: [] },
+        { id: 'CRM-1033', estagio: 'proposta', data: null, receita: null, referencia: null, codigos: [{ codigo: 'a8d2k4p', data: dataIso() }, { codigo: 'z1x7c3v', data: dataIso() }] }
+      ]
+    }
   };
 }
 const REL = DEMO ? gerarDemo() : null;
 
 // [id, título, o que faz, etiqueta de risco]. Tudo fica no seu Supabase e some depois de "Guardar dados por".
 const coleta = [
-  ['tempo', 'Tempo e partes da página', 'Mede o tempo na página e em cada seção.'],
-  ['cliques', 'Cliques, “ninguém clicou” e formulários', 'Mostra quais botões e links receberam cliques e até qual campo do formulário as pessoas chegaram (só o nome do campo).'],
-  ['erros', 'Erros do site', 'Registra falhas de JavaScript e arquivos que não carregaram.'],
-  ['velocidade', 'Velocidade (LCP, INP, CLS)', 'Mede carregamento, resposta e estabilidade visual.'],
-  ['metas', 'Metas, funil e acontecimentos', 'Registra as ações e etapas definidas no site.'],
-  ['visitante_dia', 'Visitante do dia', 'Código de IP + navegador com um segredo que é apagado na virada do dia: depois disso não dá para voltar ao IP. Desligado, não mostra visitantes únicos.', 'anônimo em 1 dia']
+  ['tempo', T('Tempo e partes da página', 'Time and page sections'), T('Mede o tempo na página e em cada seção.', 'Measures time on the page and in each section.')],
+  ['cliques', T('Cliques, “ninguém clicou” e formulários', 'Clicks, “no clicks,” and forms'), T('Mostra quais botões e links receberam cliques e até qual campo do formulário as pessoas chegaram (só o nome do campo).', 'Shows which buttons and links received clicks and how far visitors got in forms (field names only).')],
+  ['erros', T('Erros do site', 'Site errors'), T('Registra falhas de JavaScript e arquivos que não carregaram.', 'Records JavaScript errors and files that failed to load.')],
+  ['velocidade', T('Velocidade (LCP, INP, CLS)', 'Performance (LCP, INP, CLS)'), T('Mede carregamento, resposta e estabilidade visual.', 'Measures loading, responsiveness, and visual stability.')],
+  ['metas', T('Metas, funil e acontecimentos', 'Goals, funnel, and events'), T('Registra as ações e etapas definidas no site.', 'Records the goals and steps defined on the site.')],
+  ['visitante_dia', T('Visitante do dia', 'Daily visitor'), T('Código de IP + navegador com um segredo que é apagado na virada do dia: depois disso não dá para voltar ao IP. Desligado, não mostra visitantes únicos.', 'A code based on IP and browser with a secret deleted at midnight: after that, the IP cannot be recovered. When off, unique visitors are not shown.'), T('anônimo em 1 dia', 'anonymous for 1 day')]
 ];
 const modos = [
-  ['off', 'Desligado', 'Cada visita fica sem um código de retorno.', 'anônimo'],
-  ['id', 'Código no navegador', 'Guarda um código aleatório no navegador de quem aceitar. Fica até "Guardar dados por"; a pessoa desliga com Telemetria.revogar() ou limpando o navegador.', 'pseudônimo · exige consentimento'],
-  ['impressao', 'Impressão do aparelho', 'Usa características do aparelho (tela, fuso, fontes) de quem aceitar, sem guardar nada nele. Menos preciso; a pessoa desliga com Telemetria.revogar().', 'pseudônimo · exige consentimento']
+  ['off', T('Desligado', 'Off'), T('Cada visita fica sem um código de retorno.', 'Visits have no return code.'), T('anônimo', 'anonymous')],
+  ['id', T('Código no navegador', 'Browser ID'), T('Guarda um código aleatório no navegador de quem aceitar. Fica até "Guardar dados por"; a pessoa desliga com Telemetria.revogar() ou limpando o navegador.', 'Stores a random code in the browser of people who agree. It stays until the retention period ends; they can disable it with Telemetria.revogar() or by clearing browser data.'), T('pseudônimo · exige consentimento', 'pseudonymous · consent required')],
+  ['impressao', T('Impressão do aparelho', 'Device fingerprint'), T('Usa características do aparelho (tela, fuso, fontes) de quem aceitar, sem guardar nada nele. Menos preciso; a pessoa desliga com Telemetria.revogar().', 'Uses device characteristics (screen, time zone, fonts) for people who agree, without storing anything on the device. Less precise; they can disable it with Telemetria.revogar().'), T('pseudônimo · exige consentimento', 'pseudonymous · consent required')]
 ];
-const risco = (txt = 'anônimo') => h('span', { className: 'risco' + (txt.startsWith('pseudo') ? ' pseudo' : '') }, txt);
-const botaoConfig = h('button', { type: 'button', disabled: true }, 'Configurações');
+const risco = (txt = T('anônimo', 'anonymous')) => h('span', { className: 'risco' + (txt.startsWith('pseudo') ? ' pseudo' : '') }, txt);
+const botaoConfig = h('button', { type: 'button', disabled: true }, T('Configurações', 'Settings'));
 botaoConfig.setAttribute('aria-controls', 'configuracoes');
 botaoConfig.setAttribute('aria-expanded', 'false');
 $('atualizar').after(botaoConfig);
 const conteudoConfig = h('div');
 const painelConfig = h('section', { id: 'configuracoes', hidden: true },
-  h('h2', { id: 'titulo-config' }, 'Configurações do projeto'), conteudoConfig);
+  h('h2', { id: 'titulo-config' }, T('Configurações do projeto', 'Project settings')), conteudoConfig);
 painelConfig.setAttribute('aria-labelledby', 'titulo-config');
 const relatorio = h('div', { id: 'relatorio' });
 $('main').append(painelConfig, relatorio);
@@ -946,12 +1045,12 @@ async function abrirConfig() {
   painelConfig.dataset.projeto = projeto;
   painelConfig.hidden = false;
   botaoConfig.setAttribute('aria-expanded', 'true');
-  const estado = h('p', { className: 'dica', role: 'status' }, 'Carregando configurações…');
+  const estado = h('p', { className: 'dica', role: 'status' }, T('Carregando configurações…', 'Loading settings…'));
   conteudoConfig.replaceChildren(estado);
   try {
     const atrib = await pedir(qs + '&atribuicao=1');
     const dados = DEMO ? {
-      origens: ['https://exemplo.com.br', 'https://www.exemplo.com.br'], guardar_dias: 400,
+      origens: ['https://example.com', 'https://www.example.com'], guardar_dias: 400,
       config: { ...Object.fromEntries(coleta.map(([id]) => [id, true])), identificar: 'off', estrito: false }, alertas: {}
     } : await pedir(qs + '&config=1');
     if (n !== seqConfig) return;
@@ -963,7 +1062,7 @@ async function abrirConfig() {
     if (n !== seqConfig || e.message === 'chave') return;
     estado.className = 'ruim';
     estado.textContent = e.message;
-    conteudoConfig.append(h('button', { type: 'button', onclick: abrirConfig }, 'Tentar novamente'));
+    conteudoConfig.append(h('button', { type: 'button', onclick: abrirConfig }, T('Tentar novamente', 'Try again')));
   }
 }
 
@@ -972,9 +1071,9 @@ function montarConfig(caixa, dados, qs, n, mensagem = '') {
   const estado = h('span', { className: 'dica', role: 'status' }, mensagem);
   const explicar = (modo) => {
     aviso.hidden = modo === 'off';
-    aviso.replaceChildren(h('strong', null, 'Só funciona depois que a pessoa aceitar: '),
-      'chame Telemetria.consentir() no botão Aceitar do seu aviso de privacidade. Pela LGPD/GDPR você precisa informar isso na política de privacidade.',
-      modo === 'impressao' ? h('small', null, 'Impressão menos precisa: aparelhos iguais viram uma pessoa só.') : '');
+    aviso.replaceChildren(h('strong', null, T('Só funciona depois que a pessoa aceitar: ', 'Only works after a person agrees: ')),
+      T('chame Telemetria.consentir() no botão Aceitar do seu aviso de privacidade. Pela LGPD/GDPR você precisa informar isso na política de privacidade.', 'call Telemetria.consentir() from the Accept button in your privacy notice. You must explain this in your privacy policy.'),
+      modo === 'impressao' ? h('small', null, T('Impressão menos precisa: aparelhos iguais viram uma pessoa só.', 'Less precise: identical devices may count as one person.')) : '');
   };
   const modo = dados.config.estrito ? 'off' : dados.config.identificar || 'off';
   explicar(modo);
@@ -991,38 +1090,38 @@ function montarConfig(caixa, dados, qs, n, mensagem = '') {
     placeholder: 'https://hooks.slack.com/… · Discord · n8n · Make · Zapier' });
   const testar = h('button', { type: 'button', onclick: async () => {
     estado.className = 'dica';
-    if (DEMO) return estado.textContent = 'Modo demonstração: nada é enviado.';
-    if (!salvo || webhook.value.trim() !== salvo) return estado.textContent = 'Salve o endereço antes de testar.';
-    estado.textContent = 'Enviando teste…';
+    if (DEMO) return estado.textContent = T('Modo demonstração: nada é enviado.', 'Demo mode: nothing is sent.');
+    if (!salvo || webhook.value.trim() !== salvo) return estado.textContent = T('Salve o endereço antes de testar.', 'Save the address before testing.');
+    estado.textContent = T('Enviando teste…', 'Sending test…');
     try {
       await pedir(qs + '&alertas=teste', { method: 'POST' });
-      estado.textContent = 'Teste enviado: confira se a mensagem chegou.';
+      estado.textContent = T('Teste enviado: confira se a mensagem chegou.', 'Test sent: check whether it arrived.');
     } catch (e) {
       if (e.message !== 'chave') { estado.className = 'ruim'; estado.textContent = e.message; }
     }
-  } }, 'Enviar teste');
-  const salvar = h('button', { type: 'submit' }, 'Salvar');
-  const cancelar = h('button', { type: 'button', onclick: () => { fecharConfig(); botaoConfig.focus(); } }, 'Cancelar');
+  } }, T('Enviar teste', 'Send test'));
+  const salvar = h('button', { type: 'submit' }, T('Salvar', 'Save'));
+  const cancelar = h('button', { type: 'button', onclick: () => { fecharConfig(); botaoConfig.focus(); } }, T('Cancelar', 'Cancel'));
   const form = h('form', null,
-    grupo('Coletar', coleta.map(([id, titulo, dica, nivel]) =>
+    grupo(T('Coletar', 'Collect'), coleta.map(([id, titulo, dica, nivel]) =>
       opcao(h('input', { type: 'checkbox', name: id, checked: dados.config[id] }), titulo, dica, nivel))),
-    grupo('Nível de privacidade', [opcao(estrito, 'Privacidade máxima (modo estrito)',
-      'Não envia fuso horário nem qualidade da rede e guarda só a língua do navegador (pt, não pt-BR). Deixa "Reconhecer quem volta" desligado. Página, origem, conversão e velocidade continuam.', 'mais privado')]),
-    grupo('Reconhecer quem volta', modos.map(([id, titulo, dica, nivel]) =>
+    grupo(T('Nível de privacidade', 'Privacy level'), [opcao(estrito, T('Privacidade máxima (modo estrito)', 'Maximum privacy (strict mode)'),
+      T('Não envia fuso horário nem qualidade da rede e guarda só a língua do navegador (pt, não pt-BR). Deixa "Reconhecer quem volta" desligado. Página, origem, conversão e velocidade continuam.', 'Does not send time zone or network quality, and stores only the browser language (such as en, not en-US). "Recognize returning visitors" is disabled. Page, source, conversion, and performance data are still collected.'), T('mais privado', 'more private'))]),
+    grupo(T('Reconhecer quem volta', 'Recognize returning visitors'), modos.map(([id, titulo, dica, nivel]) =>
       opcao(h('input', { type: 'radio', name: 'identificar', value: id, checked: modo === id, onchange: () => explicar(id) }), titulo, dica, nivel)), aviso),
-    h('label', { className: 'config-campo' }, 'Domínios permitidos', origens,
-      h('small', null, 'Um por linha. Ex.: https://meusite.com.br, https://www.meusite.com.br ou http://localhost:* para testes. Lista vazia aceita qualquer origem.')),
-    h('label', { className: 'config-campo' }, 'Guardar dados por', dias,
-      h('small', null, 'De 1 a 3650 dias. Dados mais antigos são removidos.')),
-    h('label', { className: 'config-campo' }, 'Alertas (webhook)', webhook,
-      h('small', null, 'Avisa quando a conversão cai, uma página fica lenta ou aparece erro de JavaScript novo. Só com volume suficiente (100 visitas e 7 dias) e uma vez por problema. Vazio = desligado.')),
+    h('label', { className: 'config-campo' }, T('Domínios permitidos', 'Allowed domains'), origens,
+      h('small', null, T('Um por linha. Ex.: https://meusite.com.br, https://www.meusite.com.br ou http://localhost:* para testes. Lista vazia aceita qualquer origem.', 'One per line. For example: https://example.com, https://www.example.com, or http://localhost:* for testing. An empty list accepts any origin.'))),
+    h('label', { className: 'config-campo' }, T('Guardar dados por', 'Keep data for'), dias,
+      h('small', null, T('De 1 a 3650 dias. Dados mais antigos são removidos.', 'From 1 to 3650 days. Older data is deleted.'))),
+    h('label', { className: 'config-campo' }, T('Alertas (webhook)', 'Alerts (webhook)'), webhook,
+      h('small', null, T('Avisa quando a conversão cai, uma página fica lenta ou aparece erro de JavaScript novo. Só com volume suficiente (100 visitas e 7 dias) e uma vez por problema. Vazio = desligado.', 'Notifies you when conversions drop, a page slows down, or a new JavaScript error appears. Requires enough data (100 visits over 7 days) and sends once per issue. Blank = off.'))),
     h('div', { className: 'config-acoes' }, salvar, testar, cancelar, estado));
   travar(estrito.checked);
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (salvar.disabled) return;
     if (DEMO) {
-      estado.textContent = 'Modo demonstração: nada é salvo.';
+      estado.textContent = T('Modo demonstração: nada é salvo.', 'Demo mode: nothing is saved.');
       return;
     }
     const valores = new FormData(form);
@@ -1037,10 +1136,10 @@ function montarConfig(caixa, dados, qs, n, mensagem = '') {
     };
     for (const campo of form.elements) campo.disabled = campo !== cancelar;
     estado.className = 'dica';
-    estado.textContent = 'Salvando…';
+    estado.textContent = T('Salvando…', 'Saving…');
     try {
       const salvo = await pedir(qs, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) });
-      if (n === seqConfig) montarConfig(caixa, salvo, qs, n, 'Salvo. Pode levar até 5 minutos para valer nos sites.');
+      if (n === seqConfig) montarConfig(caixa, salvo, qs, n, T('Salvo. Pode levar até 5 minutos para valer nos sites.', 'Saved. It may take up to 5 minutes to take effect on sites.'));
     } catch (e) {
       if (n !== seqConfig || e.message === 'chave') return;
       estado.className = 'ruim';
@@ -1053,17 +1152,24 @@ function montarConfig(caixa, dados, qs, n, mensagem = '') {
   caixa.replaceChildren(form);
 }
 
-const CANAIS_ATRIB = [['busca', 'Busca'], ['social', 'Social'], ['video', 'Vídeo'], ['offline', 'Offline'],
-  ['indicacao', 'Indicação'], ['direto', 'Direto'], ['outro', 'Outro']];
+const CANAIS_ATRIB = [['busca', T('Busca', 'Search')], ['social', 'Social'], ['video', T('Vídeo', 'Video')], ['offline', 'Offline'],
+  ['indicacao', T('Indicação', 'Referral')], ['direto', T('Direto', 'Direct')], ['outro', T('Outro', 'Other')]];
 const canalNome = (k) => CANAIS_ATRIB.find(([v]) => v === k)?.[1] || k || '—';
-const RECEITA_TIPOS = [['bruta', 'Bruta'], ['liquida', 'Líquida'], ['comissao', 'Comissão']];
-const RECEITA_UNIDADES = [['venda', 'Venda'], ['contrato', 'Contrato'], ['mensalidade', 'Mensalidade'], ['ticket', 'Ticket'], ['outro', 'Outro']];
+const RECEITA_TIPOS = [['bruta', T('Bruta', 'Gross')], ['liquida', T('Líquida', 'Net')], ['comissao', T('Comissão', 'Commission')]];
+const RECEITA_UNIDADES = [['venda', T('Venda', 'Sale')], ['contrato', T('Contrato', 'Contract')], ['mensalidade', T('Mensalidade', 'Subscription')], ['ticket', 'Ticket'], ['outro', T('Outro', 'Other')]];
 const novaChave = () => crypto.randomUUID ? crypto.randomUUID()
   : '10000000-1000-4000-8000-100000000000'.replace(/[018]/g, (c) => (+c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> +c / 4).toString(16));
 
 function abaCampanhas(projeto, per, n, feitas) {
   const corpo = h('div', null, h('p', { className: 'vazio' }, 'Carregando…'));
-  const sec = h('section', { className: 'campanhas-roi' }, h('div', { className: 'topo' }, h('h2', null, 'Campanhas')), corpo);
+  const escolha = (id, rotulo, ops, atual, mudar) => h('label', { className: 'camp-escolha' }, rotulo + ' ',
+    h('select', { id, onchange: (e) => { mudar(e.target.value); invalidarCampanhas?.(); } },
+      ops.map(([v, t]) => h('option', { value: v, selected: v === atual }, t))));
+  const btnCsv = h('button', { className: 'mini', hidden: true }, T('Exportar CSV', 'Export CSV'));
+  const sec = h('section', { className: 'campanhas-roi' }, h('div', { className: 'topo' }, h('h2', null, T('Campanhas', 'Campaigns')),
+    escolha('camp-visao', T('Visão:', 'View:'), [['safra', T('Safra', 'Cohort')], ['calendario', T('Calendário', 'Calendar')]], visaoCamp, (v) => { visaoCamp = v; }),
+    escolha('camp-toque', T('Atribuição:', 'Attribution:'), [['ultimo', T('Último toque', 'Last touch')], ['primeiro', T('Primeiro toque', 'First touch')]], toqueCamp, (v) => { toqueCamp = v; }),
+    btnCsv), corpo);
   const abrirAtrib = async () => {
     if (painelConfig.hidden) await abrirConfig();
     $('atribuicao')?.scrollIntoView();
@@ -1075,82 +1181,339 @@ function abaCampanhas(projeto, per, n, feitas) {
     const fim = new Date($('ate').value + 'T12:00:00Z'); fim.setUTCDate(fim.getUTCDate() + 1);
     perCamp = `desde=${$('desde').value}&ate=${fim.toISOString().slice(0, 10)}`;
   }
-  pedir(`?projeto=${encodeURIComponent(projeto)}&campanhas=1&${perCamp}`).then((d) => {
+  pedir(`?projeto=${encodeURIComponent(projeto)}&campanhas=1&${perCamp}&visao=${visaoCamp}&toque=${toqueCamp}`).then((d) => {
     if (n !== seq) return;
     const cob = d.cobertura || {}, linhas = d.campanhas || [], tot = d.total || {}, hoje = dataIso();
+    // Receita só aparece com a API dos negócios (negocios presente); sem estágios configurados, "—" em tudo de receita.
+    // configurado mas sem nenhum negócio recebido: receita desconhecida ("—"), não zero. Recebido mas sem período
+    // declarado completo: receita observada, sem custo por negócio ganho, retorno nem taxa (o servidor manda null)
+    const neg = d.negocios, comReceita = !!neg && neg.configurado !== false && !!neg.recebido_em, safra = visaoCamp === 'safra';
+    const nomeToque = T(toqueCamp === 'primeiro' ? 'primeiro toque' : 'último toque', toqueCamp === 'primeiro' ? 'first touch' : 'last touch');
+    const til = (v, inc, fmt) => v == null ? '—' : inc ? h('span', { className: 'incerto', title: T('base menor que 30: pista, não conclusão', 'fewer than 30 observations: treat as a hint, not a conclusion') }, '~' + fmt(v)) : fmt(v);
+    const pctTxt = (v) => num(100 * v, 0) + '%', retTxt = (v) => `${moeda(v)} ${T('por', 'per')} ${moeda(1)}`;
+    const assist = (a) => a ? h('small', { title: T('Negócios em que foi toque intermediário (nem o primeiro nem o último). Não soma com a receita.', 'Deals where the campaign was a middle touch (neither first nor last). Not included in revenue.') },
+      `${num(a.negocios, 0)} · ${moeda(a.receita)}`) : '—';
+    // calendário: sem custo por negócio ganho nem retorno (a receita do mês vem de verba de meses antes)
+    const celRec = (x, total) => !neg ? [] : !comReceita ? Array(safra ? 6 : 4).fill('—') : [num(x.fechamentos, 0), moeda(x.receita),
+      ...(safra ? [til(x.custo_por_ganho, x.incerto?.custo_por_ganho, moeda), til(x.retorno, x.incerto?.retorno, retTxt)] : []),
+      total ? '—' : til(x.taxa_fechamento, x.incerto?.taxa_fechamento, pctTxt), total ? '' : assist(x.assistidos)];
+    const thRec = !neg ? [] : [['Fechamentos', '', 'Closed deals'], ['Receita', 'Soma da receita dos negócios fechados, pelo ' + nomeToque + '. Valor de referência não entra.', 'Revenue', 'Revenue from deals closed and attributed to the ' + nomeToque + '. Reference value is excluded.'],
+      ['Custo por negócio ganho', 'Investimento ÷ negócios ganhos. Não é CAC: sem identificar clientes, dois negócios do mesmo cliente contam dois.', 'Cost per won deal', 'Investment divided by won deals. Not CAC: without identifying customers, two deals from the same customer count twice.'],
+      ['Retorno por ' + moeda(1).replace(/[\d\s.,]+/g, '').trim(), 'Receita atribuída ÷ investimento (ROAS). Não é ROI: não desconta o custo do que foi vendido, e atribuição não prova que a campanha causou a venda.', 'Return per ' + moeda(1).replace(/[\d\s.,]+/g, '').trim(), 'Attributed revenue divided by investment (ROAS). Not ROI: it does not subtract the cost of what was sold, and attribution does not prove the campaign caused the sale.'],
+      ['Taxa de fechamento', 'Ganhos ÷ (ganhos + perdidos)', 'Win rate', 'Won divided by (won + lost)'], ['Toques intermediários', 'Negócios em que a campanha foi toque intermediário (nem o primeiro nem o último), e a receita deles. Não é parte da receita da linha e não soma.', 'Middle touches', 'Deals where the campaign was a middle touch (neither first nor last), and their revenue. Not included in the row or totals.']]
+      .filter((_, i) => safra || (i !== 2 && i !== 3))
+      .map(([t, title, en, titleEn]) => h('th', { className: 'n', title: T(title || '', titleEn || '') }, T(t, en)));
     const nota = h('p', { className: 'dica' },
-      d.periodo ? `De ${diaBR(d.periodo.desde)} a ${diaBR(d.periodo.ate)} (dias de São Paulo). ` : '',
-      'Visitas pela data em que entraram no site; contatos são as visitas que atingiram uma meta que conta como contato (não pessoas diferentes nem negócios fechados), contados até hoje. ',
-      'Os filtros de página, fonte e aparelho não valem nesta aba. Receita, CAC e ROI chegam com os negócios do CRM.');
+      d.periodo ? T(`De ${diaBR(d.periodo.desde)} a ${diaBR(d.periodo.ate)} (dias de São Paulo). `, `From ${diaBR(d.periodo.desde)} to ${diaBR(d.periodo.ate)} (local dates). `) : '',
+      T('Visitas pela data em que entraram no site; contatos são as visitas que atingiram uma meta que conta como contato (não pessoas diferentes nem negócios fechados), contados até hoje. ', 'Visits are grouped by the date they arrived; contacts are visits that reached a goal counted as a contact (not unique people or closed deals), counted through today. '),
+      T('Os filtros de página, fonte e aparelho não valem nesta aba. ', 'Page, source, and device filters do not apply on this tab. '),
+      neg ? T(`Receita pelo ${nomeToque}${safra ? ', dos negócios dessas visitas fechados até hoje' : ', pela data do fechamento'}. "~" = base menor que 30.`, `Revenue by ${nomeToque}${safra ? ', for deals from these visits closed through today' : ', by close date'}. "~" = fewer than 30 observations.`)
+        : T('Receita, custo por negócio ganho e retorno chegam com os negócios do CRM.', 'Revenue, cost per won deal, and return are available when CRM deals are connected.'));
+    const nc = neg?.cobertura, mat = neg?.maturacao;
     const avisos = [
       cob.estado === 'desligada' && h('p', { className: 'aviso', role: 'note' },
-        "Para ver visitas e contatos por campanha, ligue 'Guardar a origem das visitas por' em ", linkConfig('Configurações'), '.'),
+        T("Para ver visitas e contatos por campanha, ligue 'Guardar a origem das visitas por' em ", "To see visits and contacts by campaign, turn on 'Keep visit sources for' in "), linkConfig(T('Configurações', 'Settings')), '.'),
       cob.estado === 'parcial' && h('p', { className: 'aviso', role: 'note' },
-        `A origem das visitas está guardada desde ${diaBR(cob.desde)}. Antes disso, zero não quer dizer nenhuma visita, e por isso o custo por contato não aparece.`),
+        T(`A origem das visitas está guardada desde ${diaBR(cob.desde)}. Antes disso, zero não quer dizer nenhuma visita, e por isso o custo por contato não aparece.`,
+          `Visit sources are stored since ${diaBR(cob.desde)}. Before that, zero does not mean no visits, so cost per contact is not shown.`)),
       tot.campanhas_sem_investimento > 0 && h('p', { className: 'aviso', role: 'note' },
-        `${tot.campanhas_sem_investimento === 1 ? '1 campanha está' : tot.campanhas_sem_investimento + ' campanhas estão'} sem investimento lançado no período: o custo por contato dela${tot.campanhas_sem_investimento === 1 ? '' : 's'} e o do total não aparecem. Lance em `, linkConfig('Configurações'), ' (se foi de graça, lance R$ 0).'),
+        T(`${tot.campanhas_sem_investimento === 1 ? '1 campanha está' : tot.campanhas_sem_investimento + ' campanhas estão'} sem investimento lançado no período: os custos dela${tot.campanhas_sem_investimento === 1 ? '' : 's'} e os do total não aparecem. Lance em `,
+          `${tot.campanhas_sem_investimento === 1 ? '1 campaign has' : tot.campanhas_sem_investimento + ' campaigns have'} no investment entered for the period, so their costs and the totals are not shown. Enter it in `),
+        linkConfig(T('Configurações', 'Settings')), T(` (se foi de graça, lance ${moeda(0)}).`, ` (if it was free, enter ${moeda(0)}).`)),
       d.contatos_configurados === false && h('p', { className: 'aviso', role: 'note' },
-        'Escolha em ', linkConfig('Configurações'), ' quais metas contam como contato.'),
+        T('Escolha em ', 'Choose in '), linkConfig(T('Configurações', 'Settings')), T(' quais metas contam como contato.', ' which goals count as a contact.')),
       cob.metas === false && h('p', { className: 'aviso', role: 'note' },
-        'A coleta de metas está desligada: não dá para contar contatos.')
+        T('A coleta de metas está desligada: não dá para contar contatos.', 'Goal tracking is off, so contacts cannot be counted.')),
+      neg && neg.configurado === false && h('p', { className: 'aviso', role: 'note' },
+        T('Configure os estágios em ', 'Set up the stages in '), linkConfig(T('Configurações', 'Settings')), T(' para receber negócios do CRM.', ' to receive CRM deals.')),
+      neg && neg.configurado !== false && !neg.recebido_em && h('p', { className: 'aviso nunca-sincronizado', role: 'note' },
+        T('Nenhum negócio recebido do CRM ainda: receita e indicadores ficam vazios até a primeira importação (não quer dizer que nada fechou).',
+          'No deals received from the CRM yet: revenue and metrics stay empty until the first import (this does not mean nothing closed).')),
+      comReceita && !neg.completo && h('p', { className: 'aviso incompleto', role: 'note' },
+        T('Receita observada: o CRM mandou negócios, mas ninguém declarou que mandou todos os deste período. Custo por negócio ganho, retorno e taxa de fechamento só aparecem depois de declarar o período completo em ',
+          'Observed revenue: the CRM sent deals, but nobody declared that it sent every deal for this period. Cost per won deal, return, and win rate appear only after you declare the complete period in '),
+        linkConfig(T('Configurações → Negócios do CRM', 'Settings → CRM deals')), '.'),
+      comReceita && nc && h('p', { className: 'camp-cobertura' },
+        T(`Negócios fechados no período (pela data de fechamento): ${num(nc.fechados, 0)}. ${num(nc.medidos, 0)} com origem medida, ${num(nc.declarados, 0)} declarados, ${num(nc.sem_origem, 0)} sem origem; a tabela usa só os de origem medida. Último negócio recebido: ${diaBR(String(neg.recebido_em).slice(0, 10))}.`,
+          `Deals closed in the period (by close date): ${num(nc.fechados, 0)}. ${num(nc.medidos, 0)} with a measured source, ${num(nc.declarados, 0)} declared, ${num(nc.sem_origem, 0)} without a source; the table uses deals with a measured source only. Last deal received: ${diaBR(String(neg.recebido_em).slice(0, 10))}.`)),
+      comReceita && safra && mat?.em_maturacao == null && h('p', { className: 'aviso maturacao', role: 'note' },
+        T('Maturação desconhecida: menos de 5 negócios fechados para estimar o tempo até fechar. Os resultados ainda podem mudar.', 'Maturity unknown: fewer than 5 closed deals to estimate the time to close. Results may still change.')),
+      comReceita && safra && mat?.em_maturacao && h('p', { className: 'aviso maturacao', role: 'note' },
+        T(`Safra em maturação: ainda há negócios abertos ou o período é mais recente que o tempo típico até fechar${mat.janela_dias != null ? ` (${num(mat.janela_dias, 0)} dias, estimado com ${num(mat.observacoes, 0)} fechamentos)` : ''}. Os resultados ainda podem mudar.`,
+          `Cohort is still maturing: some deals remain open, or the period is newer than the typical time to close${mat.janela_dias != null ? ` (${num(mat.janela_dias, 0)} days, estimated from ${num(mat.observacoes, 0)} closed deals)` : ''}. Results may still change.`)),
+      comReceita && !safra && h('p', { className: 'aviso', role: 'note' },
+        T('Calendário mostra o fluxo do período: a receita de negócios fechados nele pode ter vindo de verba de meses antes. Por isso custo por negócio ganho e retorno não aparecem aqui; para decidir verba, use a safra.',
+          'Calendar view shows activity during the period: revenue from deals closed in it may come from spend in earlier months. That is why cost per won deal and return are not shown here; use the cohort view to plan spend.'))
     ].filter(Boolean);   // replaceChildren escreveria "false" na tela
     // Visitas fora de campanha cadastrada (orgânico, direto, outros sites, utm que ninguém cadastrou): sem custo.
     const sem = d.sem_campanha || [];
-    const origem = (x) => x.origens != null ? `Outras ${x.origens} origens`
-      : [x.fonte, x.meio].filter(Boolean).join(' · ') + (x.campanha ? ` (utm_campaign "${x.campanha}" não cadastrada)` : '');
+    const origem = (x) => x.origens != null ? T(`Outras ${x.origens} origens`, `Other ${x.origens} sources`)
+      : [x.fonte, meioNome(x.meio)].filter(Boolean).join(' · ') + (x.campanha ? T(` (utm_campaign "${x.campanha}" não cadastrada)`, ` (unregistered utm_campaign "${x.campanha}")`) : '');
     const ts = d.total_sem_campanha;
     const tabSem = sem.length > 0 && h('div', null,
-      h('h3', null, 'Sem campanha cadastrada'),
-      h('p', { className: 'dica' }, 'Orgânico, direto, outros sites e anúncios com utm_campaign que ninguém cadastrou, pela origem da visita. Sem investimento: não quer dizer que foi de graça.'),
+      h('h3', null, T('Sem campanha cadastrada', 'Unregistered campaigns')),
+      h('p', { className: 'dica' }, T('Orgânico, direto, outros sites e anúncios com utm_campaign que ninguém cadastrou, pela origem da visita. Sem investimento: não quer dizer que foi de graça.', 'Organic traffic, direct visits, other sites, and ads with an unregistered utm_campaign, grouped by visit source. No investment does not mean it was free.')),
       h('div', { className: 'tabela' }, h('table', { className: 'sem-campanha' },
-        h('thead', null, h('tr', null, h('th', null, 'Origem'), h('th', { className: 'n' }, 'Visitas'), h('th', { className: 'n' }, 'Contatos'))),
+        h('thead', null, h('tr', null, h('th', null, T('Origem', 'Source')), h('th', { className: 'n' }, T('Visitas', 'Visits')), h('th', { className: 'n' }, T('Contatos', 'Contacts')),
+          neg && [h('th', { className: 'n' }, T('Fechamentos', 'Closed deals')), h('th', { className: 'n' }, T('Receita', 'Revenue'))])),
         h('tbody', null, sem.map((x) => h('tr', null, h('td', null, origem(x)),
-          h('td', { className: 'n' }, num(x.visitas, 0)), h('td', { className: 'n' }, num(x.contatos, 0))))),
-        ts && h('tfoot', null, h('tr', { className: 'total' }, h('td', null, 'Total sem campanha cadastrada'),
-          h('td', { className: 'n' }, num(ts.visitas, 0)), h('td', { className: 'n' }, num(ts.contatos, 0)))))));
+          h('td', { className: 'n' }, num(x.visitas, 0)), h('td', { className: 'n' }, num(x.contatos, 0)),
+          neg && [h('td', { className: 'n' }, comReceita ? num(x.fechamentos, 0) : '—'), h('td', { className: 'n' }, comReceita ? moeda(x.receita) : '—')]))),
+        ts && h('tfoot', null, h('tr', { className: 'total' }, h('td', null, T('Total sem campanha cadastrada', 'Total for unregistered campaigns')),
+          h('td', { className: 'n' }, num(ts.visitas, 0)), h('td', { className: 'n' }, num(ts.contatos, 0)),
+          neg && [h('td', { className: 'n' }, comReceita ? num(sem.reduce((a, x) => a + (N(x.fechamentos) || 0), 0), 0) : '—'),
+            h('td', { className: 'n' }, comReceita ? moeda(sem.reduce((a, x) => a + (N(x.receita) || 0), 0)) : '—')])))));
+    // Negócios fora das campanhas: origem declarada, código sem origem guardada e sem origem (linhas, não rodapé)
+    const nomeCamp = (id) => linhas.find((c) => Number(c.id) === Number(id))?.nome || 'campanha #' + id;
+    const fora = !comReceita ? [] : [
+      ...(neg.declarados || []).map((x) => ({ origem: T('Origem declarada: ', 'Declared source: ') + (x.campanha != null ? nomeCamp(x.campanha) : canalNome(x.canal)), ...x })),
+      ...(N(neg.codigo_sem_origem?.fechamentos) ? [{ origem: T('Código sem origem', 'Code with no source'), ...neg.codigo_sem_origem }] : []),
+      { origem: T('Sem origem', 'No source'), fechamentos: 0, receita: 0, ...neg.sem_origem }];
+    const tabFora = fora.length > 0 && h('div', null,
+      h('h3', null, T('Negócios fora das campanhas', 'Deals outside campaigns')),
+      h('p', { className: 'dica' }, T('Fechados no período: origem declarada no atendimento (sem código utilizável), código sem origem (visita não guardada ou todas depois do fechamento) e negócio sem origem. Não entram no retorno nem nos totais acima.', 'Closed in the period: deals with a source declared by staff (no usable code), a code with no source (visit not stored, or all visits after the close), or no source. These are excluded from return and the totals above.')),
+      h('div', { className: 'tabela' }, h('table', { className: 'negocios-fora' },
+        h('thead', null, h('tr', null, h('th', null, T('Origem', 'Source')), h('th', { className: 'n' }, T('Fechamentos', 'Closed deals')), h('th', { className: 'n' }, T('Receita', 'Revenue')))),
+        h('tbody', null, fora.map((x) => h('tr', null, h('td', null, x.origem),
+          h('td', { className: 'n' }, num(x.fechamentos, 0)), h('td', { className: 'n' }, moeda(x.receita))))))));
+    // CSV com o que está na tela. Números puros (o "~" faria a planilha ler texto) e uma coluna dizendo quais têm base
+    // pequena; tipo_linha separa campanha, total, origem sem campanha e fora das campanhas (estas pela data de fechamento)
+    const csvNum = (v, d = 2) => v == null ? '' : num(v, d);
+    const NOMES_INC = { custo_por_contato: T('custo por contato', 'cost per contact'), custo_por_ganho: T('custo por negócio ganho', 'cost per won deal'),
+      retorno: T('retorno', 'return'), taxa_fechamento: T('taxa de fechamento', 'win rate') };
+    const pequenas = (x) => Object.keys(NOMES_INC).filter((k) => x.incerto?.[k] && x[k] != null).map((k) => NOMES_INC[k]).join(', ');
+    const csvLinhas = [...linhas.map((c) => ({ ...c, tipo_linha: 'campanha', rotulo: T('Campanha', 'Campaign') })),
+      { ...tot, tipo_linha: 'total', rotulo: T('Total das campanhas cadastradas', 'Total for registered campaigns'), nome: '' },
+      ...sem.map((x) => ({ ...x, tipo_linha: 'sem', rotulo: T('Sem campanha cadastrada', 'Unregistered campaign'), nome: origem(x) })),
+      ...fora.map((x) => ({ tipo_linha: 'fora', rotulo: T('Fora das campanhas (pela data de fechamento)', 'Outside campaigns (by close date)'), nome: x.origem, fechamentos: x.fechamentos, receita: x.receita }))];
+    const comInv = (x) => x.tipo_linha === 'campanha' || x.tipo_linha === 'total';
+    const recebido = comReceita ? diaBR(String(neg.recebido_em).slice(0, 10)) : '';
+    btnCsv.hidden = false;
+    btnCsv.onclick = () => exportar(T('campanhas', 'campaigns'), { linhas: csvLinhas, colunas: [
+      ['Linha', (x) => x.rotulo, false, 'Row'], ['Nome', (x) => x.nome, false, 'Name'],
+      ['Investimento', (x) => !comInv(x) ? '' : x.investimento == null ? T('não lançado', 'not entered') : num(x.investimento, 2), false, 'Investment'],
+      ['Investimento proporcional', (x) => x.tipo_linha === 'campanha' && x.rateado ? T('sim', 'yes') : '', false, 'Proportional investment'],
+      ['Visitas', (x) => csvNum(x.visitas, 0), false, 'Visits'], ['Contatos', (x) => csvNum(x.contatos, 0), false, 'Contacts'],
+      ['Contatos após o fim', (x) => comInv(x) ? csvNum(x.contatos_pos_campanha, 0) : '', false, 'Contacts after end'],
+      ['Custo por contato', (x) => csvNum(x.custo_por_contato), false, 'Cost per contact'],
+      ['Fechamentos', (x) => comReceita ? csvNum(x.fechamentos, 0) : '', false, 'Closed deals'], ['Receita', (x) => comReceita ? csvNum(x.receita) : '', false, 'Revenue'],
+      ['Custo por negócio ganho', (x) => csvNum(x.custo_por_ganho), false, 'Cost per won deal'],
+      ['Retorno por 1 investido (ROAS)', (x) => csvNum(x.retorno), false, 'Return per 1 invested (ROAS)'],
+      ['Taxa de fechamento (%)', (x) => x.taxa_fechamento == null ? '' : csvNum(100 * x.taxa_fechamento, 0), false, 'Win rate (%)'],
+      ['Toques intermediários (negócios)', (x) => csvNum(x.assistidos?.negocios, 0), false, 'Middle touches (deals)'], ['Toques intermediários (receita)', (x) => csvNum(x.assistidos?.receita), false, 'Middle touches (revenue)'],
+      ['Base pequena (menos de 30)', pequenas, false, 'Small base (under 30)']] },
+      T(`Campanhas · visão ${safra ? 'safra' : 'calendário'} · ${nomeToque}${d.periodo ? ` · ${diaBR(d.periodo.desde)} a ${diaBR(d.periodo.ate)}` : ''} · moeda ${MOEDA}` + `${cob.estado === 'completa' ? ' · origem das visitas completa' : cob.estado === 'parcial' ? ` · origem das visitas parcial (guardada desde ${diaBR(cob.desde)})` : cob.estado === 'desligada' ? ' · origem das visitas desligada' : ''}`
+        + (!neg ? '' : !comReceita ? ' · nenhum negócio recebido do CRM' : ` · último negócio recebido ${recebido} · ${neg.completo ? 'período declarado completo' : 'período não declarado completo (receita observada)'} · fechados no período ${num(nc?.fechados ?? 0, 0)}, com origem medida ${num(nc?.medidos ?? 0, 0)}`),
+        `Campaigns · ${safra ? 'cohort' : 'calendar'} view · ${nomeToque}${d.periodo ? ` · ${diaBR(d.periodo.desde)} to ${diaBR(d.periodo.ate)}` : ''} · currency ${MOEDA}` + `${cob.estado === 'completa' ? ' · visit sources complete' : cob.estado === 'parcial' ? ` · visit sources partial (stored since ${diaBR(cob.desde)})` : cob.estado === 'desligada' ? ' · visit sources off' : ''}`
+        + (!neg ? '' : !comReceita ? ' · no CRM deals received' : ` · last deal received ${recebido} · ${neg.completo ? 'period declared complete' : 'period not declared complete (observed revenue)'} · closed in period ${num(nc?.fechados ?? 0, 0)}, with a measured source ${num(nc?.medidos ?? 0, 0)}`)));
     if (!linhas.length) {
       corpo.replaceChildren(nota, ...avisos, h('p', { className: 'vazio' },
-        'Nenhuma campanha cadastrada ainda. Cadastre em ', linkConfig('Configurações → Atribuição e investimento'), '.'), ...[tabSem].filter(Boolean));
+        T('Nenhuma campanha cadastrada ainda. Cadastre em ', 'No campaigns yet. Add them in '), linkConfig(T('Configurações → Atribuição e investimento', 'Settings → Attribution and investment')), '.'), ...[tabSem, tabFora].filter(Boolean));
       return;
     }
-    const tab = h('div', { className: 'tabela' }, h('table', null,
+    const tab = h('div', { className: 'tabela' }, h('table', { className: 'camp-tab' },
       h('thead', null, h('tr', null,
-        h('th', null, 'Campanha'),
-        h('th', { className: 'n' }, 'Investimento'),
-        h('th', { className: 'n' }, 'Visitas'),
-        h('th', { className: 'n' }, 'Contatos'),
-        h('th', { className: 'n' }, 'Custo por contato'),
-        h('th', { className: 'n', title: 'Contatos cuja primeira meta veio depois do fim da campanha' }, 'Contatos após o fim'))),
+      h('th', null, T('Campanha', 'Campaign')),
+        h('th', { className: 'n' }, T('Investimento', 'Investment')),
+        h('th', { className: 'n' }, T('Visitas', 'Visits')),
+        h('th', { className: 'n' }, T('Contatos', 'Contacts')),
+        h('th', { className: 'n' }, T('Custo por contato', 'Cost per contact')),
+        h('th', { className: 'n', title: T('Contatos cuja primeira meta veio depois do fim da campanha', 'Contacts whose first goal happened after the campaign ended') }, T('Contatos após o fim', 'Contacts after end')), thRec)),
       h('tbody', null, linhas.map((c) => {
         const sub = [canalNome(c.canal), c.proxy].filter(Boolean).join(' · ');
         return h('tr', null,
           h('td', null,
             h('span', null, c.nome),
-            c.fim && String(c.fim).slice(0, 10) < hoje && h('span', { className: 'risco pseudo' }, 'encerrada'),
+            c.fim && String(c.fim).slice(0, 10) < hoje && h('span', { className: 'risco pseudo' }, T('encerrada', 'ended')),
             sub && h('small', { className: 'camp-meta' }, sub)),
           h('td', { className: 'n' },
-            c.investimento == null ? h('span', { className: 'nao-lancado', title: 'Nenhum investimento lançado para o período' }, 'não lançado') : moeda(c.investimento),
-            c.rateado && h('small', { className: 'camp-meta rateado', title: 'parte proporcional aos dias do período' }, 'proporcional')),
+            c.investimento == null ? h('span', { className: 'nao-lancado', title: T('Nenhum investimento lançado para o período', 'No investment entered for this period') }, T('não lançado', 'not entered')) : moeda(c.investimento),
+            c.rateado && h('small', { className: 'camp-meta rateado', title: T('parte proporcional aos dias do período', 'share allocated to the days in this period') }, T('proporcional', 'proportional'))),
           h('td', { className: 'n' }, num(c.visitas, 0)),
           h('td', { className: 'n' }, num(c.contatos, 0)),
-          h('td', { className: 'n' }, moeda(c.custo_por_contato)),
-          h('td', { className: 'n' }, num(c.contatos_pos_campanha, 0)));
+          h('td', { className: 'n' }, til(c.custo_por_contato, c.incerto?.custo_por_contato, moeda)),
+          h('td', { className: 'n' }, num(c.contatos_pos_campanha, 0)),
+          celRec(c).map((v) => h('td', { className: 'n' }, v)));
       })),
       h('tfoot', null, h('tr', { className: 'total' },
-        h('td', null, 'Total das campanhas cadastradas'),
+        h('td', null, T('Total das campanhas cadastradas', 'Total for registered campaigns')),
         h('td', { className: 'n' }, moeda(tot.investimento)),
         h('td', { className: 'n' }, num(tot.visitas, 0)),
         h('td', { className: 'n' }, num(tot.contatos, 0)),
-        h('td', { className: 'n' }, moeda(tot.custo_por_contato)),
-        h('td', { className: 'n' }, tot.contatos_pos_campanha != null ? num(tot.contatos_pos_campanha, 0) : '—')))));
+        h('td', { className: 'n' }, til(tot.custo_por_contato, tot.incerto?.custo_por_contato, moeda)),
+        h('td', { className: 'n' }, tot.contatos_pos_campanha != null ? num(tot.contatos_pos_campanha, 0) : '—'),
+        celRec(tot, true).map((v) => h('td', { className: 'n' }, v))))));
     corpo.replaceChildren(...[nota, ...avisos, tab,
-      linhas.some((c) => c.rateado) && h('p', { className: 'dica nota-rateado' }, 'proporcional = parte do investimento que cai nos dias do período.'), tabSem].filter(Boolean));
+      linhas.some((c) => c.rateado) && h('p', { className: 'dica nota-rateado' }, T('proporcional = parte do investimento que cai nos dias do período.', 'proportional = the share of investment allocated to the days in this period.')), tabSem, tabFora].filter(Boolean));
   }).catch((e) => {
     if (n !== seq || e.message === 'chave') return;
     delete feitas.campanhas;
-    corpo.replaceChildren(h('p', { className: 'ruim' }, 'Não consegui buscar as campanhas: ' + e.message));
+    corpo.replaceChildren(h('p', { className: 'ruim' }, T('Não consegui buscar as campanhas: ', 'Could not load campaigns: ') + e.message));
   });
   return sec;
+}
+
+// Planilha do CRM: separador "," ou ";" (o Excel em português usa ";"), aspas com "" dentro. Cada registro leva a linha
+// física do arquivo onde começa (célula com quebra de linha ocupa várias). Quatro estados por campo: início, sem aspas,
+// entre aspas, depois de fechar. Aspa só abre no início do campo e, fechada, só vem separador ou fim de linha: 1"2"3,
+// "a"b e aspas sem fechar recusam o arquivo inteiro (lidos de outro jeito, viravam 123).
+function lerCsv(txt) {
+  txt = txt.replace(/^\uFEFF/, '');
+  // separador pela 1ª linha, sem contar o que está entre aspas ("a;b;c" dentro de um nome não decide nada)
+  const prim = txt.split(/\r?\n/, 1)[0].replace(/"[^"]*"/g, '');
+  const sep = (prim.match(/;/g) || []).length > (prim.match(/,/g) || []).length ? ';' : ',';
+  const regs = []; let linha = [], campo = '', estado = 'inicio', fisica = 1, inicio = 1;
+  const fim = () => { linha.push(campo); campo = ''; estado = 'inicio'; };
+  const ruim = () => { throw new Error(T(`Aspas no meio de um campo na linha ${fisica}: confira o arquivo.`, `Quote in the middle of a field on line ${fisica}: check the file.`)); };
+  for (let i = 0; i < txt.length; i++) {
+    const c = txt[i], nl = c === '\n' || c === '\r';
+    if (nl) { if (c === '\r' && txt[i + 1] === '\n') i++; fisica++; }
+    if (estado === 'aspas') {
+      if (c !== '"') campo += nl ? '\n' : c;
+      else if (txt[i + 1] === '"') { campo += '"'; i++; } else estado = 'fechado';
+    } else if (c === sep) fim();
+    else if (nl) { fim(); regs.push({ c: linha, linha: inicio }); linha = []; inicio = fisica; }
+    else if (c === '"') { if (estado === 'inicio') estado = 'aspas'; else ruim(); }
+    else if (estado === 'fechado') ruim();
+    else { campo += c; estado = 'sem'; }
+  }
+  if (estado === 'aspas') throw new Error(T(`Aspas abertas e não fechadas a partir da linha ${inicio}: confira o arquivo.`, `Unclosed quotes starting on line ${inicio}: check the file.`));
+  if (campo || linha.length || estado === 'fechado') { fim(); regs.push({ c: linha, linha: inicio }); }
+  return regs;
+}
+// Nome de coluna em português, inglês ou espanhol (sem acento, maiúscula, espaço ou hífen) -> campo do contrato.
+const COLUNAS_NEGOCIO = {
+  id: ['id', 'deal_id', 'id_negocio', 'negocio', 'deal', 'id_crm'],
+  codigos: ['codigos', 'codes', 'visit_codes', 'codigos_visita', 'codigos_de_visita', 'codigo', 'code'],
+  estagio: ['estagio', 'stage', 'deal_stage', 'etapa', 'status', 'estado'],
+  data: ['data', 'date', 'close_date', 'closed_date', 'fecha', 'fecha_cierre', 'data_fechamento'],
+  receita: ['receita', 'revenue', 'amount', 'value', 'ingreso', 'ingresos', 'valor'],
+  referencia: ['referencia', 'reference', 'reference_value', 'deal_value', 'valor_referencia'],
+  motivo_perda: ['motivo_perda', 'loss_reason', 'lost_reason', 'motivo_perdida', 'motivo'],
+  origem_declarada: ['origem_declarada', 'declared_source', 'source', 'origen_declarado', 'origen', 'origem']
+};
+// os nomes de "ganho" que o servidor aceita (regras.ts, ESTAGIO_FIXO), na forma de nomeColuna
+const ESTAGIOS_GANHO = ['fechado', 'ganho', 'ganha', 'vendido', 'won', 'closed_won', 'closedwon', 'ganado', 'cerrado_ganado'];
+const nomeColuna = (c) => c.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s-]+/g, '_');
+// Canal declarado em qualquer das três línguas, seja qual for o idioma do painel.
+const CANAL_NOMES = { busca: ['busca', 'search', 'busqueda'], social: ['social', 'redes_sociais', 'social_media', 'redes_sociales'],
+  video: ['video'], offline: ['offline'], indicacao: ['indicacao', 'referral', 'referido', 'recomendacion'],
+  direto: ['direto', 'direct', 'directo'], outro: ['outro', 'other', 'otro'] };
+// Planilha do Excel salva fora do UTF-8 (Windows-1252, comum no Windows em português e inglês): relê nessa codificação.
+async function textoDoArquivo(arquivo) {
+  const b = await arquivo.arrayBuffer();
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); }
+}
+// Símbolos da moeda em português, inglês e espanhol (R$; US$; MX$…). Aceito só o que aponta para uma moeda só: "$" é
+// de USD, CAD, MXN, ARS, COP… e "£" de mais de uma, então valem o código (USD, GBP) ou o símbolo inequívoco (US$).
+let MAPA_SIMBOLOS = null;
+const simbolosDe = (m) => ['pt-BR', 'en-US', 'es'].flatMap((l) => ['symbol', 'narrowSymbol'].map((d) => {
+  try { return new Intl.NumberFormat(l, { style: 'currency', currency: m, currencyDisplay: d }).formatToParts(1).find((p) => p.type === 'currency').value; } catch (e) { return null; }
+})).filter(Boolean);
+const donosDoSimbolo = (simb) => {
+  if (!MAPA_SIMBOLOS) {
+    MAPA_SIMBOLOS = new Map();
+    for (const c of Intl.supportedValuesOf?.('currency') ?? []) for (const x of simbolosDe(c)) MAPA_SIMBOLOS.set(x, new Set([...(MAPA_SIMBOLOS.get(x) || []), c]));
+  }
+  return MAPA_SIMBOLOS.get(simb) || new Set();
+};
+// sem Intl.supportedValuesOf (navegador antigo) não dá para provar que um símbolo é de uma moeda só: vale só o código
+const simbolosMoeda = (m) => [...new Set([m, ...simbolosDe(m).filter((x) => donosDoSimbolo(x).size === 1)])];
+const simbolosAmbiguos = (m) => [...new Set(simbolosDe(m).filter((x) => donosDoSimbolo(x).size > 1))];
+// Número no formato escolhido (1.234,56 ou 1,234.56), inteiro, sem sinal e com no máximo 2 casas. Nada de limpar
+// caracteres antes de ler: espaço só nas pontas e entre a moeda e o número; "1 2", "1. 234,56", "1e3", "(1.500,00)",
+// "100abc200" e moeda de outro país são recusados, nunca reinterpretados.
+function lerValor(x, formato, moedaProj) {
+  let t = x.trim();
+  const up = t.toUpperCase();
+  const simb = simbolosMoeda(moedaProj).sort((a, b) => b.length - a.length).find((s) => up.startsWith(s.toUpperCase()) || up.endsWith(s.toUpperCase()));
+  if (simb) t = (up.startsWith(simb.toUpperCase()) ? t.slice(simb.length) : t.slice(0, -simb.length)).trim();
+  // sobra só antes ou só depois do número: símbolo da moeda do projeto usado por várias moedas, outra moeda, ou lixo
+  const m = t.match(/^([^\d.,\s]+)\s*([\d.,]+)$/) || t.match(/^([\d.,]+)\s*([^\d.,\s]+)$/);
+  const sobra = m ? (/^[\d.,]/.test(m[1]) ? m[2] : m[1]) : null;
+  if (sobra) {
+    const amb = simbolosAmbiguos(moedaProj).find((a) => a === sobra);
+    return { erro: amb ? T(`o símbolo "${amb}" vale para várias moedas: escreva ${simbolosMoeda(moedaProj).join(' ou ')}, ou só o número: "${x}"`,
+      `the "${amb}" symbol is used by several currencies: write ${simbolosMoeda(moedaProj).join(' or ')}, or just the number: "${x}"`)
+      : /^([A-Z]{2,3}\$?|[A-Z]{0,2}[$€£¥₹])$/i.test(sobra) ? T(`moeda diferente da do projeto (${moedaProj}): "${x}"`, `currency differs from the project's (${moedaProj}): "${x}"`)
+      : T(`número inválido: "${x}"`, `invalid number: "${x}"`) };
+  }
+  if (/\s/.test(t)) return { erro: T(`número inválido (espaço no meio): "${x}"`, `invalid number (space inside): "${x}"`) };
+  if (/[^\d.,]/.test(t)) return { erro: T(`número inválido: "${x}"`, `invalid number: "${x}"`) };
+  const [mil, dec] = formato === 'us' ? [',', '.'] : ['.', ','];
+  const e = (s) => s.replace(/[.,]/g, '\\$&');
+  if (!new RegExp(`^(\\d{1,3}(${e(mil)}\\d{3})+|\\d+)(${e(dec)}\\d{1,2})?$`).test(t))
+    return { erro: T(`número fora do formato ${formato === 'us' ? '1,234.56' : '1.234,56'}: "${x}"`, `number not in the ${formato === 'us' ? '1,234.56' : '1.234,56'} format: "${x}"`) };
+  const valor = Number(t.split(mil).join('').replace(dec, '.'));
+  // o mesmo limite do servidor (menos de 1e12 depois de arredondar): a prévia não mostra o que vai ser recusado
+  if (!Number.isFinite(valor) || valor >= 1e12) return { erro: T(`valor grande demais: "${x}"`, `value too large: "${x}"`) };
+  return { valor };
+}
+// Linha da planilha -> negócio do contrato. Data AAAA-MM-DD sempre, e DD/MM/AAAA ou MM/DD/AAAA conforme o formato
+// escolhido (11/05 não dá para adivinhar); número no formato escolhido. O que não der para ler é recusado aqui, com a
+// linha; o arquivo malformado (aspas, coluna repetida) é recusado inteiro, antes de enviar qualquer coisa.
+function negociosDaPlanilha(txt, campanhas, formatoData = 'dmy', formatoNum = 'br', moedaProj = 'BRL') {
+  let regs;
+  try { regs = lerCsv(txt); } catch (e) { return { erro: e.message }; }
+  const [cabReg, ...resto] = regs;
+  if (!cabReg) return { erro: T('A planilha está vazia.', 'The spreadsheet is empty.') };
+  const cab = cabReg.c, idx = {}, repetidas = {};
+  cab.forEach((c, i) => {
+    const k = Object.keys(COLUNAS_NEGOCIO).find((x) => COLUNAS_NEGOCIO[x].includes(nomeColuna(c)));
+    if (!k) return;
+    if (k in idx) (repetidas[k] ||= [cab[idx[k]].trim()]).push(c.trim()); else idx[k] = i;
+  });
+  // receita e amount na mesma planilha: qual vale? Recusa em vez de escolher uma em silêncio
+  const rep = Object.entries(repetidas);
+  if (rep.length) return { erro: T(`Colunas com o mesmo sentido: ${rep.map(([k, cs]) => `${k} (${cs.join(', ')})`).join('; ')}. Deixe uma só.`,
+    `Columns with the same meaning: ${rep.map(([k, cs]) => `${k} (${cs.join(', ')})`).join('; ')}. Keep only one.`) };
+  const faltam = ['id', 'codigos', 'estagio'].filter((c) => !(c in idx));
+  if (faltam.length) return { erro: T(`Falta a coluna ${faltam.join(', ')} no cabeçalho (primeira linha).`, `Missing column ${faltam.join(', ')} in the header (first row).`) };
+  const v = (l, c) => idx[c] == null ? '' : String(l[idx[c]] ?? '').trim();
+  const data = (x) => {
+    const m = x.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+    if (!m) return x;
+    const [dia, mes] = formatoData === 'mdy' ? [m[2], m[1]] : [m[1], m[2]];
+    return `${m[3]}-${mes.padStart(2, '0')}-${dia.padStart(2, '0')}`;   // mês 13 vira data inválida: o servidor recusa a linha
+  };
+  const chave = (s) => nomeColuna(s);
+  const lidos = [], locais = [];
+  for (const { c: l, linha } of resto) {
+    if (!l.some((x) => x.trim())) continue;
+    const recusar = (erro) => locais.push({ linha, id: v(l, 'id'), erro });
+    // coluna a mais ou a menos desloca tudo: a receita cairia na coluna do motivo
+    if (l.length !== cab.length) { recusar(T(`${l.length} colunas; o cabeçalho tem ${cab.length}`, `${l.length} columns; the header has ${cab.length}`)); continue; }
+    const partes = v(l, 'codigos').split(';').map((x) => x.trim()).filter(Boolean).map((x) => x.split('|'));
+    if (partes.some((p) => p.length !== 2)) { recusar(T('codigos: use codigo|AAAA-MM-DD separados por ;', 'codes: use code|YYYY-MM-DD separated by ;')); continue; }
+    const n = { id: v(l, 'id'), estagio: v(l, 'estagio'), codigos: partes.map(([codigo, d]) => ({ codigo: codigo.trim(), data: data(d.trim()) })) };
+    if (v(l, 'data')) n.data = data(v(l, 'data'));
+    let ruim = null;
+    for (const c of ['receita', 'referencia']) if (v(l, c)) { const r = lerValor(v(l, c), formatoNum, moedaProj); if (r.erro) ruim = `${c}: ${r.erro}`; else n[c] = r.valor; }
+    if (ruim) { recusar(ruim); continue; }
+    if (v(l, 'motivo_perda')) n.motivo_perda = v(l, 'motivo_perda');
+    const od = v(l, 'origem_declarada');
+    if (od) {
+      const camp = campanhas.find((c) => c.utm_campaign && String(c.utm_campaign).toLowerCase() === od.toLowerCase());
+      const canal = Object.keys(CANAL_NOMES).find((k) => CANAL_NOMES[k].includes(chave(od)));
+      if (camp) n.origem_declarada = { campanha: camp.id };
+      else if (canal) n.origem_declarada = { canal };
+      else { recusar(T(`origem_declarada "${od}" não é utm_campaign de campanha cadastrada nem canal`, `declared source "${od}" is not a registered utm_campaign or a channel`)); continue; }
+    }
+    lidos.push({ n, linha });
+  }
+  // o mesmo ID duas vezes: igual, vai uma vez; diferente, qual linha vale? Recusa todas as linhas dele
+  const porId = new Map();
+  for (const x of lidos) porId.set(x.n.id, [...(porId.get(x.n.id) || []), x]);
+  const negocios = [], linhas = [];
+  for (const [id, xs] of porId) {
+    if (xs.some((x) => JSON.stringify(x.n) !== JSON.stringify(xs[0].n))) {
+      for (const x of xs) locais.push({ linha: x.linha, id, erro: T(`ID repetido na planilha com conteúdo diferente (linhas ${xs.map((y) => y.linha).join(', ')})`, `ID repeated in the file with different content (lines ${xs.map((y) => y.linha).join(', ')})`) });
+    } else { negocios.push(xs[0].n); linhas.push(xs[0].linha); }
+  }
+  if (negocios.length > 1000) return { erro: T('Até 1000 negócios por envio: divida a planilha.', 'Up to 1000 deals per import: split the file.') };
+  // a prévia soma só os ganhos: receita de aberto ou perdido é descartada pelo servidor
+  const ganhos = negocios.filter((x) => typeof x.receita === 'number' && ESTAGIOS_GANHO.includes(chave(x.estagio)));
+  return { negocios, linhas, locais, receita: ganhos.reduce((s, x) => s + x.receita, 0) };
 }
 
 function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
@@ -1158,7 +1521,8 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     atribuicao: dados?.atribuicao && typeof dados.atribuicao === 'object' ? dados.atribuicao : {},
     guardar_atribuicao_dias: dados?.guardar_atribuicao_dias ?? null,
     campanhas: Array.isArray(dados?.campanhas) ? [...dados.campanhas] : [],
-    investimentos: Array.isArray(dados?.investimentos) ? [...dados.investimentos] : []
+    investimentos: Array.isArray(dados?.investimentos) ? [...dados.investimentos] : [],
+    negocios: dados?.negocios || {}
   };
   const atrib = estado.atribuicao, rec = atrib.receita || {}, hoje = dataIso();
   const configurada = Array.isArray(atrib.conversoes) && atrib.conversoes.length > 0;
@@ -1169,32 +1533,37 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
 
   // 0) Retenção própria da origem das visitas (guardar_atribuicao_dias: 30..3650 ou null = desligado)
   const avisoSemPrazo = configurada && estado.guardar_atribuicao_dias == null && h('p', { className: 'aviso atrib-sem-prazo', role: 'status' },
-    'Sem esse prazo, a origem some junto com as medições e o ROI de ciclos longos fica incompleto.');
+    T('Sem esse prazo, a origem some junto com as medições e o retorno de ciclos longos fica incompleto.', 'Without this period, visit sources are deleted with the measurements and the return of long sales cycles becomes incomplete.'));
   const prazoAtrib = h('input', { type: 'number', name: 'guardar_atribuicao_dias', step: 1, placeholder: '730',
     value: estado.guardar_atribuicao_dias ?? '' });
-  const btnPrazo = h('button', { type: 'submit' }, 'Salvar prazo');
+  const btnPrazo = h('button', { type: 'submit' }, T('Salvar prazo', 'Save retention'));
   const estadoPrazo = h('span', { className: 'dica', role: 'status' }, avisos.prazo || '');
   const formPrazo = h('form', null,
-    h('label', { className: 'config-campo' }, 'Guardar a origem das visitas por (dias)', prazoAtrib,
-      h('small', null, 'De 30 a 3650 dias (sugestão: 730; vazio = desligado). Esse prazo aparece na página de transparência do site.')),
+    h('label', { className: 'config-campo' }, T('Guardar a origem das visitas por (dias)', 'Keep visit attribution for (days)'), prazoAtrib,
+      h('small', null, T('De 30 a 3650 dias (sugestão: 730). Vazio = desligado: apaga na hora a origem das visitas e os negócios do CRM guardados. Esse prazo aparece na página de transparência do site.', 'From 30 to 3650 days (suggested: 730). Blank = off: immediately deletes stored visit sources and CRM deals. This period appears on your site transparency page.'))),
     h('div', { className: 'config-acoes' }, btnPrazo, estadoPrazo));
   formPrazo.onsubmit = async (e) => {
     e.preventDefault();
     if (btnPrazo.disabled) return;
-    if (DEMO) { estadoPrazo.textContent = 'Modo demonstração: nada é salvo.'; return; }
+    if (DEMO) { estadoPrazo.textContent = T('Modo demonstração: nada é salvo.', 'Demo mode: nothing is saved.'); return; }
     if (prazoAtrib.validity.badInput) {
       estadoPrazo.className = 'ruim';
-      estadoPrazo.textContent = 'Use um número inteiro de 30 a 3650, ou deixe vazio para desligar.';
+      estadoPrazo.textContent = T('Use um número inteiro de 30 a 3650, ou deixe vazio para desligar.', 'Use a whole number from 30 to 3650, or leave blank to turn off.');
       return;
     }
     const bruto = prazoAtrib.value.trim();
     const corpo = { guardar_atribuicao_dias: bruto === '' ? null : Number(bruto) };
+    // desligar é destrutivo e não tem volta: pede confirmação dizendo o que some
+    if (corpo.guardar_atribuicao_dias === null && estado.guardar_atribuicao_dias != null && !confirm(T(
+      'Desligar apaga agora, sem volta, a origem das visitas guardada e todos os negócios do CRM (com códigos e histórico). Desligar mesmo assim?',
+      'Turning this off deletes now, permanently, the stored visit sources and every CRM deal (with codes and history). Turn it off anyway?'))) return;
     for (const c of formPrazo.elements) c.disabled = true;
-    estadoPrazo.className = 'dica'; estadoPrazo.textContent = 'Salvando…';
+    estadoPrazo.className = 'dica'; estadoPrazo.textContent = T('Salvando…', 'Saving…');
     try {
       const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) }); invalidarCampanhas?.();
       estado.guardar_atribuicao_dias = res && 'guardar_atribuicao_dias' in res ? res.guardar_atribuicao_dias : corpo.guardar_atribuicao_dias;
-      if (n === seqConfig) montarAtribuicao(caixa, estado, qs, n, { prazo: 'Prazo salvo.' });
+      if (corpo.guardar_atribuicao_dias === null) estado.negocios = {};
+      if (n === seqConfig) montarAtribuicao(caixa, estado, qs, n, { prazo: T('Prazo salvo.', 'Retention saved.') });
     } catch (err) {
       if (n !== seqConfig || err.message === 'chave') return;
       estadoPrazo.className = 'ruim'; estadoPrazo.textContent = err.message;
@@ -1205,49 +1574,52 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
 
   // 1) Configuração de atribuição e receita (vazia ou sem conversões = não configurada)
   const avisoNaoConfigurada = !configurada && h('p', { className: 'aviso atrib-vazia', role: 'status' },
-    h('strong', null, 'Atribuição não configurada: '), 'informe abaixo quais metas valem na conversão e salve.');
+    h('strong', null, T('Atribuição não configurada: ', 'Attribution is not set up: ')), T('informe abaixo quais metas valem na conversão e salve.', 'list below which goals count as a conversion and save.'));
   const receitaTipo = selOpcoes('receita_tipo', RECEITA_TIPOS, RECEITA_TIPOS.some(([v]) => v === rec.tipo) ? rec.tipo : 'bruta');
+  const receitaMoeda = selOpcoes('receita_moeda', ['BRL', 'USD', 'EUR', 'GBP', 'MXN', 'ARS', 'PEN', 'CAD', 'AUD'].map((v) => [v, v]), rec.moeda || 'BRL');
+  // a moeda exibida é só a salva (MOEDA vem do servidor): escolher outra aqui não muda nenhum valor antes de salvar
   const receitaUnidade = selOpcoes('receita_unidade', RECEITA_UNIDADES, RECEITA_UNIDADES.some(([v]) => v === rec.unidade) ? rec.unidade : 'venda');
   const receitaBase = h('input', { type: 'text', name: 'receita_base', required: true, maxLength: 100, value: typeof rec.base === 'string' ? rec.base : '',
-    placeholder: 'Ex.: pedido pago sem frete' });
+    placeholder: T('Ex.: pedido pago sem frete', 'Example: paid order excluding shipping') });
   const percentil = selOpcoes('maturacao_percentil', [['80', '80% (p80)'], ['90', '90% (p90)']], atrib.maturacao_percentil === 90 ? '90' : '80');
   const conversoes = h('textarea', { name: 'conversoes', rows: 3, value: (Array.isArray(atrib.conversoes) ? atrib.conversoes : []).join('\n'),
-    placeholder: 'Ex.: Pediu orçamento' });
+    placeholder: T('Ex.: Pediu orçamento', 'Example: Requested a quote') });
   const estagios = h('textarea', { name: 'estagios', rows: 3,
     value: (Array.isArray(atrib.estagios) && atrib.estagios.length ? atrib.estagios : ['fechado', 'perdido']).join('\n') });
   const motivos = h('textarea', { name: 'motivos_perda', rows: 3, value: (Array.isArray(atrib.motivos_perda) ? atrib.motivos_perda : []).join('\n'),
-    placeholder: 'Um motivo por linha (máx. 12)' });
-  const btnRegra = h('button', { type: 'submit' }, 'Salvar atribuição');
+    placeholder: T('Um motivo por linha (máx. 12)', 'One reason per line (max 12)') });
+  const btnRegra = h('button', { type: 'submit' }, T('Salvar atribuição', 'Save attribution'));
   const estadoRegra = h('span', { className: 'dica', role: 'status' }, avisos.regra || '');
   const formRegra = h('form', null,
     h('div', { className: 'grade' },
-      h('label', null, 'Tipo de receita', receitaTipo),
-      h('label', null, 'Unidade da receita', receitaUnidade),
-      h('label', null, 'Base da receita', receitaBase),
-      h('label', null, 'Percentil de maturação', percentil)),
+      h('label', null, T('Tipo de receita', 'Revenue type'), receitaTipo),
+      h('label', null, T('Moeda', 'Currency'), receitaMoeda),
+      h('label', null, T('Unidade da receita', 'Revenue unit'), receitaUnidade),
+      h('label', null, T('Base da receita', 'Revenue basis'), receitaBase),
+      h('label', null, T('Percentil de maturação', 'Maturity percentile'), percentil)),
     h('div', { className: 'grade' },
-      h('label', null, 'Conversões consideradas', conversoes,
-        h('small', null, 'Um nome de meta por linha.')),
-      h('label', null, 'Estágios do processo', estagios,
-        h('small', null, 'Na ordem do processo; deve conter "fechado" e "perdido".')),
-      h('label', null, 'Motivos de perda', motivos,
-        h('small', null, 'Lista curta, um por linha (até 12).'))),
+      h('label', null, T('Conversões consideradas', 'Counted conversions'), conversoes,
+        h('small', null, T('Um nome de meta por linha.', 'One goal name per line.'))),
+      h('label', null, T('Estágios do processo', 'Deal stages'), estagios,
+        h('small', null, T('Na ordem do processo; deve conter "fechado" e "perdido".', 'In process order; must include "closed" and "lost".'))),
+      h('label', null, T('Motivos de perda', 'Loss reasons'), motivos,
+        h('small', null, T('Lista curta, um por linha (até 12).', 'Short list, one per line (up to 12).')))),
     h('div', { className: 'config-acoes' }, btnRegra, estadoRegra));
   formRegra.onsubmit = async (e) => {
     e.preventDefault();
     if (btnRegra.disabled) return;
-    if (DEMO) { estadoRegra.textContent = 'Modo demonstração: nada é salvo.'; return; }
+    if (DEMO) { estadoRegra.textContent = T('Modo demonstração: nada é salvo.', 'Demo mode: nothing is saved.'); return; }
     const corpo = {
       atribuicao: {
         conversoes: linhasDe(conversoes),
-        receita: { tipo: receitaTipo.value, unidade: receitaUnidade.value, base: receitaBase.value.trim() },
+        receita: { tipo: receitaTipo.value, unidade: receitaUnidade.value, base: receitaBase.value.trim(), moeda: receitaMoeda.value },
         estagios: linhasDe(estagios),
         motivos_perda: linhasDe(motivos),
         maturacao_percentil: Number(percentil.value)
       }
     };
     for (const c of formRegra.elements) c.disabled = true;
-    estadoRegra.className = 'dica'; estadoRegra.textContent = 'Salvando…';
+    estadoRegra.className = 'dica'; estadoRegra.textContent = T('Salvando…', 'Saving…');
     try {
       const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo) }); invalidarCampanhas?.();
       estado.atribuicao = res?.atribuicao ?? (res?.receita ? res : corpo.atribuicao);
@@ -1256,9 +1628,10 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
         const novo = await pedir(qs + '&atribuicao=1').catch(() => null);
         if (Array.isArray(novo?.campanhas)) estado.campanhas = novo.campanhas;
       }
-      if (n === seqConfig) montarAtribuicao(caixa, estado, qs, n, { regra: 'Atribuição salva.' });
+      if (n === seqConfig) montarAtribuicao(caixa, estado, qs, n, { regra: T('Atribuição salva.', 'Attribution saved.') });
     } catch (err) {
       if (n !== seqConfig || err.message === 'chave') return;
+      receitaMoeda.value = MOEDA;   // recusada (moeda travada): volta para a que vale
       estadoRegra.className = 'ruim'; estadoRegra.textContent = err.message;
     } finally {
       for (const c of formRegra.elements) c.disabled = false;
@@ -1269,17 +1642,17 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
   let editandoCamp = null;
   const campCanal = selOpcoes('campanha_canal', CANAIS_ATRIB, 'busca');
   const campNome = h('input', { type: 'text', name: 'campanha_nome', required: true, maxLength: 120 });
-  const campUtm = h('input', { type: 'text', name: 'utm_campaign', maxLength: 100, placeholder: 'ex.: black-friday' });
-  const campProxy = h('input', { type: 'text', name: 'proxy', maxLength: 100, placeholder: 'link curto, QR, telefone, cupom' });
+  const campUtm = h('input', { type: 'text', name: 'utm_campaign', maxLength: 100, placeholder: T('ex.: black-friday', 'e.g. black-friday') });
+  const campProxy = h('input', { type: 'text', name: 'proxy', maxLength: 100, placeholder: T('link curto, QR, telefone, cupom', 'short link, QR, phone, coupon') });
   const campInicio = h('input', { type: 'date', name: 'campanha_inicio', required: true });
   const campFim = h('input', { type: 'date', name: 'campanha_fim' });
   const avisoCamp = h('p', { className: 'config-aviso', hidden: true });
-  const btnCamp = h('button', { type: 'submit' }, 'Criar campanha');
+  const btnCamp = h('button', { type: 'submit' }, T('Criar campanha', 'Create campaign'));
   const estadoCamp = h('span', { className: 'dica', role: 'status' }, avisos.campanha || '');
   const cancelarCamp = h('button', { type: 'button', hidden: true, onclick: () => {
     editandoCamp = null; formCamp.reset(); campCanal.disabled = false; campUtm.readOnly = false; campInicio.readOnly = false;
-    avisoCamp.hidden = true; btnCamp.textContent = 'Criar campanha'; cancelarCamp.hidden = true; estadoCamp.textContent = '';
-  } }, 'Cancelar edição');
+    avisoCamp.hidden = true; btnCamp.textContent = T('Criar campanha', 'Create campaign'); cancelarCamp.hidden = true; estadoCamp.textContent = '';
+  } }, T('Cancelar edição', 'Cancel editing'));
   const editarCamp = (c) => {
     editandoCamp = c;
     campCanal.value = CANAIS_ATRIB.some(([v]) => v === c.canal) ? c.canal : 'outro';
@@ -1292,8 +1665,8 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     campInicio.readOnly = true;
     campFim.value = c.fim ? String(c.fim).slice(0, 10) : '';
     avisoCamp.hidden = false;
-    avisoCamp.textContent = `Editando "${c.nome}" — canal e utm_campaign são só leitura (para mudar, crie outra campanha).`;
-    btnCamp.textContent = 'Salvar campanha';
+    avisoCamp.textContent = T(`Editando "${c.nome}" — canal e utm_campaign são só leitura (para mudar, crie outra campanha).`, `Editing "${c.nome}": channel and utm_campaign are read-only (to change them, create another campaign).`);
+    btnCamp.textContent = T('Salvar campanha', 'Save campaign');
     cancelarCamp.hidden = false;
     estadoCamp.className = 'dica';
     estadoCamp.textContent = '';
@@ -1308,22 +1681,22 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     ['Início', (c) => diaBR(String(c.inicio).slice(0, 10))],
     ['Fim', (c) => c.fim ? diaBR(String(c.fim).slice(0, 10)) : '—'],
     ...(mostrarContatos ? [['Contatos', (c) => num(c.contatos, 0), 1]] : []),
-    ['Situação', (c) => c.fim && String(c.fim).slice(0, 10) < hoje ? h('span', { className: 'med' }, 'encerrada') : h('span', { className: 'bom' }, 'ativa')],
-    ['', (c) => h('button', { type: 'button', className: 'mini', onclick: () => editarCamp(c) }, 'Editar')]
+    ['Situação', (c) => c.fim && String(c.fim).slice(0, 10) < hoje ? h('span', { className: 'med' }, T('encerrada', 'ended')) : h('span', { className: 'bom' }, T('ativa', 'active'))],
+    ['', (c) => h('button', { type: 'button', className: 'mini', onclick: () => editarCamp(c) }, T('Editar', 'Edit'))]
   ]);
   const formCamp = h('form', null,
     h('div', { className: 'grade' },
-      h('label', null, 'Canal', campCanal),
-      h('label', null, 'Nome da campanha', campNome),
+      h('label', null, T('Canal', 'Channel'), campCanal),
+      h('label', null, T('Nome da campanha', 'Campaign name'), campNome),
       h('label', null, 'utm_campaign', campUtm),
       h('label', null, 'Proxy', campProxy),
-      h('label', null, 'Início', campInicio),
-      h('label', null, 'Fim (opcional)', campFim)),
+      h('label', null, T('Início', 'Start'), campInicio),
+      h('label', null, T('Fim (opcional)', 'End (optional)'), campFim)),
     h('div', { className: 'config-acoes' }, btnCamp, cancelarCamp, estadoCamp));
   formCamp.onsubmit = async (e) => {
     e.preventDefault();
     if (btnCamp.disabled) return;
-    if (DEMO) { estadoCamp.textContent = 'Modo demonstração: nada é salvo.'; return; }
+    if (DEMO) { estadoCamp.textContent = T('Modo demonstração: nada é salvo.', 'Demo mode: nothing is saved.'); return; }
     const eraEdicao = !!editandoCamp;
     const campanha = {
       ...(eraEdicao ? { id: Number(editandoCamp.id) } : {}),
@@ -1335,7 +1708,7 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
       fim: campFim.value || null
     };
     for (const c of formCamp.elements) c.disabled = true;
-    estadoCamp.className = 'dica'; estadoCamp.textContent = 'Salvando…';
+    estadoCamp.className = 'dica'; estadoCamp.textContent = T('Salvando…', 'Saving…');
     try {
       const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ campanha }) }); invalidarCampanhas?.();
       if (Array.isArray(res?.campanhas)) estado.campanhas = res.campanhas;
@@ -1344,7 +1717,7 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
         const idx = estado.campanhas.findIndex((x) => Number(x.id) === Number(salva.id));
         if (idx >= 0) estado.campanhas[idx] = salva; else estado.campanhas.push(salva);
       }
-      if (n === seqConfig) montarAtribuicao(caixa, estado, qs, n, { campanha: eraEdicao ? 'Campanha atualizada.' : 'Campanha criada.' });
+      if (n === seqConfig) montarAtribuicao(caixa, estado, qs, n, { campanha: eraEdicao ? T('Campanha atualizada.', 'Campaign updated.') : T('Campanha criada.', 'Campaign created.') });
     } catch (err) {
       if (n !== seqConfig || err.message === 'chave') return;
       estadoCamp.className = 'ruim'; estadoCamp.textContent = err.message;
@@ -1359,22 +1732,22 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
   const temCampanhas = estado.campanhas.length > 0;
   const invCampanha = h('select', { name: 'investimento_campanha', required: true, disabled: !temCampanhas },
     temCampanhas ? estado.campanhas.map((c) => h('option', { value: c.id }, c.nome))
-      : h('option', { value: '' }, 'Cadastre uma campanha primeiro'));
+      : h('option', { value: '' }, T('Cadastre uma campanha primeiro', 'Create a campaign first')));
   const invInicio = h('input', { type: 'date', name: 'investimento_inicio', required: true });
   const invFim = h('input', { type: 'date', name: 'investimento_fim', required: true });
   const invValor = h('input', { type: 'number', name: 'investimento_valor', min: 0, step: '0.01', required: true, placeholder: '0,00' });
   // ponytail: lancado_por é digitado no painel porque ainda não há login individual.
   const invAutor = h('input', { type: 'text', name: 'lancado_por', required: true, maxLength: 80 });
-  const invMotivo = h('input', { type: 'text', name: 'investimento_motivo', maxLength: 200, placeholder: 'Por que este lançamento está sendo corrigido' });
-  const rotuloMotivo = h('label', { hidden: true }, 'Motivo da correção', invMotivo);
+  const invMotivo = h('input', { type: 'text', name: 'investimento_motivo', maxLength: 200, placeholder: T('Por que este lançamento está sendo corrigido', 'Why this entry is being corrected') });
+  const rotuloMotivo = h('label', { hidden: true }, T('Motivo da correção', 'Reason for correction'), invMotivo);
   const avisoInv = h('p', { className: 'config-aviso', hidden: true });
-  const btnInv = h('button', { type: 'submit', disabled: !temCampanhas }, 'Lançar investimento');
+  const btnInv = h('button', { type: 'submit', disabled: !temCampanhas }, T('Lançar investimento', 'Add investment'));
   const estadoInv = h('span', { className: 'dica', role: 'status' }, avisos.investimento || '');
   const cancelarInv = h('button', { type: 'button', hidden: true, onclick: () => {
     substituindo = null; chaveInv = novaChave(); formInv.reset(); invCampanha.disabled = !temCampanhas;
     rotuloMotivo.hidden = true; invMotivo.required = false; avisoInv.hidden = true;
-    btnInv.textContent = 'Lançar investimento'; cancelarInv.hidden = true; estadoInv.textContent = '';
-  } }, 'Cancelar correção');
+    btnInv.textContent = T('Lançar investimento', 'Add investment'); cancelarInv.hidden = true; estadoInv.textContent = '';
+  } }, T('Cancelar correção', 'Cancel correction'));
   const corrigirInv = (i) => {
     substituindo = i;
     chaveInv = novaChave();
@@ -1388,8 +1761,9 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     rotuloMotivo.hidden = false;
     invMotivo.required = true;
     avisoInv.hidden = false;
-    avisoInv.textContent = `Corrigindo lançamento de ${moeda(i.valor)} (${diaBR(String(i.inicio).slice(0, 10))} a ${diaBR(String(i.fim).slice(0, 10))}): um novo lançamento vai substituí-lo e o antigo continuará visível riscado.`;
-    btnInv.textContent = 'Salvar correção';
+    avisoInv.textContent = T(`Corrigindo lançamento de ${moeda(i.valor)} (${diaBR(String(i.inicio).slice(0, 10))} a ${diaBR(String(i.fim).slice(0, 10))}): um novo lançamento vai substituí-lo e o antigo continuará visível riscado.`,
+      `Correcting the ${moeda(i.valor)} entry (${diaBR(String(i.inicio).slice(0, 10))} to ${diaBR(String(i.fim).slice(0, 10))}): a new entry will replace it, and the old one stays visible, struck through.`);
+    btnInv.textContent = T('Salvar correção', 'Save correction');
     cancelarInv.hidden = false;
     estadoInv.textContent = '';
     invValor.focus();
@@ -1400,24 +1774,24 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     ['Fim', (i) => diaBR(String(i.fim).slice(0, 10))],
     ['Valor', (i) => moeda(i.valor), 1],
     ['Lançado por', (i) => i.lancado_por || '—'],
-    ['Em', (i) => i.lancado_em && !isNaN(new Date(i.lancado_em)) ? new Date(i.lancado_em).toLocaleDateString('pt-BR') : '—'],
+    [T('Em', 'On'), (i) => i.lancado_em && !isNaN(new Date(i.lancado_em)) ? new Date(i.lancado_em).toLocaleDateString(LOC) : '—'],
     ['Motivo', (i) => i.motivo || '—'],
-    ['Situação', (i) => i.substituido_por != null ? 'substituído' : 'vigente'],
-    ['', (i) => i.substituido_por != null ? '' : h('button', { type: 'button', className: 'mini', onclick: () => corrigirInv(i) }, 'Corrigir')]
+    ['Situação', (i) => i.substituido_por != null ? T('substituído', 'replaced') : T('vigente', 'current')],
+    ['', (i) => i.substituido_por != null ? '' : h('button', { type: 'button', className: 'mini', onclick: () => corrigirInv(i) }, T('Corrigir', 'Correct'))]
   ], (i) => i.substituido_por != null ? 'substituido' : '');
   const formInv = h('form', null,
     h('div', { className: 'grade' },
-      h('label', null, 'Campanha', invCampanha),
-      h('label', null, 'Início', invInicio),
-      h('label', null, 'Fim', invFim),
-      h('label', null, 'Valor (R$)', invValor),
-      h('label', null, 'Seu nome', invAutor),
+      h('label', null, T('Campanha', 'Campaign'), invCampanha),
+      h('label', null, T('Início', 'Start'), invInicio),
+      h('label', null, T('Fim', 'End'), invFim),
+      h('label', null, T('Valor', 'Amount') + ` (${MOEDA})`, invValor),
+      h('label', null, T('Seu nome', 'Your name'), invAutor),
       rotuloMotivo),
     h('div', { className: 'config-acoes' }, btnInv, cancelarInv, estadoInv));
   formInv.onsubmit = async (e) => {
     e.preventDefault();
     if (btnInv.disabled) return;
-    if (DEMO) { estadoInv.textContent = 'Modo demonstração: nada é salvo.'; return; }
+    if (DEMO) { estadoInv.textContent = T('Modo demonstração: nada é salvo.', 'Demo mode: nothing is saved.'); return; }
     const eraCorrecao = !!substituindo;
     const investimento = {
       ...(eraCorrecao ? { substitui: Number(substituindo.id), motivo: invMotivo.value.trim() } : {}),
@@ -1426,10 +1800,11 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
       fim: invFim.value,
       valor: Number(invValor.value),
       lancado_por: invAutor.value.trim(),
-      chave: chaveInv
+      chave: chaveInv,
+      moeda: MOEDA   // a moeda que o operador viu: se mudou no meio, o servidor recusa em vez de gravar em outra
     };
     for (const c of formInv.elements) c.disabled = true;
-    estadoInv.className = 'dica'; estadoInv.textContent = 'Salvando…';
+    estadoInv.className = 'dica'; estadoInv.textContent = T('Salvando…', 'Saving…');
     try {
       const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ investimento }) }); invalidarCampanhas?.();
       if (Array.isArray(res?.investimentos)) estado.investimentos = res.investimentos;
@@ -1441,7 +1816,7 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
         }
         if (!estado.investimentos.some((x) => Number(x.id) === Number(novo.id))) estado.investimentos.push(novo);
       }
-      if (n === seqConfig) montarAtribuicao(caixa, estado, qs, n, { investimento: eraCorrecao ? 'Correção lançada.' : 'Investimento lançado.' });
+      if (n === seqConfig) montarAtribuicao(caixa, estado, qs, n, { investimento: eraCorrecao ? T('Correção lançada.', 'Correction saved.') : T('Investimento lançado.', 'Investment added.') });
     } catch (err) {
       if (n !== seqConfig || err.message === 'chave') return;
       estadoInv.className = 'ruim'; estadoInv.textContent = err.message;
@@ -1452,14 +1827,156 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     }
   };
 
+  // 4) Negócios do CRM: o CRM manda pelo webhook; sem API, importa a planilha exportada dele
+  const base = estado.negocios;
+  const listaNeg = h('div', { className: 'negocios-lista' }, h('p', { className: 'vazio' }, T('Carregando…', 'Loading…')));
+  const carregarNeg = () => pedir(qs + '&negocios=1').then((d) => {
+    if (n !== seqConfig) return;
+    listaNeg.replaceChildren(tabela(d.negocios || [], [[T('ID no CRM', 'CRM ID'), (x) => x.id], [T('Estágio', 'Stage'), (x) => estagioNome(x.estagio)],
+      ['Data', (x) => x.data ? diaBR(x.data) : '—'], ['Receita', (x) => moeda(x.receita), true], ['Códigos', (x) => num(x.codigos?.length ?? 0, 0), true]]));
+  }).catch((e) => { if (n === seqConfig && e.message !== 'chave') listaNeg.replaceChildren(h('p', { className: 'ruim' }, T('Não consegui buscar os negócios: ', 'Could not load deals: ') + e.message)); });
+  const detNeg = h('details', { className: 'negocios-ultimos', ontoggle: () => detNeg.open && carregarNeg() },
+    h('summary', null, T('Últimos negócios recebidos', 'Recent CRM deals')), listaNeg);
+  // Base completa: receber negócios não prova que chegaram todos. O dono declara o período em que o CRM mandou tudo;
+  // sem isso, a aba Campanhas mostra a receita observada e esconde custo por negócio ganho, retorno e taxa.
+  const quando = (x) => x ? new Date(x).toLocaleString(LOC, { dateStyle: 'short', timeStyle: 'short' }) : T('nenhum ainda', 'none yet');
+  const compDesde = h('input', { type: 'date', name: 'completo_desde', required: true, max: hoje, value: base.completo_desde || '' });
+  const compAte = h('input', { type: 'date', name: 'completo_ate', required: true, max: hoje, value: base.completo_ate || hoje });
+  const estadoComp = h('span', { className: 'dica', role: 'status' }, avisos.completo || '');
+  const btnComp = h('button', { type: 'submit' }, T('Declarar período completo', 'Declare complete period'));
+  const apagarComp = h('button', { type: 'button', hidden: !base.completo_desde }, T('Apagar declaração', 'Remove declaration'));
+  const salvarComp = async (valor) => {
+    if (DEMO) { estadoComp.textContent = T('Modo demonstração: nada é salvo.', 'Demo mode: nothing is saved.'); return; }
+    estadoComp.className = 'dica'; estadoComp.textContent = T('Salvando…', 'Saving…');
+    try {
+      const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ negocios_completo: valor }) }); invalidarCampanhas?.();
+      estado.negocios = { ...base, completo_desde: res?.negocios_completo?.desde ?? null, completo_ate: res?.negocios_completo?.ate ?? null };
+      if (n === seqConfig) montarAtribuicao(caixa, estado, qs, n, { completo: valor ? T('Período declarado.', 'Period declared.') : T('Declaração apagada.', 'Declaration removed.') });
+    } catch (err) {
+      if (n !== seqConfig || err.message === 'chave') return;
+      estadoComp.className = 'ruim'; estadoComp.textContent = err.message;
+    }
+  };
+  apagarComp.onclick = () => salvarComp(null);
+  const formComp = h('form', { className: 'negocios-completo' },
+    h('p', { className: 'dica' }, T('Último negócio recebido: ', 'Last deal received: ') + quando(base.recebido_em) + '. ',
+      base.completo_desde ? T(`Período completo declarado: de ${diaBR(base.completo_desde)} a ${diaBR(base.completo_ate)}.`,
+        `Declared complete period: from ${diaBR(base.completo_desde)} to ${diaBR(base.completo_ate)}.`)
+        : T('Nenhum período declarado completo: a aba Campanhas mostra só a receita observada.', 'No complete period declared: the Campaigns tab shows observed revenue only.')),
+    h('p', { className: 'dica' }, T('Completo quer dizer todos os negócios do período, ganhos, perdidos e abertos, no estágio atual (sem os perdidos, a taxa de fechamento sai inflada). Receber negócios não estende a declaração: o webhook pode parar sem ninguém ver. Confirme de novo para estender; a visão safra só mostra custo, retorno e taxa com a confirmação até hoje.',
+      'Complete means every deal in the period, won, lost, and open, at its current stage (without lost deals the win rate is inflated). Receiving deals does not extend the declaration: the webhook may stop without anyone noticing. Confirm again to extend it; the cohort view shows cost, return, and win rate only when confirmed through today.')),
+    h('div', { className: 'grade' },
+      h('label', null, T('O CRM mandou todos os negócios desde', 'The CRM sent every deal since'), compDesde),
+      h('label', null, T('até', 'through'), compAte)),
+    h('div', { className: 'config-acoes' }, btnComp, apagarComp, estadoComp));
+  formComp.onsubmit = (e) => { e.preventDefault(); salvarComp({ desde: compDesde.value, ate: compAte.value }); };
+
+  const arquivoNeg = h('input', { type: 'file', accept: '.csv,text/csv', name: 'planilha_negocios' });
+  const eua = /^en(-US)?$/i.test(navigator.language || '');
+  const formatoNeg = h('select', { name: 'formato_data' }, h('option', { value: 'dmy', selected: !eua }, T('dia/mês/ano (31/12/2026)', 'day/month/year (31/12/2026)')),
+    h('option', { value: 'mdy', selected: eua }, T('mês/dia/ano (12/31/2026)', 'month/day/year (12/31/2026)')));
+  const numEn = /^en/i.test(navigator.language || '');
+  const formatoNumNeg = h('select', { name: 'formato_numero' }, h('option', { value: 'br', selected: !numEn }, '1.234,56'), h('option', { value: 'us', selected: numEn }, '1,234.56'));
+  const sobrescreverNeg = h('input', { type: 'checkbox', name: 'sobrescrever' });
+  const completoNeg = h('input', { type: 'checkbox', name: 'planilha_completa' });
+  const resultadoNeg = h('div', { className: 'negocios-resultado', role: 'status' });
+  const btnNeg = h('button', { type: 'submit' }, T('Importar planilha', 'Import spreadsheet'));
+  const tabRejeitadas = (rej) => rej.length > 0 && h('div', { className: 'tabela' }, h('table', { className: 'rejeitadas' },
+    h('thead', null, h('tr', null, h('th', { className: 'n' }, T('Linha', 'Line')), h('th', null, 'ID'), h('th', null, T('Erro', 'Error')))),
+    h('tbody', null, rej.map((r) => h('tr', null, h('td', { className: 'n' }, r.linha), h('td', null, r.id || '—'), h('td', null, r.erro))))));
+  const formNeg = h('form', { className: 'atrib-form' }, h('label', null, T('Planilha (CSV) ', 'Spreadsheet (CSV) '), arquivoNeg),
+    h('label', null, T('Datas na planilha ', 'Dates in the file '), formatoNeg), h('label', null, T('Números na planilha ', 'Numbers in the file '), formatoNumNeg),
+    h('label', null, sobrescreverNeg, T(' Sobrescrever negócios que o CRM atualizou pela API (a planilha não diz de quando é cada linha)', ' Overwrite deals the CRM updated through the API (the file does not say when each row was updated)')),
+    h('label', null, completoNeg, T(' Esta planilha traz todos os negócios (ganhos, perdidos e abertos) do período preenchido acima: declarar completo se tudo entrar sem recusa', ' This file has every deal (won, lost, and open) for the period filled in above: declare it complete if everything goes in without rejections')),
+    h('div', { className: 'config-acoes' }, btnNeg));
+  // partes de até 200 negócios e ~900 KB (o servidor aceita 200 e 1 MB por pedido); a linha rejeitada volta com a
+  // posição na parte. As opções são as da prévia (congeladas), não as da tela na hora de enviar.
+  const partesDe = (lista) => {
+    const partes = []; let atual = [], bytes = 0, inicio = 0;
+    lista.forEach((x, i) => {
+      const t = new TextEncoder().encode(JSON.stringify(x)).length + 1;
+      if (atual.length && (atual.length === 200 || bytes + t > 9e5)) { partes.push({ inicio, itens: atual }); atual = []; bytes = 0; inicio = i; }
+      atual.push(x); bytes += t;
+    });
+    if (atual.length) partes.push({ inicio, itens: atual });
+    return partes;
+  };
+  const enviarPlanilha = async (lido, op) => {
+    btnNeg.disabled = true;
+    const r = { gravados: 0, sem_mudanca: 0, versao_antiga: 0, versionados: 0, rejeitados: [] }, sob = op.sobrescrever ? '&sobrescrever=1' : '';
+    try {
+      for (const { inicio, itens } of partesDe(lido.negocios)) {
+        resultadoNeg.replaceChildren(h('p', { className: 'dica' }, T(`Enviando… ${num(inicio, 0)} de ${num(lido.negocios.length, 0)}`, `Sending… ${num(inicio, 0)} of ${num(lido.negocios.length, 0)}`)));
+        const parte = await pedir(qs + '&negocios=1' + sob, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ negocios: itens, esperado: op.esperado }) });
+        if (n !== seqConfig) return;
+        r.gravados += parte.gravados || 0; r.sem_mudanca += parte.sem_mudanca || 0; r.versao_antiga += parte.versao_antiga || 0; r.versionados += parte.versionados || 0;
+        r.rejeitados.push(...(parte.rejeitados || []).map((x) => ({ ...x, linha: x.linha + inicio })));
+      }
+      const rej = [...lido.locais, ...r.rejeitados.map((x) => ({ ...x, linha: lido.linhas[x.linha - 1] ?? x.linha }))].sort((a, b) => a.linha - b.linha);
+      // a declaração só depois de tudo gravado, sem nenhuma recusa (na leitura ou no servidor) e sem negócio da API que a
+      // planilha contradiz e não sobrescreveu (conflito sem versão para decidir), numa operação à parte
+      let decl = null;
+      if (op.completo && (rej.length || r.versionados)) decl = h('p', { className: 'aviso negocios-sem-declaracao' }, T(`Período não declarado completo: ${rej.length} linhas recusadas${r.versionados ? ` e ${r.versionados} negócios da API não sobrescritos` : ''}. Corrija e importe de novo.`, `Period not declared complete: ${rej.length} rows rejected${r.versionados ? ` and ${r.versionados} API deals not overwritten` : ''}. Fix them and import again.`));
+      else if (op.completo) {
+        const res = await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ negocios_completo: op.completo }) });
+        if (n !== seqConfig) return;
+        estado.negocios = { ...base, completo_desde: res?.negocios_completo?.desde ?? null, completo_ate: res?.negocios_completo?.ate ?? null };
+        decl = h('p', { className: 'bom negocios-declarado' }, T(`Período de ${diaBR(op.completo.desde)} a ${diaBR(op.completo.ate)} declarado completo.`, `Period from ${diaBR(op.completo.desde)} to ${diaBR(op.completo.ate)} declared complete.`));
+      }
+      resultadoNeg.replaceChildren(h('p', { className: rej.length || r.versionados ? 'aviso' : 'bom' },
+        T(`${num(r.gravados, 0)} gravados, ${num(r.sem_mudanca, 0)} sem mudança${r.versao_antiga ? `, ${num(r.versao_antiga, 0)} ignorados (versão mais antiga que a gravada)` : ''}${r.versionados ? `, ${num(r.versionados, 0)} não sobrescritos (atualizados pela API; marque "Sobrescrever" para corrigir pela planilha)` : ''}, ${rej.length} rejeitados.`,
+          `${num(r.gravados, 0)} saved, ${num(r.sem_mudanca, 0)} unchanged${r.versao_antiga ? `, ${num(r.versao_antiga, 0)} skipped (older than the stored version)` : ''}${r.versionados ? `, ${num(r.versionados, 0)} not overwritten (updated through the API; check "Overwrite" to correct them from the file)` : ''}, ${rej.length} rejected.`)), decl, tabRejeitadas(rej));
+      arquivoNeg.value = ''; invalidarCampanhas?.(); if (detNeg.open) carregarNeg();
+    } catch (err) {
+      // parou no meio: as partes anteriores já estão gravadas, e isso precisa aparecer
+      if (n === seqConfig && err.message !== 'chave') resultadoNeg.replaceChildren(h('p', { className: 'ruim' },
+        (r.gravados + r.sem_mudanca ? T(`Parou no meio: ${num(r.gravados, 0)} gravados e ${num(r.sem_mudanca, 0)} sem mudança nas partes anteriores já valem. `, `Stopped partway: ${num(r.gravados, 0)} saved and ${num(r.sem_mudanca, 0)} unchanged from earlier parts are kept. `) : '') + err.message));
+    } finally { btnNeg.disabled = false; }
+  };
+  // primeiro lê e mostra o que vai entrar (quantos, quanto, em que moeda); só envia depois de confirmar
+  formNeg.onsubmit = async (e) => {
+    e.preventDefault();
+    const arq = arquivoNeg.files[0];
+    if (!arq) { resultadoNeg.replaceChildren(h('p', { className: 'ruim' }, T('Escolha o arquivo CSV.', 'Choose the CSV file.'))); return; }
+    if (arq.size > 5e6) { resultadoNeg.replaceChildren(h('p', { className: 'ruim' }, T('Arquivo maior que 5 MB: divida a planilha.', 'File larger than 5 MB: split it.'))); return; }
+    if (completoNeg.checked && (!compDesde.value || !compAte.value)) { resultadoNeg.replaceChildren(h('p', { className: 'ruim' }, T('Preencha o período completo (desde e até) acima antes de marcar.', 'Fill in the complete period (since and through) above first.'))); return; }
+    // o que a prévia mostra é o que vai: mudar a tela depois não muda este envio
+    const rec = estado.atribuicao.receita || {};
+    const op = { sobrescrever: sobrescreverNeg.checked, completo: completoNeg.checked ? { desde: compDesde.value, ate: compAte.value } : null,
+      // a moeda e a definição da receita que a prévia usou: mudaram até o envio, o servidor recusa o lote
+      esperado: { moeda: MOEDA, receita: { tipo: rec.tipo, unidade: rec.unidade, base: rec.base } } };
+    const lido = negociosDaPlanilha(await textoDoArquivo(arq), estado.campanhas, formatoNeg.value, formatoNumNeg.value, MOEDA);
+    if (lido.erro) { resultadoNeg.replaceChildren(h('p', { className: 'ruim' }, lido.erro)); return; }
+    if (!lido.negocios.length) { resultadoNeg.replaceChildren(h('p', { className: 'ruim' }, T('Nenhum negócio para enviar.', 'No deals to send.')), tabRejeitadas(lido.locais)); return; }
+    const confirmar = h('button', { type: 'button', className: 'negocios-confirmar' }, T(`Enviar ${num(lido.negocios.length, 0)} negócios`, `Send ${num(lido.negocios.length, 0)} deals`));
+    confirmar.onclick = () => {
+      if (DEMO) { resultadoNeg.replaceChildren(h('p', { className: 'dica' }, T(`Modo demonstração: nada é salvo (${lido.negocios.length} negócios lidos).`, `Demo mode: nothing is saved (${lido.negocios.length} deals read).`))); return; }
+      enviarPlanilha(lido, op);
+    };
+    resultadoNeg.replaceChildren(h('p', { className: 'negocios-previa' },
+      T(`${num(lido.negocios.length, 0)} negócios lidos, receita dos ganhos ${moeda(lido.receita)} (${MOEDA})${lido.locais.length ? `; ${lido.locais.length} linhas recusadas na leitura` : ''}.`,
+        `${num(lido.negocios.length, 0)} deals read, revenue from won deals ${moeda(lido.receita)} (${MOEDA})${lido.locais.length ? `; ${lido.locais.length} rows rejected while reading` : ''}.`),
+      op.sobrescrever ? T(' Negócios atualizados pela API serão sobrescritos.', ' Deals updated through the API will be overwritten.') : '',
+      op.completo ? (lido.locais.length ? T(' O período não será declarado completo: há linhas recusadas.', ' The period will not be declared complete: some rows were rejected.')
+        : T(` Se tudo entrar sem recusa, declara completo o período de ${diaBR(op.completo.desde)} a ${diaBR(op.completo.ate)}.`, ` If everything goes in without rejections, declares the period from ${diaBR(op.completo.desde)} to ${diaBR(op.completo.ate)} complete.`)) : ''),
+      confirmar, tabRejeitadas(lido.locais));
+  };
+
   caixa.replaceChildren(
-    h('h2', null, 'Atribuição e investimento'),
-    h('p', { className: 'dica' }, 'Regras do processo comercial, campanhas acompanhadas e histórico auditável do valor investido.'),
+    h('h2', null, T('Atribuição e investimento', 'Attribution and investment')),
+    h('p', { className: 'dica' }, T('Regras do processo comercial, campanhas acompanhadas e histórico auditável do valor investido.', 'Sales process rules, tracked campaigns, and an auditable investment history.')),
     avisoNaoConfigurada,
-    h('fieldset', { className: 'atrib-regras' }, h('legend', null, 'Configuração de atribuição'), formRegra),
-    h('fieldset', { className: 'atrib-retencao' }, h('legend', null, 'Retenção da atribuição'), avisoSemPrazo, formPrazo),
-    h('fieldset', { className: 'atrib-campanhas' }, h('legend', null, 'Campanhas'), tabCampanhas, avisoCamp, formCamp),
-    h('fieldset', { className: 'atrib-investimentos' }, h('legend', null, 'Investimentos'), tabInvestimentos, avisoInv, formInv));
+    h('fieldset', { className: 'atrib-regras' }, h('legend', null, T('Configuração de atribuição', 'Attribution setup')), formRegra),
+    h('fieldset', { className: 'atrib-retencao' }, h('legend', null, T('Retenção da atribuição', 'Attribution retention')), avisoSemPrazo, formPrazo),
+    h('fieldset', { className: 'atrib-campanhas' }, h('legend', null, T('Campanhas', 'Campaigns')), tabCampanhas, avisoCamp, formCamp),
+    h('fieldset', { className: 'atrib-investimentos' }, h('legend', null, T('Investimentos', 'Investments')), tabInvestimentos, avisoInv, formInv),
+    h('fieldset', { className: 'atrib-negocios' }, h('legend', null, T('Negócios do CRM', 'CRM deals')),
+      h('p', { className: 'dica' }, T('O CRM manda cada negócio (ID, códigos das visitas, estágio, data, receita) para ', 'The CRM sends each deal (ID, visit codes, stage, date, revenue) to '), h('code', null, 'POST ?projeto=…&negocio=1'),
+        T(', com a chave de resultados (RESULTADO_CHAVE, só grava) ou a do painel; reenviar o mesmo ID corrige, não duplica. Sem API, importe a planilha exportada do CRM: colunas ', ', using the results key (RESULTADO_CHAVE, write-only) or the dashboard key; resending an ID updates it instead of duplicating it. Without the API, import the CRM spreadsheet with columns '),
+        h('code', null, 'id, codigos, estagio, data, receita, referencia, motivo_perda, origem_declarada'), T(', com os códigos como ', ', with visit codes in this format: '),
+        h('code', null, 'codigo|AAAA-MM-DD;codigo|AAAA-MM-DD'), T('. Detalhes no ', '. See '),
+        h('a', { href: 'https://github.com/ZGroote/kit-telemetria#neg%C3%B3cios-do-crm-receita', target: '_blank', rel: 'noopener' }, 'README'), '.'),
+      formComp, formNeg, resultadoNeg, detNeg));
 }
 
 // ---- Início ----

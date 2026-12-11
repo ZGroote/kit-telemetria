@@ -8,6 +8,132 @@ assert.equal(R.lerAtribuicao({ ...atribuicao, estagios: ['lead'] }), null);
 assert.equal(R.lerAtribuicao({ ...atribuicao, motivos_perda: Array(13).fill('x') }), null);
 assert.equal(R.lerAtribuicao({ ...atribuicao, receita: { ...atribuicao.receita, tipo: 'errado' } }), null);
 assert.deepEqual(R.lerAtribuicao({ ...atribuicao, extra: 'ignorar?' }), atribuicao);
+{
+  const sessao = 'k3j9x0a1bqmif8zq2c', codigo = `${sessao}-${R.digito(sessao)}`;
+  const bruto = { id: 'crm-123', estagio: 'fechado', data: '2026-12-01', receita: 1200.5, referencia: 1500,
+    codigos: [{ codigo, data: '2026-10-30' }, { codigo, data: '2026-10-30' }] };
+  const ok = R.lerNegocio(bruto, atribuicao);
+  assert.ok(ok.negocio); assert.equal(ok.negocio.codigos.length, 1, 'o mesmo código repetido com a mesma data vira um');
+  assert.match(R.lerNegocio({ ...bruto, codigos: [{ codigo, data: '2026-11-01' }, { codigo, data: '2026-10-30' }] }, atribuicao).erro, /repetido com datas diferentes/);
+  // cronologia: fechamento ou código no futuro é previsão, não fato
+  const agora = new Date('2026-12-10T12:00:00Z');
+  assert.ok(R.lerNegocio({ ...bruto, data: '2026-12-11' }, atribuicao, agora).negocio, 'amanhã tolera o fuso do CRM');
+  assert.match(R.lerNegocio({ ...bruto, data: '2026-12-20' }, atribuicao, agora).erro, /futuro/);
+  assert.match(R.lerNegocio({ ...bruto, codigos: [{ codigo, data: '2027-01-01' }] }, atribuicao, agora).erro, /futuro/);
+  assert.ok(R.lerNegocio({ id: 'prev', estagio: 'lead', data: '2027-03-01', codigos: [] }, atribuicao, agora).negocio, 'negócio aberto pode ter previsão');
+  // o mesmo campo em duas línguas com valores diferentes é recusado; iguais passam
+  assert.match(R.lerNegocio({ ...bruto, receita: 1000, amount: 10000 }, atribuicao).erro, /receita: valores diferentes em receita e amount/);
+  assert.equal(R.lerNegocio({ ...bruto, receita: 1000, amount: 1000 }, atribuicao).negocio.receita, 1000);
+  // versão do CRM (updated_at): vai para o banco, que ignora webhook mais antigo que o gravado
+  assert.equal(R.lerNegocio({ ...bruto, updated_at: '2026-12-01T10:00:00-03:00' }, atribuicao).negocio.origem_em, '2026-12-01T13:00:00.000Z');
+  assert.equal('origem_em' in ok.negocio, false);
+  assert.match(R.lerNegocio({ ...bruto, updated_at: 'ontem' }, atribuicao).erro, /atualizado_em/);
+  // versão no futuro travaria as atualizações legítimas: mais de 1 hora adiante é recusada
+  assert.match(R.lerNegocio({ ...bruto, data: '2026-12-01', updated_at: '2026-12-10T14:00:00Z' }, atribuicao, agora).erro, /atualizado_em: no futuro/);
+  assert.equal(R.lerNegocio({ ...bruto, data: '2026-12-01', updated_at: '2026-12-10T12:30:00Z' }, atribuicao, agora).negocio.origem_em, '2026-12-10T12:30:00.000Z', 'relógio meia hora adiantado passa');
+  assert.equal(ok.negocio.receita, 1200.5); assert.equal(R.lerNegocio({ ...bruto, id: 'pessoa@exemplo.com' }, atribuicao).erro.includes('id'), true);
+  assert.match(R.lerNegocio({ ...bruto, receita: '100' }, atribuicao).erro, /receita/);
+  assert.match(R.lerNegocio({ ...bruto, data: null }, atribuicao).erro, /data/);
+  assert.match(R.lerNegocio({ ...bruto, codigos: [{ codigo: 'errado', data: '2026-01-01' }] }, atribuicao).erro, /codigo/);
+  assert.match(R.lerNegocio({ ...bruto, codigos: [{ codigo: `${sessao}-${R.digito(sessao) === '0' ? '1' : '0'}`, data: '2026-01-01' }] }, atribuicao).erro, /dígito/);
+  const perdido = R.lerNegocio({ id: 'opp-2', estagio: 'perdido', data: '2026-12-01', motivo_perda: 'preço', codigos: [] }, atribuicao);
+  assert.equal(perdido.negocio.receita, null); assert.equal(perdido.negocio.motivo_perda, 'preço');
+  const aberto = R.lerNegocio({ id: 'opp-3', estagio: 'lead', receita: 'ignorar', motivo_perda: 'ignorar', codigos: [] }, atribuicao);
+  assert.equal(aberto.negocio.receita, null); assert.equal(aberto.negocio.motivo_perda, null);
+  assert.deepEqual(R.lerPlanilhaCodigos(`${codigo}|2026-11-01`), [{ codigo: sessao, data: '2026-11-01' }]);
+  assert.deepEqual(R.lerPlanilhaCodigos(''), []);
+  assert.match(R.lerNegocio(bruto, { ...atribuicao, estagios: [] }).erro, /configure/);
+  const periodoReceita = { cobertura: { estado: 'completa', desde: '2026-01-01', metas: true }, campanhas: [{ campanha: 1, visitas: 40, contatos: 20, contatos_pos_campanha: 0 }],
+    contatos_configurados: true, negocios: { configurado: true, recebido_em: '2026-12-01T00:00:00Z', completo: true, cobertura: { fechados: 3, medidos: 3, declarados: 0, sem_origem: 0 },
+      campanhas: { '1': { fechamentos: 2, receita: 300, perdidos: 1, abertos: 0, assistidos: { negocios: 1, receita: 25 } } },
+      sem_campanha: { fechamentos: 0, receita: 0, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } }, declarados: [],
+      sem_origem: { fechamentos: 0, receita: 0 }, codigo_sem_origem: { fechamentos: 0, receita: 0 }, maturacao: { janela_dias: 45, em_maturacao: false, abertos: 0 } } };
+  const roi = R.montarCampanhas([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }], periodoReceita, [{ campanha: 1, valor: 100, rateado: false }]);
+  // custo por negócio ganho = investimento ÷ ganhos; retorno (ROAS) = receita ÷ investimento; sem ROI nem CAC
+  assert.deepEqual([roi.campanhas[0].custo_por_ganho, roi.campanhas[0].retorno, 'roi' in roi.campanhas[0], 'cac' in roi.campanhas[0]], [50, 3, false, false]);
+  assert.equal(roi.campanhas[0].incerto.retorno, true); assert.equal(roi.visao, 'safra');
+  // taxa de fechamento = ganhos ÷ decididos (2 ganhos, 1 perdido), não fechamentos ÷ contatos
+  assert.equal(roi.campanhas[0].taxa_fechamento, 2 / 3);
+  const semInvest = R.montarCampanhas([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }], periodoReceita, []);
+  assert.equal(semInvest.campanhas[0].retorno, null);
+  const zeroInv = R.montarCampanhas([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }], periodoReceita, [{ campanha: 1, valor: 0, rateado: false }]);
+  assert.equal(zeroInv.campanhas[0].retorno, null); assert.equal(zeroInv.campanhas[0].custo_por_ganho, 0);
+  const parcialReceita = R.montarCampanhas([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }],
+    { ...periodoReceita, cobertura: { ...periodoReceita.cobertura, estado: 'parcial' } }, [{ campanha: 1, valor: 100, rateado: false }]);
+  assert.equal(parcialReceita.campanhas[0].custo_por_ganho, null);
+  // base comercial completa, mas origem das visitas parcial: a taxa de fechamento também não é conclusão
+  assert.equal(parcialReceita.campanhas[0].taxa_fechamento, null, 'taxa espera a cobertura completa das visitas');
+  assert.notEqual(R.montarCampanhas([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }], periodoReceita, []).campanhas[0].taxa_fechamento, null);
+  // uma visita, três negócios: a taxa não passa de 100%
+  const tres = R.montarCampanhas([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }],
+    { ...periodoReceita, campanhas: [{ campanha: 1, visitas: 1, contatos: 1, contatos_pos_campanha: 0 }],
+      negocios: { ...periodoReceita.negocios, campanhas: { '1': { fechamentos: 3, receita: 300, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } } } } }, []);
+  assert.equal(tres.campanhas[0].taxa_fechamento, 1);
+  // CRM configurado mas nenhum negócio recebido: receita, contagens e indicadores indisponíveis (null), não zero
+  const camA = [{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }];
+  const nunca = R.montarCampanhas(camA, { ...periodoReceita, negocios: { ...periodoReceita.negocios, recebido_em: null, campanhas: {} } }, [{ campanha: 1, valor: 10000, rateado: false }]);
+  assert.deepEqual([nunca.campanhas[0].receita, nunca.campanhas[0].retorno, nunca.campanhas[0].taxa_fechamento, nunca.total.receita, nunca.total.retorno], [null, null, null, null, null]);
+  assert.deepEqual([nunca.campanhas[0].fechamentos, nunca.campanhas[0].perdidos, nunca.campanhas[0].abertos, nunca.campanhas[0].assistidos, nunca.total.fechamentos], [null, null, null, null, null]);
+  // o bloco bruto também: nada de cobertura, declarados ou sem origem com zeros
+  assert.deepEqual([nunca.negocios.cobertura, nunca.negocios.sem_origem, nunca.negocios.declarados, nunca.negocios.campanhas, nunca.negocios.maturacao], [null, null, null, null, null]);
+  // valor que só passa do limite depois de arredondar a centavos
+  assert.match(R.lerNegocio({ id: 'x1', estagio: 'fechado', data: '2026-12-01', receita: 999999999999.996, codigos: [] }, atribuicao).erro ?? '', /receita/);
+  // recebeu um negócio, mas ninguém declarou o período completo: receita observada, sem custo, retorno nem taxa
+  const parcial = R.montarCampanhas(camA, { ...periodoReceita, negocios: { ...periodoReceita.negocios, completo: false } }, [{ campanha: 1, valor: 100, rateado: false }]);
+  assert.deepEqual([parcial.campanhas[0].fechamentos, parcial.campanhas[0].receita, parcial.campanhas[0].custo_por_ganho, parcial.campanhas[0].retorno, parcial.campanhas[0].taxa_fechamento,
+    parcial.total.receita, parcial.total.retorno, parcial.total.custo_por_ganho], [2, 300, null, null, null, 300, null, null]);
+  // calendário: receita do período de verba de meses antes; custo e retorno não aparecem, taxa sim
+  const calendario = R.montarCampanhas(camA, { ...periodoReceita, visao: 'calendario' }, [{ campanha: 1, valor: 100, rateado: false }]);
+  assert.equal(calendario.visao, 'calendario');
+  assert.deepEqual([calendario.campanhas[0].receita, calendario.campanhas[0].custo_por_ganho, calendario.campanhas[0].retorno, calendario.campanhas[0].taxa_fechamento,
+    calendario.total.retorno, calendario.total.custo_por_ganho], [300, null, null, 2 / 3, null, null]);
+}
+// outras línguas: CRM em inglês ou espanhol, estágio won/lost, motivo e canal sem diferença de maiúscula
+{
+  const sessao = 'k3j9x0a1bqmif8zq2c', codigo = `${sessao}-${R.digito(sessao)}`;
+  const en = R.lerNegocio({ id: 'D-1', stage: 'Closed Won', close_date: '2026-12-01', amount: 99.9, reference_value: 500,
+    codes: [{ code: codigo, date: '2026-11-01' }] }, atribuicao);
+  assert.deepEqual([en.negocio.estagio, en.negocio.data, en.negocio.receita, en.negocio.referencia, en.negocio.codigos],
+    ['fechado', '2026-12-01', 99.9, 500, [{ codigo: sessao, data: '2026-11-01' }]]);
+  const lost = R.lerNegocio({ id: 'D-2', stage: 'lost', date: '2026-12-01', loss_reason: 'PREÇO', codes: [], declared_source: { channel: 'Referral' } }, atribuicao);
+  assert.deepEqual([lost.negocio.estagio, lost.negocio.motivo_perda, lost.negocio.declarada_canal], ['perdido', 'preço', 'indicacao']);
+  const es = R.lerNegocio({ id: 'D-3', etapa: 'Ganado', fecha: '2026-12-02', ingreso: 10, codigos: [], origen_declarado: { campana: 7 } }, atribuicao);
+  assert.deepEqual([es.negocio.estagio, es.negocio.receita, es.negocio.declarada_campanha], ['fechado', 10, 7]);
+  assert.equal(R.lerNegocio({ id: 'D-4', stage: 'LEAD', codes: [] }, atribuicao).negocio.estagio, 'lead', 'estágio configurado sem diferença de maiúscula');
+  assert.match(R.lerNegocio({ id: 'D-5', estagio: 'fechado', stage: 'lost', data: '2026-12-01', receita: 1, codigos: [] }, atribuicao).erro, /estagio: valores diferentes/, 'conflito entre línguas é recusado');
+  assert.match(R.lerNegocio({ id: 'D-6', stage: 'negotiation', codes: [] }, atribuicao).erro, /estagio/);
+  // "closed" e "cerrado" sozinhos são ambíguos (há CRM em que querem dizer perdido): não viram fechado
+  assert.match(R.lerNegocio({ id: 'D-7', stage: 'closed', date: '2026-12-01', amount: 1, codes: [] }, atribuicao).erro, /estagio/);
+  assert.match(R.lerNegocio({ id: 'D-8', etapa: 'Cerrado', fecha: '2026-12-01', ingreso: 1, codigos: [] }, atribuicao).erro, /estagio/);
+  // configuração com estágios em inglês: won/lost viram fechado/perdido; moeda opcional, ISO 4217 que existe
+  const cfgEn = R.validarAtribuicao({ ...atribuicao, estagios: ['new', 'proposal', 'Won', 'Lost'], receita: { ...atribuicao.receita, moeda: 'USD' } });
+  assert.deepEqual([cfgEn.atribuicao.estagios, cfgEn.atribuicao.receita.moeda], [['new', 'proposal', 'fechado', 'perdido'], 'USD']);
+  assert.match(R.validarAtribuicao({ ...atribuicao, receita: { ...atribuicao.receita, moeda: 'usd' } }).erro, /moeda/);
+  assert.match(R.validarAtribuicao({ ...atribuicao, receita: { ...atribuicao.receita, moeda: 'XYZ' } }).erro, /moeda/, 'três letras que não são moeda');
+  // o banco guarda 2 casas: moeda sem centavos ou com 3 seria arredondada
+  assert.match(R.validarAtribuicao({ ...atribuicao, receita: { ...atribuicao.receita, moeda: 'JPY' } }).erro, /2 casas/);
+  assert.match(R.validarAtribuicao({ ...atribuicao, receita: { ...atribuicao.receita, moeda: 'KWD' } }).erro, /2 casas/);
+  assert.equal(R.validarAtribuicao({ ...atribuicao, receita: { ...atribuicao.receita, moeda: 'EUR' } }).atribuicao.receita.moeda, 'EUR');
+  assert.equal('moeda' in R.validarAtribuicao(atribuicao).atribuicao.receita, false, 'sem moeda continua sem moeda (o painel usa BRL)');
+}
+// sem campanha cadastrada: origem sem negócio tem zero (não o total), e "outras" leva o que sobra
+{
+  const z = { perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } };
+  const r = R.montarCampanhas([], { cobertura: { estado: 'completa', desde: '2026-01-01', metas: true }, campanhas: [], contatos_configurados: true,
+    sem_campanha: [{ fonte: 'instagram', meio: 'social', campanha: null, visitas: 10, contatos: 2 }, { fonte: 'google', meio: 'busca', campanha: null, visitas: 5, contatos: 1 },
+      { fonte: 'outras', meio: null, campanha: null, visitas: 3, contatos: 1, origens: 4 }],
+    negocios: { configurado: true, recebido_em: '2026-12-01T00:00:00Z', completo: true, cobertura: { fechados: 5, medidos: 5, declarados: 0, sem_origem: 0 }, campanhas: {},
+      sem_campanha: { fechamentos: 5, receita: 900, ...z }, sem_campanha_origens: [{ fonte: 'instagram', meio: 'social', campanha: null, fechamentos: 3, receita: 600, ...z }],
+      declarados: [], sem_origem: { fechamentos: 0, receita: 0 }, codigo_sem_origem: { fechamentos: 0, receita: 0 }, maturacao: { janela_dias: null, em_maturacao: false, abertos: 0 } } }, []);
+  assert.deepEqual(r.sem_campanha.map((x) => [x.fechamentos, x.receita]), [[3, 600], [0, 0], [2, 300]]);
+  // calendário: origem com receita e sem visita no período vira linha (0 visitas), e os totais conservam tudo
+  const cal = R.montarCampanhas([], { cobertura: { estado: 'completa', desde: '2026-01-01', metas: true }, campanhas: [], contatos_configurados: true, visao: 'calendario',
+    sem_campanha: [{ fonte: 'google', meio: 'busca', campanha: null, visitas: 5, contatos: 1 }],
+    negocios: { configurado: true, recebido_em: '2026-12-01T00:00:00Z', completo: true, cobertura: { fechados: 1, medidos: 1, declarados: 0, sem_origem: 0 }, campanhas: {},
+      sem_campanha: { fechamentos: 1, receita: 50000, ...z }, sem_campanha_origens: [{ fonte: 'a|b', meio: null, campanha: 'c', fechamentos: 1, receita: 50000, ...z }],
+      declarados: [], sem_origem: { fechamentos: 0, receita: 0 }, codigo_sem_origem: { fechamentos: 0, receita: 0 }, maturacao: { janela_dias: null, em_maturacao: null, abertos: 0 } } }, []);
+  assert.deepEqual(cal.sem_campanha.map((x) => [x.fonte, x.campanha, x.visitas, x.receita]), [['google', null, 5, 0], ['a|b', 'c', 0, 50000]], 'fonte com | não colide');
+}
 const o = (d, ua = 'Mozilla/5.0 Chrome/131') => { const x = R.origemDaVisita(d, ua); return `${x.fonte}/${x.meio}/${x.campanha}`; };
 const IG = 'Mozilla/5.0 (iPhone) Mobile/15E148 Instagram 350.0.0.0';
 const FB = 'Mozilla/5.0 (Linux; Android 14) [FBAN/EMA;FBLC/pt_BR;FBAV/400.0]';
@@ -224,5 +350,21 @@ for (const c of ['natal26', 'Black-Friday', ' outdoor_a ', 'promo.v2', 'bf 2026'
 }
 for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7y8z9w', '-comeca-com-traco', 'acentuação', '', 42]) {
   assert.equal(R.lerUtmCampanha(c), null, `recusa: ${c}`);
+}
+// mensagens em inglês: toda mensagem do servidor e das regras tem tradução (o painel em inglês manda x-idioma: en)
+{
+  const { readFileSync } = await import('node:fs');
+  const srv = readFileSync(new URL('./supabase/functions/relatorio/index.ts', import.meta.url), 'utf8');
+  const reg = readFileSync(new URL('./supabase/functions/_shared/regras.ts', import.meta.url), 'utf8');
+  const msgs = new Set();
+  for (const m of srv.matchAll(/(?:erro: |\? |: |MSG_DESLIGADA = |mensagem = )'([^']{6,})'/g)) if (/[a-zà-ú] [a-zà-ú]/i.test(m[1]) && !/select|from|^p_/.test(m[1])) msgs.add(m[1]);
+  for (const m of reg.matchAll(/erro: '([^']+ [^']+)'/g)) msgs.add(m[1]);
+  for (const m of reg.matchAll(/erro\('([^']+)', '([^']+)'\)/g)) msgs.add(m[1] + ': ' + m[2]);
+  const faltam = [...msgs].filter((x) => R.erroEmIngles(x) === x && !/^use (GET|POST)$/.test(x));
+  assert.deepEqual(faltam, [], 'sem tradução');
+  assert.equal(R.erroEmIngles('codigo: dígito verificador incorreto: abc-1'), 'codigo: incorrect check digit: abc-1');
+  assert.equal(R.erroEmIngles('data do codigo: no futuro: 2027-01-01'), 'code date: in the future: 2027-01-01');
+  assert.equal(R.erroEmIngles('receita: valores diferentes em receita e amount'), 'receita: different values in receita and amount');
+  assert.equal(R.erroEmIngles('mensagem desconhecida'), 'mensagem desconhecida', 'sem tradução, fica como está');
 }
 console.log('ok — regras conferem');

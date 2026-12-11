@@ -327,6 +327,8 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   const tab = (await um(`select campanhas_tabela('teste',current_date-45,current_date-35) x`)).x;
   assert.deepEqual(Object.keys(tab).sort(), ['campanhas', 'conversoes', 'investimentos', 'metricas']);
   assert.ok(tab.campanhas.some((c) => c.id === safra.id && c.utm_campaign === 'safra26') && tab.conversoes === true);
+  const tabNegocios = (await um(`select campanhas_tabela('teste',current_date-45,current_date-35,'safra','primeiro') x`)).x;
+  assert.equal(tabNegocios.visao, 'safra'); assert.equal(tabNegocios.toque, 'primeiro'); assert.ok(tabNegocios.negocios?.cobertura);
   await assert.rejects(db.query(`select campanhas_tabela('nao-existe',current_date-1,current_date)`), /projeto nao encontrado/);
 
   // cobertura: sem prazo é "desligada"; ligado há pouco, o período anterior aos eventos guardados é "parcial"
@@ -349,8 +351,255 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
 }
 
 // ninguém de fora executa as funções
+{
+  const camp = (await um(`select id from campanhas where projeto='teste' order by id limit 1`))?.id ?? null;
+  const neg = { id: 'deal-001', estagio: 'fechado', data: '2026-12-01', receita: 100, referencia: 250, motivo_perda: null,
+    declarada_campanha: camp, declarada_canal: null, codigos: [] };
+  const salvar = async (n) => um(`select negocio_salvar('teste',$1::jsonb,'api') x`, [JSON.stringify(n)]);
+  assert.equal((await salvar(neg)).x.mudou, true);
+  assert.equal((await salvar(neg)).x.mudou, false, 'reenvio igual não cria histórico');
+  assert.equal((await um(`select count(*)::int n from negocios_historico where projeto='teste' and negocio='deal-001'`)).n, 1);
+  const comCodigo = { ...neg, codigos: [{ codigo: 'sessao-deal-001', data: '2026-11-20' }] };
+  assert.equal((await salvar(comCodigo)).x.mudou, true);
+  assert.equal((await um(`select count(*)::int n from negocios_codigos where projeto='teste' and negocio='deal-001'`)).n, 1);
+  assert.equal((await salvar(neg)).x.mudou, true, 'lista vazia substitui a anterior');
+  assert.equal((await um(`select count(*)::int n from negocios_codigos where projeto='teste' and negocio='deal-001'`)).n, 0);
+  assert.equal((await um(`select count(*)::int n from negocios_historico where projeto='teste' and negocio='deal-001'`)).n, 3);
+  assert.equal((await db.query(`select has_function_privilege('anon','negocio_salvar(text,jsonb,text,boolean,jsonb,text)','execute') ok`)).rows[0].ok, false);
+  // atribuição desligada: não recebe negócio
+  await assert.rejects(db.query(`select negocio_salvar('outro-projeto',$1::jsonb,'api')`, [JSON.stringify(neg)]), /atribuicao desligada/);
+}
+
+// Receita por campanha: primeiro/último toque, assistidos, safra × calendário, declarado, sem origem, código sem origem,
+// maturação, lista e retenção — num projeto só deste teste, com as visitas gravadas direto na origem
+{
+  const hoje = (await um(`select current_date::text d`)).d;
+  const dia = (n) => { const d = new Date(hoje + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - n); return d.toISOString().slice(0, 10); };
+  await db.exec(`insert into projetos(id,nome,guardar_atribuicao_dias) values ('roi','ROI',3650)`);
+  await db.query(`update projetos set atribuicao=$1::jsonb where id='roi'`, [JSON.stringify({ conversoes: ['lead'],
+    receita: { tipo: 'liquida', unidade: 'contrato', base: 'valor pago' }, estagios: ['lead', 'fechado', 'perdido'], motivos_perda: ['preço'], maturacao_percentil: 80 })]);
+  await db.exec(`update projetos set moeda='USD' where id='roi'`);   // sem lançamento ainda: pode trocar
+  const camp = {};
+  for (const [k, canal] of [['a', 'social'], ['b', 'busca'], ['c', 'video']]) camp[k] = (await um(`select campanha_salvar('roi',null,$1,$2,$3,null,current_date-90,null) x`, [canal, 'Campanha ' + k, k])).x.id;
+  const sp = (d) => `((current_date-${d})::timestamp + interval '12 hours') at time zone 'America/Sao_Paulo'`;
+  await db.exec(`insert into visitas_origem(projeto,sessao,entrada,fonte,meio,campanha) values
+    ('roi','s1',${sp(40)},'instagram','social','a'), ('roi','s2',${sp(38)},'google','cpc','b'),
+    ('roi','s3',${sp(39)},'youtube','video','c'), ('roi','s4',${sp(40)},'instagram','social',null),
+    ('roi','s6',${sp(20)} - interval '3 hours','instagram','social','a'), ('roi','s7',${sp(20)} + interval '6 hours','google','cpc','b'),
+    ('roi','s8',${sp(34)},'youtube','video','c'), ('roi','s9',${sp(25)},'google','cpc','b')`);   // s5: visita que não está guardada
+  const salvar = (n) => um(`select negocio_salvar('roi',$1::jsonb,'api') x`, [JSON.stringify({ receita: null, referencia: null, motivo_perda: null,
+    declarada_campanha: null, declarada_canal: null, codigos: [], ...n })]);
+  const cod = (s, d) => ({ codigo: s, data: dia(d) });
+  await salvar({ id: 'N1', estagio: 'fechado', data: dia(5), receita: 1000, referencia: 900000, codigos: [cod('s1', 40), cod('s3', 39), cod('s2', 38)] });
+  await salvar({ id: 'N2', estagio: 'fechado', data: dia(30), receita: 500, codigos: [cod('s1', 40)] });
+  await salvar({ id: 'N3', estagio: 'perdido', data: dia(20), motivo_perda: 'preço', codigos: [cod('s4', 40)] });
+  await salvar({ id: 'N4', estagio: 'fechado', data: dia(10), receita: 200, codigos: [cod('s4', 40)] });
+  await salvar({ id: 'N5', estagio: 'fechado', data: dia(10), receita: 300, declarada_canal: 'indicacao' });
+  await salvar({ id: 'N6', estagio: 'fechado', data: dia(10), receita: 50 });
+  await salvar({ id: 'N7', estagio: 'fechado', data: dia(10), receita: 70, codigos: [cod('s5', 41)] });
+  await salvar({ id: 'N8', estagio: 'lead', codigos: [cod('s2', 38)] });
+  await salvar({ id: 'N9', estagio: 'fechado', data: dia(2), receita: 10, codigos: [cod('s4', 40)] });
+  // N11: dois toques no mesmo dia (9h em a, 18h em b); o CRM manda as datas na ordem errada
+  await salvar({ id: 'N11', estagio: 'fechado', data: dia(16), receita: 100, codigos: [cod('s7', 20), cod('s6', 20)] });
+  // N12: um código depois do fechamento (s9) não participa; N13: todos depois do fechamento, e não some
+  await salvar({ id: 'N12', estagio: 'fechado', data: dia(30), receita: 40, codigos: [cod('s8', 34), cod('s9', 25)] });
+  await salvar({ id: 'N13', estagio: 'fechado', data: dia(30), receita: 25, codigos: [cod('s9', 25)] });
+  await assert.rejects(db.exec(`update projetos set moeda='EUR' where id='roi'`), /moeda travada/, 'com negócio gravado, a moeda não muda');
+  assert.equal((await um(`select recebido_em is not null ok from negocios_estado where projeto='roi'`)).ok, true);
+  // receita bruta → comissão com negócios guardados mudaria o sentido dos valores antigos
+  await assert.rejects(db.query(`update projetos set atribuicao=jsonb_set(atribuicao,'{receita,tipo}','"comissao"') where id='roi'`), /receita travada/);
+  await assert.rejects(db.query(`update projetos set atribuicao=jsonb_set(atribuicao,'{receita,base}','"valor pago sem taxa"') where id='roi'`), /receita travada/, 'a base também');
+  // limpar e configurar de novo seria o mesmo que trocar: limpar também é recusado
+  await assert.rejects(db.query(`update projetos set atribuicao=null where id='roi'`), /receita travada/);
+  await db.query(`update projetos set atribuicao=jsonb_set(atribuicao,'{motivos_perda}','["preço","prazo"]') where id='roi'`);   // o resto muda
+  // configuração validada pelo servidor diferente da gravada (mudou entre a leitura e a trava): recusa
+  await assert.rejects(um(`select negocio_salvar('roi',$1::jsonb,'api',false,'{"estagios":["lead"]}'::jsonb) x`, [JSON.stringify({ id: 'N-cfg', estagio: 'lead', codigos: [] })]), /configuracao mudou/);
+  assert.equal((await um(`select negocio_salvar('roi',$1::jsonb,'api',false,(select atribuicao from projetos where id='roi')) x`, [JSON.stringify({ id: 'N-cfg', estagio: 'lead', codigos: [] })])).x.mudou, true);
+  await db.query(`delete from negocios where projeto='roi' and id='N-cfg'`);
+  // a moeda com que o servidor validou mudou antes da trava: recusa
+  await assert.rejects(um(`select negocio_salvar('roi',$1::jsonb,'api',false,null,'EUR') x`, [JSON.stringify({ id: 'N-cfg', estagio: 'lead', codigos: [] })]), /configuracao mudou/);
+  // aberto reenviado sem mudança: conta como confirmado agora (a faxina mede a última vez que o CRM o mandou)
+  await salvar({ id: 'N-ab', estagio: 'lead', data: dia(400), codigos: [] });
+  await db.query(`update negocios set atualizado_em=now()-interval '500 days' where projeto='roi' and id='N-ab'`);
+  assert.equal((await salvar({ id: 'N-ab', estagio: 'lead', data: dia(400), codigos: [] })).x.mudou, false);
+  assert.equal((await um(`select atualizado_em>now()-interval '1 minute' ok from negocios where projeto='roi' and id='N-ab'`)).ok, true, 'reenvio idêntico renova a confirmação');
+  await db.query(`delete from negocios where projeto='roi' and id='N-ab'`);
+  // recebido_em não volta no tempo
+  await db.query(`update negocios_estado set recebido_em=now()+interval '1 hour' where projeto='roi'`);
+  await salvar({ id: 'N13', estagio: 'fechado', data: dia(30), receita: 25, codigos: [cod('s9', 25)] });
+  assert.equal((await um(`select recebido_em>now()+interval '50 minutes' ok from negocios_estado where projeto='roi'`)).ok, true, 'greatest: não retrocede');
+  // investimento com a moeda que o operador viu: outra moeda, recusado
+  await assert.rejects(db.query(`select investimento_lancar_em('JPY','roi',$1,current_date-3,current_date-2,10,'T',null,null,'moeda-x')`, [camp.a]), /moeda mudou/);
+  const tabela = async (a, b, visao, toque) => (await um(`select campanhas_tabela('roi',current_date-${a},current_date-${b},$1,$2) x`, [visao, toque])).x;
+  const linha = (t, k) => t.negocios.campanhas[String(camp[k])] ?? null;
+  const receitaMedida = (t) => Object.values(t.negocios.campanhas).reduce((s, x) => s + Number(x.receita), 0) + Number(t.negocios.sem_campanha.receita);
+
+  const ult = await tabela(45, 35, 'safra', 'ultimo');
+  assert.equal(ult.moeda, 'USD', 'moeda do projeto');
+  assert.deepEqual([linha(ult, 'a').fechamentos, Number(linha(ult, 'a').receita)], [1, 500], 'último toque: N2 fica em a');
+  assert.deepEqual([linha(ult, 'b').fechamentos, Number(linha(ult, 'b').receita), linha(ult, 'b').abertos], [1, 1000, 1], 'N1 vai para o último código (b); N8 aberto');
+  assert.deepEqual([Number(linha(ult, 'c').assistidos.negocios), Number(linha(ult, 'c').assistidos.receita), linha(ult, 'c').fechamentos], [1, 1000, 0], 'c assistiu N1 sem receber');
+  assert.equal(Number(linha(ult, 'a').assistidos.negocios), 0, 'o primeiro toque não é assistido no último toque');
+  assert.deepEqual([ult.negocios.sem_campanha.fechamentos, Number(ult.negocios.sem_campanha.receita), ult.negocios.sem_campanha.perdidos], [2, 210, 1], 'orgânico: N4 e N9 fechados, N3 perdido');
+  assert.deepEqual(ult.negocios.sem_campanha_origens.map((x) => [x.fonte, x.meio, x.campanha, x.fechamentos]), [['instagram', 'social', null, 2]]);
+  assert.ok(ult.negocios.recebido_em);
+  assert.equal(ult.negocios.completo, false, 'recebido não é completo: ninguém declarou');
+  const pri = await tabela(45, 35, 'safra', 'primeiro');
+  assert.deepEqual([linha(pri, 'a').fechamentos, Number(linha(pri, 'a').receita)], [2, 1500], 'primeiro toque: N1 e N2 em a');
+  assert.equal(linha(pri, 'b').fechamentos, 0);
+  assert.equal(receitaMedida(ult), 1710); assert.equal(receitaMedida(pri), 1710, 'primeiro e último fecham cada um em 100% da receita medida');
+  assert.deepEqual(ult.negocios.cobertura, { fechados: 0, medidos: 0, declarados: 0, sem_origem: 0 }, 'cobertura é pela data de fechamento, também na safra');
+  assert.deepEqual([ult.negocios.maturacao.janela_dias, ult.negocios.maturacao.em_maturacao, ult.negocios.maturacao.abertos, ult.negocios.maturacao.observacoes], [35, true, 1, 7],
+    'p80 de 4, 5, 10, 30, 31, 35, 38 dias (um por negócio) = 35; há negócio aberto na safra');
+  // mesmo dia: o último toque é a visita mais tarde (b, 18h), o primeiro a mais cedo (a, 9h); o outro não é intermediário
+  const dia20u = await tabela(21, 19, 'safra', 'ultimo'), dia20p = await tabela(21, 19, 'safra', 'primeiro');
+  assert.deepEqual([linha(dia20u, 'b')?.fechamentos, linha(dia20u, 'a')], [1, null], 'último toque no mesmo dia = o mais tarde');
+  assert.deepEqual([linha(dia20p, 'a')?.fechamentos, linha(dia20p, 'b')], [1, null], 'primeiro toque no mesmo dia = o mais cedo');
+  // código depois do fechamento não participa: N12 fica em c (s8), mesmo com s9 (b) mais recente
+  const s34 = await tabela(35, 33, 'safra', 'ultimo');
+  assert.deepEqual([linha(s34, 'c').fechamentos, Number(linha(s34, 'c').receita)], [1, 40]);
+  const cal30 = await tabela(31, 29, 'calendario', 'ultimo');
+  assert.deepEqual(cal30.negocios.cobertura, { fechados: 3, medidos: 2, declarados: 0, sem_origem: 1 }, 'N13 (só código depois do fechamento) continua na cobertura');
+  assert.deepEqual([cal30.negocios.codigo_sem_origem.fechamentos, Number(cal30.negocios.codigo_sem_origem.receita)], [1, 25]);
+  assert.equal(linha(cal30, 'b'), null, 's9 depois do fechamento não dá nada a b');
+
+  const cal = await tabela(15, 0, 'calendario', 'ultimo');
+  assert.deepEqual(cal.negocios.cobertura, { fechados: 6, medidos: 3, declarados: 1, sem_origem: 2 }, 'calendário: N1, N4, N9 medidos; N5 declarado; N6 e N7 sem origem');
+  assert.deepEqual([linha(cal, 'b').fechamentos, linha(cal, 'a')], [1, null], 'N2 fechou fora do período');
+  assert.deepEqual(cal.negocios.declarados.map((x) => [x.canal, x.fechamentos, Number(x.receita)]), [['indicacao', 1, 300]]);
+  assert.deepEqual([cal.negocios.sem_origem.fechamentos, Number(cal.negocios.sem_origem.receita)], [1, 50]);
+  assert.deepEqual([cal.negocios.codigo_sem_origem.fechamentos, Number(cal.negocios.codigo_sem_origem.receita)], [1, 70], 'código de visita não guardada');
+  assert.equal(cal.negocios.maturacao.em_maturacao, null, 'maturação só na safra');
+  const antes = await tabela(90, 60, 'calendario', 'ultimo');
+  assert.deepEqual([antes.negocios.codigo_sem_origem.fechamentos, antes.negocios.cobertura.fechados], [0, 0], 'código sem origem conta só no período dele');
+
+  const lista = (await um(`select negocios_lista('roi') x`)).x;
+  assert.equal(lista.length, 12);
+  assert.deepEqual(lista.find((n) => n.id === 'N1').codigos.map((c) => c.codigo), ['s1', 's3', 's2']);
+  // retenção: com prazo de 30 dias, a faxina do dia apaga o negócio de 60 dias e mantém os outros
+  await salvar({ id: 'N10', estagio: 'perdido', data: dia(60), motivo_perda: 'preço' });
+  await db.exec(`update negocios_historico set quando=now()-interval '40 days' where projeto='roi' and negocio='N2'`);
+  await db.exec(`update projetos set guardar_atribuicao_dias=30 where id='roi'; delete from sais`);
+  await porteiro('roi', '10.0.0.1', 'ua');
+  assert.deepEqual((await db.query(`select id from negocios where projeto='roi' order by id`)).rows.map((x) => x.id),
+    ['N1', 'N11', 'N12', 'N13', 'N2', 'N3', 'N4', 'N5', 'N6', 'N7', 'N8', 'N9']);
+  const hist = async (n) => (await um(`select count(*)::int n from negocios_historico where projeto='roi' and negocio=$1`, [n])).n;
+  assert.deepEqual([await hist('N10'), await hist('N2'), await hist('N1')], [0, 0, 1], 'histórico some com o negócio e pelo prazo');
+  // a visita expirou (s1 a s4 tinham ~40 dias), mas a origem copiada no código mantém a atribuição
+  assert.equal((await um(`select count(*)::int n from visitas_origem where projeto='roi' and sessao in ('s1','s2','s3','s4')`)).n, 0);
+  const calDepois = await tabela(15, 0, 'calendario', 'ultimo');
+  assert.deepEqual([linha(calDepois, 'b').fechamentos, calDepois.negocios.cobertura.medidos], [1, 3], 'N1 continua em b depois de a visita expirar');
+}
+
+// maturação (um valor por negócio, desconhecida com menos de 5), webhook atrasado e desligar a atribuição
+{
+  await db.exec(`insert into projetos(id,nome,guardar_atribuicao_dias,atribuicao) values ('mat','M',365,'{"estagios":["lead","fechado","perdido"]}')`);
+  await db.exec(`insert into visitas_origem(projeto,sessao,entrada,fonte,meio,campanha)
+    select 'mat','m'||g,((current_date-20)::timestamp + interval '12 hours') at time zone 'America/Sao_Paulo','x','y',null from generate_series(1,5) g`);
+  const hoje = (await um(`select (current_date-20)::text d`)).d;
+  const salvar = (n) => um(`select negocio_salvar('mat',$1::jsonb,'api') x`, [JSON.stringify({ receita: null, referencia: null, motivo_perda: null,
+    declarada_campanha: null, declarada_canal: null, codigos: [], ...n })]);
+  await salvar({ id: 'M1', estagio: 'fechado', data: (await um(`select (current_date-10)::text d`)).d, receita: 1,
+    codigos: [1, 2, 3, 4, 5].map((g) => ({ codigo: 'm' + g, data: hoje })) });
+  const mat = (await um(`select campanhas_tabela('mat',current_date-21,current_date-19,'safra','ultimo') x`)).x.negocios.maturacao;
+  assert.deepEqual([mat.janela_dias, mat.em_maturacao], [null, null], '5 códigos de 1 negócio não são 5 negócios; sem base, maturação desconhecida');
+  // webhook atrasado: versão mais antiga do CRM não sobrescreve a mais nova
+  await salvar({ id: 'M2', estagio: 'lead', origem_em: '2026-12-05T00:00:00Z' });
+  const velho = (await salvar({ id: 'M2', estagio: 'perdido', data: hoje, motivo_perda: 'x', origem_em: '2026-12-01T00:00:00Z' })).x;
+  assert.deepEqual([velho.mudou, velho.ignorado, (await um(`select estagio from negocios where projeto='mat' and id='M2'`)).estagio], [false, 'versao_antiga', 'lead']);
+  assert.equal((await salvar({ id: 'M2', estagio: 'lead', origem_em: '2026-12-06T00:00:00Z' })).x.ignorado, undefined, 'versão mais nova passa');
+  // desligar a atribuição apaga na hora negócios, códigos e histórico
+  await db.exec(`update projetos set guardar_atribuicao_dias=null where id='mat'`);
+  assert.deepEqual([(await um(`select count(*)::int n from negocios where projeto='mat'`)).n, (await um(`select count(*)::int n from negocios_historico where projeto='mat'`)).n], [0, 0]);
+  await db.exec(`update projetos set moeda='EUR' where id='mat'`);   // sem negócio nem investimento: troca
+}
+
+// versões (igual com conteúdo diferente, planilha sem versão sobre negócio da API), prazo na entrada, período completo,
+// desligar e religar, view marcada que chega depois do negócio, toques conhecido e desconhecido no mesmo dia,
+// previsão vencida de negócio aberto e fechamento de amanhã
+{
+  await db.exec(`insert into projetos(id,nome,guardar_atribuicao_dias,atribuicao) values ('ver','V',365,'{"estagios":["lead","fechado","perdido"]}')`);
+  const cv = (await um(`select campanha_salvar('ver',null,'social','Campanha v','v',null,current_date-90,null) x`)).x.id;
+  const cw = (await um(`select campanha_salvar('ver',null,'busca','Campanha w','w',null,current_date-90,null) x`)).x.id;
+  const d = async (n) => (await um(`select (current_date-${n})::text d`)).d;
+  const sp = (n) => `((current_date-${n})::timestamp + interval '12 hours') at time zone 'America/Sao_Paulo'`;
+  await db.exec(`insert into visitas_origem(projeto,sessao,entrada,fonte,meio,campanha) values
+    ('ver','v1',${sp(20)},'instagram','social','v'), ('ver','p1',${sp(15)},'direto',null,null),
+    ('ver','o1',${sp(34)},'instagram','social','v'), ('ver','o2',${sp(25)},'google','cpc','w')`);
+  const salvar = (n, sob = false) => um(`select negocio_salvar('ver',$1::jsonb,$2,$3) x`, [JSON.stringify({ receita: null, referencia: null, motivo_perda: null,
+    declarada_campanha: null, declarada_canal: null, codigos: [], ...n }), n.via ?? 'api', sob]);
+  const tab = async (a, b, visao, toque) => (await um(`select campanhas_tabela('ver',current_date-${a},current_date-${b},$1,$2) x`, [visao, toque])).x;
+  // mesmo atualizado_em com conteúdo diferente: conflito, não sobrescreve
+  await salvar({ id: 'V1', estagio: 'lead', origem_em: '2026-12-05T00:00:00Z' });
+  await assert.rejects(salvar({ id: 'V1', estagio: 'perdido', data: await d(1), motivo_perda: 'x', origem_em: '2026-12-05T00:00:00Z' }), /conflito de versao/);
+  assert.equal((await salvar({ id: 'V1', estagio: 'lead', origem_em: '2026-12-05T00:00:00Z' })).x.mudou, false, 'mesma versão, mesmo conteúdo: sem mudança');
+  // planilha sem versão sobre negócio versionado pela API: só com sobrescrever
+  const semVersao = (await salvar({ id: 'V1', estagio: 'fechado', data: await d(1), receita: 10, via: 'planilha' })).x;
+  assert.deepEqual([semVersao.mudou, semVersao.ignorado, 'negocio' in semVersao, (await um(`select estagio from negocios where projeto='ver' and id='V1'`)).estagio],
+    [false, 'versionado', false, 'lead'], 'não sobrescreve e não devolve o negócio guardado');
+  assert.equal((await salvar({ id: 'V1', estagio: 'fechado', data: await d(1), receita: 10, via: 'planilha' }, true)).x.mudou, true, 'com sobrescrever, corrige');
+  assert.equal((await um(`select origem_em::text v from negocios where projeto='ver' and id='V1'`)).v.slice(0, 10), '2026-12-05', 'a versão da API continua');
+  // versão antiga não devolve o negócio guardado (a chave do CRM só grava)
+  const velho = (await salvar({ id: 'V1', estagio: 'lead', origem_em: '2026-12-01T00:00:00Z' })).x;
+  assert.deepEqual([velho.ignorado, 'negocio' in velho], ['versao_antiga', false]);
+  // mais velho que o prazo de guarda: recusado na entrada (a faxina apagaria)
+  await assert.rejects(salvar({ id: 'V2', estagio: 'perdido', data: await d(400), motivo_perda: 'x' }), /fora do prazo/);
+  // conhecido e desconhecido no mesmo dia: primeiro e último são as duas pontas da mesma fila
+  await salvar({ id: 'V3', estagio: 'fechado', data: await d(10), receita: 30, codigos: [{ codigo: 'v1', data: await d(20) }, { codigo: 'x1', data: await d(20) }] });
+  const p20 = await tab(21, 19, 'safra', 'primeiro'), c10u = await tab(11, 9, 'calendario', 'ultimo');
+  assert.equal(p20.negocios.campanhas[String(cv)].fechamentos, 1, 'primeiro toque: a visita conhecida');
+  assert.deepEqual([c10u.negocios.campanhas[String(cv)], c10u.negocios.codigo_sem_origem.fechamentos], [undefined, 1], 'último toque: o código sem visita');
+  // negócio aberto com previsão vencida: o toque depois da previsão ainda conta (aberto vai até hoje)
+  await salvar({ id: 'V4', estagio: 'lead', data: await d(30), codigos: [{ codigo: 'o1', data: await d(34) }, { codigo: 'o2', data: await d(25) }] });
+  assert.equal((await tab(26, 24, 'safra', 'ultimo')).negocios.campanhas[String(cw)].abertos, 1, 'último toque do aberto: o2, depois da previsão');
+  // fechamento com data de amanhã (fuso do CRM): ainda aberto aqui, não fechado
+  await salvar({ id: 'V5', estagio: 'fechado', data: (await um(`select (current_date+1)::text d`)).d, receita: 99, codigos: [{ codigo: 'o2', data: await d(25) }] });
+  const t25 = (await tab(26, 24, 'safra', 'ultimo')).negocios.campanhas[String(cw)];
+  assert.deepEqual([t25.fechamentos, t25.abertos], [0, 2]);
+  // view marcada chega depois do negócio: a origem do negócio acompanha a da visita, e a cópia final fica quando expira
+  await salvar({ id: 'V6', estagio: 'fechado', data: await d(5), receita: 70, codigos: [{ codigo: 'p1', data: await d(15) }] });
+  assert.equal((await tab(16, 14, 'safra', 'ultimo')).negocios.sem_campanha.fechamentos, 1, 'antes: direto, sem campanha');
+  await db.exec(`update visitas_origem set fonte='instagram',meio='social',campanha='v',marcada=true where projeto='ver' and sessao='p1'`);
+  assert.equal((await tab(16, 14, 'safra', 'ultimo')).negocios.campanhas[String(cv)].fechamentos, 1, 'depois da view marcada: campanha v');
+  await db.exec(`update visitas_origem set entrada=entrada-interval '400 days' where projeto='ver' and sessao='p1'; delete from sais`);
+  await porteiro('ver', '10.0.0.3', 'ua');
+  assert.deepEqual(Object.values(await um(`select fonte,campanha from negocios_codigos where projeto='ver' and sessao='p1'`)), ['instagram', 'v'], 'a faxina copiou a versão final antes de apagar a visita');
+  // período completo declarado: indicadores conclusivos só dentro dele
+  assert.equal((await tab(16, 14, 'calendario', 'ultimo')).negocios.completo, false);
+  await um(`select negocios_completo_salvar('ver',current_date-60,current_date) x`);
+  assert.deepEqual([(await tab(16, 14, 'calendario', 'ultimo')).negocios.completo, (await tab(16, 14, 'safra', 'ultimo')).negocios.completo, (await tab(90, 70, 'safra', 'ultimo')).negocios.completo],
+    [true, true, false], 'safra precisa da base completa do início do período até hoje');
+  await um(`select negocios_completo_salvar('ver',current_date-60,current_date-30) x`);
+  assert.deepEqual([(await tab(50, 40, 'calendario', 'ultimo')).negocios.completo, (await tab(50, 40, 'safra', 'ultimo')).negocios.completo], [true, false]);
+  // webhook parado: a confirmação não avança sozinha (receber negócio não muda completo_ate)
+  await salvar({ id: 'V7', estagio: 'lead' });
+  assert.equal((await um(`select completo_ate=current_date-30 ok from negocios_estado where projeto='ver'`)).ok, true);
+  await assert.rejects(um(`select negocios_completo_salvar('ver',current_date+1,current_date+1) x`), /periodo invalido/);
+  await assert.rejects(um(`select negocios_completo_salvar('ver',current_date-10,null) x`), /periodo invalido/, 'sem data final');
+  await assert.rejects(um(`select negocios_completo_salvar('ver',current_date-400,current_date) x`), /periodo invalido/, 'antes do prazo de guarda');
+  // retenção 365 → 30 → faxina → 365: a confirmação perde o que foi apagado e não volta
+  await um(`select negocios_completo_salvar('ver',current_date-300,current_date-5) x`);
+  await db.exec(`update projetos set guardar_atribuicao_dias=30 where id='ver'; delete from sais`);
+  await porteiro('ver', '10.0.0.4', 'ua');
+  await db.exec(`update projetos set guardar_atribuicao_dias=365 where id='ver'`);
+  assert.equal((await um(`select completo_desde::text d from negocios_estado where projeto='ver'`)).d, await d(30), 'encurtada até o prazo');
+  assert.equal((await tab(50, 40, 'calendario', 'ultimo')).negocios.completo, false, 'o período apagado não volta a ser completo');
+  // aberto com previsão antiga e mudança recente: a faxina não apaga negócio vivo
+  assert.equal((await um(`select count(*)::int n from negocios where projeto='ver' and id='V4'`)).n, 1, 'V4 (previsão de 30 dias atrás) continua');
+  await um(`select negocios_completo_salvar('ver',current_date-20,current_date-10) x`);
+  await db.exec(`update projetos set guardar_atribuicao_dias=30 where id='ver'; update negocios_estado set completo_desde=current_date-40, completo_ate=current_date-35 where projeto='ver'; delete from sais`);
+  await porteiro('ver', '10.0.0.5', 'ua');
+  assert.equal((await um(`select completo_desde is null and completo_ate is null ok from negocios_estado where projeto='ver'`)).ok, true, 'todo apagado: declaração some');
+  await db.exec(`update projetos set guardar_atribuicao_dias=365 where id='ver'`);
+  // desligar e religar: o estado da base some com os negócios (religar não acha "recebido" numa base vazia)
+  await db.exec(`update projetos set guardar_atribuicao_dias=null where id='ver'`);
+  await db.exec(`update projetos set guardar_atribuicao_dias=365 where id='ver'`);
+  const religado = (await tab(16, 14, 'calendario', 'ultimo')).negocios;
+  assert.deepEqual([religado.recebido_em, religado.completo, religado.completo_desde], [null, false, null]);
+}
+
 for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado', 'campos_erros',
-  'alertas_verificar', 'alertas_confirmar', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'campanha_salvar', 'campanhas_tabela']) {
+  'alertas_verificar', 'alertas_confirmar', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'investimento_lancar_em', 'campanha_salvar', 'campanhas_tabela', 'negocio_salvar', 'negocios_lista', 'negocios_completo_salvar']) {
   const { rows } = await db.query(`select has_function_privilege('anon', p.oid, 'execute') ok from pg_proc p where proname = $1`, [f]);
   assert.equal(rows[0].ok, false, `anon não pode executar ${f}`);
 }

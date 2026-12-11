@@ -455,6 +455,11 @@ com o mesmo período e os mesmos filtros:
 
 Cada aba tem link próprio para mandar a alguém: `painel/index.html#conversao`, `#qualidade` e assim por diante.
 
+O painel abre em português ou inglês pela língua do navegador; o seletor **PT | EN** no topo troca e lembra a escolha,
+e `painel/index.html?idioma=en` fixa o inglês num link. Números e datas seguem a língua; o dinheiro, a moeda do projeto
+(Atribuição). Em inglês, o painel pede ao servidor as mensagens de erro em inglês (cabeçalho `x-idioma: en`; a API
+sem ele continua em português).
+
 ### Configurações (botão no topo do painel)
 
 Para cada site, sem mexer em código e sem republicar o site:
@@ -610,7 +615,99 @@ novembro e custou R$ 3.000, lançados para o mês inteiro.
 
 Voltar ao site no dia seguinte (ou depois de 30 minutos parada) é outra visita, sem campanha, a não ser que chegue
 pelo QR de novo. O que acontece semanas depois, como o negócio fechado, chega pelo CRM com o código da visita: isso é
-receita, não contato, e entra na próxima etapa, com CAC e ROI por campanha.
+receita, não contato, e entra pelos negócios do CRM, com custo por negócio ganho e retorno por campanha.
+
+### Negócios do CRM (receita)
+
+O CRM pode enviar negócios por `POST ?projeto=loja&negocio=1`. Em `x-chave`, use a `RESULTADO_CHAVE` (a que fica no
+CRM, n8n ou Zapier: só grava negócios e resultados, não lê relatório nem muda configuração) ou a chave do relatório.
+O `id` deve ser um identificador opaco do CRM (letras, números, `. _ : / -`). O formato não impede um CPF ou telefone
+só com números: nunca use nome, e-mail, CPF, telefone ou outro dado pessoal. A origem da atribuição precisa estar
+ligada ("Guardar a origem das visitas"); desligada, o envio é recusado (`409`) e desligar apaga os negócios (o painel
+pede confirmação). Ganho ou perdido com data mais velha que esse prazo é recusado: a faxina o apagaria (o aberto
+conta pela última vez que o CRM o mandou, mesmo sem mudança, não pela previsão). Com a `RESULTADO_CHAVE`, a resposta traz só `id`, `mudou` e o motivo
+de ignorar, nunca o negócio já gravado; `&sobrescrever=1` e a declaração de base completa exigem a chave do relatório.
+Inclua estágio, data e receita ao fechar; cada código é o código de visita completo (`codigo-digito`) e a data do contato:
+
+```json
+{"id":"opp-123","estagio":"fechado","data":"2026-12-10","receita":12500,"referencia":15000,
+ "codigos":[{"codigo":"k3j9x0a1bqmif8zq2c-7","data":"2026-10-30"}]}
+```
+
+`receita` é o valor fechado efetivo; `referencia` é informativo e nunca entra no retorno. Configure os estágios e motivos
+de perda em Atribuição antes de enviar. O reenvio com o mesmo conteúdo é idempotente. A lista de códigos substitui a
+lista anterior, então reenvie a lista completa quando outro contato for associado. Mande também `atualizado_em`
+(`updated_at` do CRM, data ISO): um webhook atrasado, mais antigo que o gravado, é ignorado (`versao_antiga`) em vez
+de desfazer a mudança mais nova; a mesma versão com conteúdo diferente é conflito (`409`); versão mais de 1 hora no
+futuro é recusada. Envio sem versão (a planilha) não sobrescreve negócio que chegou versionado pela API (`versionado`),
+a não ser com `&sobrescrever=1` (no painel, a opção "Sobrescrever"). Se a configuração da atribuição mudar entre a
+validação e a gravação, o negócio é recusado (`409`) para ser mandado de novo. Fechamento ou código com data no futuro é
+recusado (negócio aberto pode ter data prevista; fechamento com data de amanhã conta como aberto até o dia chegar), e o
+mesmo código repetido com datas diferentes também.
+
+**Outras línguas.** O CRM pode mandar os campos em inglês ou espanhol (`stage`, `close_date`, `amount`, `codes`
+com `code`/`date`, `reference_value`, `loss_reason`, `declared_source` com `campaign`/`channel`; `etapa`, `fecha`,
+`ingreso`…), e `won`/`closed won`/`ganado` valem como fechado, `lost`/`closed lost` como perdido (sem diferença de
+maiúscula ou acento; os estágios da configuração também aceitam esses nomes). `closed` e `cerrado` sozinhos não valem:
+em vários CRMs também querem dizer perdido. O mesmo campo em duas línguas com valores diferentes (`receita` e
+`amount`) é recusado. A planilha aceita colunas e canais em inglês e espanhol, data dia/mês ou mês/dia e número
+`1.234,56` ou `1,234.56` (os dois formatos são escolhidos ao importar; nada é adivinhado), e arquivo do Excel em
+UTF-8 ou Windows-1252, até 5 MB. O valor aceita o código da moeda do projeto (`BRL`, `USD`) ou um símbolo que só
+ela usa (`R$`, `US$`, `€`); `$` e `£` valem para várias moedas e pedem o código. `USD 500` num projeto em reais,
+`1 2`, `1e3`, `(1.500,00)` ou texto no meio são recusados na linha, nunca reinterpretados (espaço só nas pontas e
+entre a moeda e o número). Aspas sem fechar, aspas no meio de um campo (`1"2"3`) ou duas colunas com o mesmo sentido
+(`receita` e `amount`) recusam o arquivo inteiro; linha com colunas a mais ou a menos e o mesmo ID repetido com
+conteúdo diferente são recusados com o número da linha no arquivo. Antes de enviar, o painel mostra quantos negócios
+leu, a receita dos ganhos e a moeda; o envio usa as opções que a prévia mostrou e manda em `esperado` a moeda e a
+definição da receita que ela usou: se mudaram até o envio, o lote é recusado (`409`). Sem `Intl.supportedValuesOf`
+(navegador antigo), só o código da moeda é aceito. A moeda do projeto (`receita.moeda`, código ISO 4217 com 2 casas
+decimais, como `BRL`, `USD` ou `EUR`; padrão `BRL`) fica na Atribuição. É uma só, sem conversão, e trava depois do
+primeiro investimento ou negócio (`409`): trocar faria os valores antigos passarem a valer em outra moeda. O painel manda a moeda que mostrou ao lançar um
+investimento; se ela mudou no meio, o lançamento é recusado. O tipo, a unidade e a base da receita (bruta, líquida,
+comissão) também travam com negócios gravados, e a configuração não pode ser apagada: para recomeçar, desligue a
+atribuição.
+
+Para importar registros estruturados em lote, use `POST ?negocios=1` com `{ "negocios": [...] }` (até 200 por envio, corpo
+até 1 MB; o painel divide a planilha em partes pelos dois limites). O retorno informa gravados, sem mudança, `versao_antiga` (ignorados),
+`versionados` (não sobrescritos) e rejeições com a linha e o erro. Se um envio parar no meio, as partes anteriores
+continuam gravadas (o painel diz quantas). `GET ?negocios=1` lista os 200 mais recentes e exige a chave do relatório.
+
+**Base completa.** Receber negócios não prova que o CRM mandou todos. Declare o período em que ele mandou todos os
+negócios, ganhos, perdidos e abertos, no estágio atual (sem os perdidos, a taxa de fechamento sai inflada):
+`POST ?atribuicao=1` com `{ "negocios_completo": { "desde": "2026-06-01", "ate": "2026-12-10" } }`, com a chave do
+relatório (`null` no lugar do objeto apaga a declaração), ou em Configurações → Negócios do CRM. A data final é
+obrigatória: receber negócios não estende a declaração, porque o webhook pode parar sem ninguém ver; confirme de novo
+para estender. O início não pode ser anterior ao prazo de guarda, e a faxina encurta a declaração quando apaga negócios
+antigos (aumentar o prazo depois não a devolve). No painel, a importação pode declarar o período ("Esta planilha traz
+todos os negócios…"): a declaração vai à parte, depois de todas as partes, e só se nada for recusado; `"completo"`
+dentro do lote é recusado, e negócio da API que a planilha contradiz sem sobrescrever (`versionado`) também impede a
+declaração. Sem a declaração cobrindo o período (na safra, do início do período até hoje), a aba mostra
+a receita observada e não mostra custo por negócio ganho, retorno nem taxa de fechamento. Desligar a atribuição apaga
+também a declaração.
+Na planilha, represente os códigos como `codigo|AAAA-MM-DD;codigo|AAAA-MM-DD`.
+
+Em `GET ?campanhas=1`, `visao=safra` (padrão; use para avaliar campanha e decidir verba) atribui negócios às visitas
+que entraram no período; `visao=calendario` mostra os fechamentos datados no período. `toque=ultimo` (padrão) ou
+`toque=primeiro` escolhe o extremo de uma sequência só por negócio: os códigos até o fechamento (aberto: até hoje),
+na ordem da visita observada (no mesmo dia, o código sem visita guardada vai depois); código depois do fechamento não
+conta. Primeiro e último são as duas pontas da mesma fila. Os do meio são **toques intermediários** e a receita deles
+não se soma à atribuída. Enquanto a visita existe, vale a origem dela (uma view marcada que chega depois corrige o
+negócio também); antes de ela expirar, a faxina copia a versão final para o negócio, então a atribuição não muda
+quando a visita some. Negócio sem toque medido fica em origem declarada, código sem origem (visita não guardada ou
+todas depois do fechamento) ou sem origem; declaração nunca substitui código medido, e se o toque escolhido não tem
+origem guardada mas o negócio tem origem declarada, ele conta como declarado. A cobertura conta os negócios fechados no
+período pela data de fechamento, nas duas visões.
+
+Os indicadores: **custo por negócio ganho** (investimento ÷ ganhos; não é CAC, porque dois negócios do mesmo cliente
+contam dois), **retorno por real** (receita atribuída ÷ investimento, o ROAS; não é ROI, que descontaria o custo do que
+foi vendido, e atribuição por toque não prova que a campanha causou a venda) e **taxa de fechamento** (ganhos ÷
+ganhos + perdidos). Custo e retorno só aparecem com cobertura completa, investimento lançado e base declarada completa,
+e nunca na visão calendário: lá a receita do mês pode vir de verba de meses antes (é fluxo, não eficiência). Sem nenhum
+negócio recebido do CRM, receita, contagens e indicadores ficam vazios (não zero). "~" marca base menor que 30: pista,
+não conclusão. A taxa de fechamento também espera a origem das visitas completa no período. No CSV os números vão puros, uma coluna diz quais têm base pequena (no total também) e o cabeçalho diz
+se a origem das visitas está completa, parcial ou desligada. A maturação (percentil 80 ou 90 do
+tempo até fechar, um valor por negócio, com o número de fechamentos usados) fica desconhecida com menos de 5 fechados,
+e é estimativa: os resultados ainda podem mudar.
 
 **Uma instância por cliente.** A chave do painel abre todos os projetos da instalação. Use uma instalação
 (Supabase ou servidor) por cliente, e nunca a mesma para clientes diferentes.
@@ -704,6 +801,7 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 - Resultado do CRM: `POST ?projeto=loja&resultado=1` com `{ visita, nome, valor }` (veja "Ligar com o CRM").
 - Atribuição: `GET ?projeto=loja&atribuicao=1` devolve `{ atribuicao, guardar_atribuicao_dias, campanhas, investimentos }`; `POST ?projeto=loja&atribuicao=1` com exatamente um de `{ atribuicao }`, `{ guardar_atribuicao_dias }`, `{ campanha }` ou `{ investimento }` (`chave` obrigatória: o reenvio igual devolve o mesmo lançamento e outro conteúdo com a mesma chave dá `409`; `substitui` e `motivo` para corrigir; `valor` em número, arredondado a centavos).
 - Campanhas: `GET ?projeto=loja&campanhas=1&dias=30` (ou `desde`/`ate` ISO, com `ate` exclusivo) devolve cobertura, visitas e contatos por safra e investimento/custo por contato de cada campanha (`investimento: null` = não lançado), e em `sem_campanha` as visitas e contatos das origens sem campanha cadastrada (as 50 maiores e uma linha `outras`), com `total_sem_campanha`. `dias=30` = hoje e os 29 dias anteriores; `desde`/`ate` só com a data são dias de São Paulo, e um horário no meio do dia vale o dia inteiro.
+- Negócios: `POST ?projeto=loja&negocio=1` recebe um negócio; `POST ?projeto=loja&negocios=1` recebe `{ negocios: [...] }` (até 200; os dois aceitam também a `RESULTADO_CHAVE`); `GET ?projeto=loja&negocios=1` lista os 200 mais recentes. Negócios do CRM (receita) documenta payload, estágios, origem medida/declarada, safra/calendário e toque.
 
 O JSON traz `resumo`, `anterior`, `pessoas` (null se a identificação opcional estiver desligada), `por_dia`, `fontes`, `campanhas`, `dispositivos`, `paginas`, `vitals`,
 `secoes`, `cliques`, `nunca_clicados`, `funil`, `entradas_funil`, `goals`, `eventos`, `erros`, `entradas`, `funil_por_entrada`,
