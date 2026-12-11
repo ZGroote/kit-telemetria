@@ -2,6 +2,40 @@
 // Uso: node teste-regras.mjs   (Node 23.6 ou mais novo, que lê TypeScript direto)
 import assert from 'node:assert/strict';
 const R = await import(new URL('./supabase/functions/_shared/regras.ts', import.meta.url));
+// Propriedades determinísticas: falhas podem ser repetidas com a mesma semente.
+{
+  let semente = 0x12ab34cd;
+  const aleatorio = () => { semente = (Math.imul(semente, 1664525) + 1013904223) >>> 0; return semente / 0x100000000; };
+  const inteiro = (n) => Math.floor(aleatorio() * n);
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _./-@()';
+  const de = (alfabeto, n) => Array.from({ length: n }, () => alfabeto[inteiro(alfabeto.length)]).join('');
+  const d = (n) => de('0123456789', n), hex = (n) => de('0123456789abcdef', n), b64 = (n) => de('ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-', n);
+  for (let i = 0; i < 1000; i++) {
+    const trecho = () => Array.from({ length: inteiro(30) }, () => chars[inteiro(chars.length)]).join('');
+    // dados sorteados a cada caso (não um exemplo fixo): CPF com e sem pontuação, telefone, UUID, JWT, e-mail
+    const cpf = inteiro(2) ? `${d(3)}.${d(3)}.${d(3)}-${d(2)}` : d(11);
+    const telefone = inteiro(2) ? `(${d(2)}) 9${d(4)}-${d(4)}` : `+55${d(2)}9${d(8)}`;
+    const uuid = `${hex(8)}-${hex(4)}-${hex(4)}-${hex(4)}-${hex(12)}`, jwt = `eyJ${b64(10 + inteiro(30))}.${b64(10 + inteiro(60))}.${b64(20 + inteiro(40))}`;
+    const email = `${de('abcdefghijklmnopqrstuvwxyz0123456789.', 1 + inteiro(15)).replace(/^\.|\.$/g, 'x')}@${de('abcdefghijklmnopqrstuvwxyz', 2 + inteiro(10))}.com.br`;
+    for (const sensivel of [email, cpf, telefone, uuid, jwt]) {
+      const mascarado = R.texto(`${trecho()} ${sensivel} ${trecho()}`);
+      assert.ok(!mascarado.includes(sensivel), `texto preservou dado reconhecível: ${sensivel}`);
+    }
+    const x = trecho() + trecho();
+    const limite = inteiro(201), t = R.texto(x, limite);
+    assert.ok(t.length <= limite, `texto respeita o limite pedido (${limite})`);
+    assert.equal(R.texto(t), t, 'texto é idempotente');
+    assert.doesNotThrow(() => R.eRobo(trecho()), 'eRobo aceita entrada aleatória');
+
+    const codigo = Array.from({ length: 8 + inteiro(33) }, () => chars.slice(0, 62)[inteiro(62)].toLowerCase()).join('');
+    const digito = R.digito(codigo);
+    assert.equal(R.lerVisita(`${codigo}-${digito}`), codigo);
+    const posicao = inteiro(codigo.length), original = codigo[posicao];
+    const outro = original === '0' ? '1' : '0';
+    assert.equal(R.lerVisita(`${codigo.slice(0, posicao)}${outro}${codigo.slice(posicao + 1)}-${digito}`), null, 'troca no código é detectada');
+    assert.equal(R.lerVisita(`${codigo}-${digito === '0' ? '1' : '0'}`), null, 'troca no dígito é detectada');
+  }
+}
 const atribuicao = { conversoes: ['whatsapp'], receita: { tipo: 'liquida', unidade: 'contrato', base: 'valor pago' }, estagios: ['lead', 'fechado', 'perdido'], motivos_perda: ['preço'], maturacao_percentil: 90 };
 assert.deepEqual(R.lerAtribuicao(atribuicao), atribuicao);
 assert.equal(R.lerAtribuicao({ ...atribuicao, estagios: ['lead'] }), null);

@@ -5,6 +5,7 @@
 //   DATABASE_URL     postgres://usuario:senha@host:5432/banco   (obrigatório)
 //   RELATORIO_CHAVE  chave do painel e da API                    (obrigatório)
 //   RESULTADO_CHAVE  chave só para o CRM avisar resultados        (opcional)
+//   LEITURA_CHAVE    chave que só consulta relatório e campanhas  (opcional)
 //   CONFIAR_PROXY=1  o IP vem do cabeçalho X-Real-IP escrito pelo Caddy; sem isso, vem da conexão
 //   PORTA            padrão 8000
 import { migrar } from './migrar.ts';
@@ -16,17 +17,21 @@ if (!Deno.env.get('DATABASE_URL') || !Deno.env.get('RELATORIO_CHAVE')) {
 await migrar();
 
 // Cada função chama Deno.serve(handler) ao ser importada; aqui o handler é guardado em vez de abrir uma porta.
-// ponytail: troca Deno.serve durante os dois imports para reaproveitar as funções sem mexer nelas.
+// ponytail: troca Deno.serve só durante o import para reaproveitar as funções sem mexer nelas. Único lugar do truque:
+// se o Deno mudar o Deno.serve (ou a função deixar de chamá-lo), o servidor para aqui, dizendo qual função faltou.
 const rotas = new Map<string, Deno.ServeHandler>();
-const servir = Deno.serve;
-const guardar = (nome: string) => {
-  (Deno as unknown as { serve: unknown }).serve = (h: Deno.ServeHandler) => { rotas.set(nome, h); return {}; };
-};
-guardar('coletar');
-await import('../supabase/functions/coletar/index.ts');
-guardar('relatorio');
-await import('../supabase/functions/relatorio/index.ts');
-(Deno as unknown as { serve: unknown }).serve = servir;
+async function capturar(nome: string, importar: () => Promise<unknown>) {
+  const deno = Deno as unknown as { serve: unknown }, servir = deno.serve;
+  deno.serve = (...a: unknown[]) => { const h = a.find((x) => typeof x === 'function'); if (h) rotas.set(nome, h as Deno.ServeHandler); return {}; };
+  try { await importar(); } finally { deno.serve = servir; }
+  if (!rotas.has(nome)) {
+    console.error(`A função ${nome} não entregou o handler ao importar: verifique se o Deno mudou Deno.serve (servidor/main.ts, capturar).`);
+    Deno.exit(1);
+  }
+}
+// caminhos literais: o deno check e o deno cache do Dockerfile enxergam as funções
+await capturar('coletar', () => import('../supabase/functions/coletar/index.ts'));
+await capturar('relatorio', () => import('../supabase/functions/relatorio/index.ts'));
 
 const PROXY = Deno.env.get('CONFIAR_PROXY') === '1';
 Deno.serve({ port: Number(Deno.env.get('PORTA') ?? 8000) }, (req, info) => {

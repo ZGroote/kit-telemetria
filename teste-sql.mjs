@@ -5,6 +5,15 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
 const PASTA = new URL('./supabase/migrations/', import.meta.url);
+
+// As migrações também rodam num Postgres comum (servidor/, VPS): nada que só exista no Supabase (AGENTS.md, regra 11).
+// Uma função plpgsql que chamasse auth.uid() seria criada sem erro e só quebraria na VPS na hora de rodar.
+const SO_SUPABASE = /\b(auth|storage|vault|pgsodium|net|cron|realtime|graphql|graphql_public|supabase_functions|extensions)\.[a-z_]+|create\s+extension|\bservice_role\b/i;
+for (const f of readdirSync(PASTA).filter((f) => f.endsWith('.sql'))) {
+  const sql = readFileSync(new URL(f, PASTA), 'utf8').replace(/--.*$/gm, '').replace(/'(?:[^']|'')*'/g, "''");
+  const achou = sql.match(SO_SUPABASE);
+  assert.equal(achou, null, `${f} usa "${achou?.[0]}", que só existe no Supabase: a instalação na VPS quebraria`);
+}
 const db = new PGlite();
 await db.exec('create role anon; create role authenticated;');   // papéis que o Supabase já tem
 for (const f of readdirSync(PASTA).filter((f) => f.endsWith('.sql')).sort()) await db.exec(readFileSync(new URL(f, PASTA), 'utf8'));

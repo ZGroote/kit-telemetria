@@ -63,7 +63,7 @@ jobs:
           supabase start -x studio,imgproxy,realtime,storage-api,logflare,vector,supavisor,postgres-meta
       - name: Funções coletar e relatorio
         run: |
-          printf 'RELATORIO_CHAVE=ci-%s\nRESULTADO_CHAVE=crm-%s\nALERTAS_MINUTOS=0\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" > /tmp/funcoes.env
+          printf 'RELATORIO_CHAVE=ci-%s\nRESULTADO_CHAVE=crm-%s\nLEITURA_CHAVE=ler-%s\nALERTAS_MINUTOS=0\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" > /tmp/funcoes.env
           nohup supabase functions serve --no-verify-jwt --env-file /tmp/funcoes.env > /tmp/funcoes.log 2>&1 &
           for i in $(seq 60); do
             curl -sf "http://127.0.0.1:54321/functions/v1/coletar?projeto=teste" > /dev/null && exit 0
@@ -72,7 +72,7 @@ jobs:
           cat /tmp/funcoes.log; exit 1
       - name: teste.mjs
         # alertas: as funções rodam no Docker e chegam a esta máquina pelo host.docker.internal
-        run: TEL_URL=http://127.0.0.1:54321 TEL_CHAVE=$(grep RELATORIO_CHAVE /tmp/funcoes.env | cut -d= -f2) TEL_CHAVE_RESULTADO=$(grep RESULTADO_CHAVE /tmp/funcoes.env | cut -d= -f2) TEL_ALERTAS=host.docker.internal node teste.mjs
+        run: TEL_URL=http://127.0.0.1:54321 TEL_CHAVE=$(grep RELATORIO_CHAVE /tmp/funcoes.env | cut -d= -f2) TEL_CHAVE_RESULTADO=$(grep RESULTADO_CHAVE /tmp/funcoes.env | cut -d= -f2) TEL_CHAVE_LEITURA=$(grep LEITURA_CHAVE /tmp/funcoes.env | cut -d= -f2) TEL_ALERTAS=host.docker.internal node teste.mjs
       - name: Carga (300 envios, 30 ao mesmo tempo)
         run: TEL_URL=http://127.0.0.1:54321 node teste-carga.mjs
       - if: failure()
@@ -102,14 +102,14 @@ jobs:
       - name: Servidor direto (IP pela conexão)
         run: |
           echo "ci-$(openssl rand -hex 16)" > /tmp/chave
-          RELATORIO_CHAVE=$(cat /tmp/chave) RESULTADO_CHAVE=crm-$(cat /tmp/chave) ALERTAS_MINUTOS=0 nohup deno run --config servidor/deno.json --frozen --allow-net --allow-env --allow-read servidor/main.ts > /tmp/servidor.log 2>&1 &
+          RELATORIO_CHAVE=$(cat /tmp/chave) RESULTADO_CHAVE=crm-$(cat /tmp/chave) LEITURA_CHAVE=ler-$(cat /tmp/chave) ALERTAS_MINUTOS=0 nohup deno run --config servidor/deno.json --frozen --allow-net --allow-env --allow-read servidor/main.ts > /tmp/servidor.log 2>&1 &
           for i in $(seq 60); do
             curl -sf "http://127.0.0.1:8000/functions/v1/coletar?projeto=teste" > /dev/null && exit 0
             sleep 2
           done
           cat /tmp/servidor.log; exit 1
       - name: teste.mjs no servidor direto
-        run: TEL_URL=http://127.0.0.1:8000 TEL_CHAVE=$(cat /tmp/chave) TEL_CHAVE_RESULTADO=crm-$(cat /tmp/chave) TEL_SERVIDOR=1 TEL_ALERTAS=1 node teste.mjs
+        run: TEL_URL=http://127.0.0.1:8000 TEL_CHAVE=$(cat /tmp/chave) TEL_CHAVE_RESULTADO=crm-$(cat /tmp/chave) TEL_CHAVE_LEITURA=ler-$(cat /tmp/chave) TEL_SERVIDOR=1 TEL_ALERTAS=1 node teste.mjs
       - name: Carga no servidor direto
         run: TEL_URL=http://127.0.0.1:8000 node teste-carga.mjs
       - name: Compose completo, como numa VPS (Caddy com HTTPS em localhost)
@@ -124,5 +124,18 @@ jobs:
           curl -skf https://localhost/painel/ | grep -q '<title>'
       - name: teste.mjs pelo Caddy (IP pelo X-Real-IP que ele reescreve)
         run: NODE_TLS_REJECT_UNAUTHORIZED=0 TEL_URL=https://localhost TEL_CHAVE=$(cat /tmp/chave) TEL_SERVIDOR=1 node teste.mjs
+      - name: Backup diário e restauração (nada se perde)
+        working-directory: servidor
+        run: |
+          antes=$(docker compose logs backup | grep -c "backup ok" || true)
+          docker compose restart backup
+          for i in $(seq 60); do [ "$(docker compose logs backup | grep -c 'backup ok')" -gt "$antes" ] && break; sleep 2; done
+          f=$(ls -t backups/telemetria-*.dump | head -1); test -s "$f"
+          q="select (select count(*) from eventos)||'/'||(select count(*) from projetos)||'/'||(select count(*) from campanhas)||'/'||(select count(*) from negocios)"
+          docker compose exec -T banco psql -U postgres -qc "create database restaurado"
+          docker compose exec -T banco pg_restore -U postgres -d restaurado --no-owner < "$f"
+          a=$(docker compose exec -T banco psql -U postgres -tAc "$q"); b=$(docker compose exec -T banco psql -U postgres -d restaurado -tAc "$q")
+          echo "eventos/projetos/campanhas/negocios: original $a, restaurado $b"
+          test -n "$a" && [ "$a" = "$b" ] && [ "${a%%/*}" -gt 0 ]
       - if: failure()
         run: cat /tmp/servidor.log; cd servidor && docker compose logs --no-color | tail -100

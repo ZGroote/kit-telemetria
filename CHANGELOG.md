@@ -15,6 +15,20 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
 
 ### Adicionado
+- [funções] Chave só de leitura (`LEITURA_CHAVE`, opcional): para entregar ao cliente ou a um painel embutido; consulta a
+  lista de projetos, o relatório e as campanhas, e recebe `403` em configurações, negócios e qualquer gravação.
+  Lista do que ela pode, não do que não pode: rota nova fica fechada para ela até alguém liberar.
+- VPS (`servidor/`): serviço `backup` no compose, um `pg_dump` por dia em `servidor/backups`, guardando `BACKUP_DIAS`
+  (14); restauração no README (3D). O CI força um backup, restaura num banco novo e compara as contagens.
+  Quem já usa: `git pull && docker compose up -d`.
+- `SECURITY.md`: como reportar falha de segurança em particular (pelo GitHub, sem e-mail), escopo e prazo.
+- `ROADMAP.md`: o que está planejado e o que o kit não vai fazer de propósito.
+- VPS: se uma função deixar de entregar o handler ao importar (mudança no `Deno.serve`), o servidor para na
+  hora dizendo qual faltou, em vez de falhar de forma misteriosa depois.
+- Testes: propriedades com semente fixa para `regras.ts` (máscara de CPF, telefone, UUID, JWT e e-mail sorteados,
+  limite de tamanho, idempotência, dígito da visita) e trava no `teste-sql.mjs` contra recursos só do Supabase nas
+  migrações (`auth.*`, `net.*`, `cron.*`…), que quebrariam a VPS (AGENTS.md, regra 11).
+- README: alertas só verificam com visitas chegando; site que parou de vez é o caso do monitor (use os dois).
 - [migração funções] Negócios do CRM (receita): `negocios`, lista substituível de códigos e histórico apenas quando há
   mudança real; faxina respeita `guardar_atribuicao_dias`. Regras puras validam estágio, valores, identificador opaco,
   origem declarada e códigos de visita. A API aceita webhook individual, lote com rejeição por linha e consulta dos

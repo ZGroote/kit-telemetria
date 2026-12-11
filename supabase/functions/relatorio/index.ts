@@ -20,6 +20,7 @@ const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SE
 });
 const SEGREDO = Deno.env.get('RELATORIO_CHAVE') ?? '';
 const RESULTADO = Deno.env.get('RESULTADO_CHAVE') ?? '';
+const LEITURA = Deno.env.get('LEITURA_CHAVE') ?? '';
 const DIA = 864e5;
 
 function iguais(a: string, b: string) {
@@ -45,7 +46,16 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
   const u = new URL(req.url);
   const q = (k: string) => u.searchParams.get(k) || null;
-  const chave = req.headers.get('x-chave') ?? '';
+  let chave = req.headers.get('x-chave') ?? '';
+  // Chave de leitura (LEITURA_CHAVE, opcional): para o cliente ou um painel embutido, só GET do relatório, da lista de
+  // projetos e das campanhas. Lista do que ela pode (não do que não pode): rota nova fica fechada até entrar aqui.
+  if (!iguais(chave, SEGREDO) && iguais(chave, LEITURA)) {
+    const LE = ['projeto', 'dias', 'desde', 'ate', 'caminho', 'fonte', 'disp', 'campanhas', 'visao', 'toque'];
+    if (req.method !== 'GET' || [...u.searchParams.keys()].some((k) => !LE.includes(k))) {
+      return json({ erro: 'a chave de leitura só consulta o relatório e as campanhas' }, 403);
+    }
+    chave = SEGREDO;
+  }
   // JSON com teto de 1 MB (~200 negócios folgados) contado em bytes e lido aos pedaços: sem Content-Length (envio
   // em partes), o corpo grande para no primeiro MB em vez de entrar inteiro na memória
   const lerJson = async () => {

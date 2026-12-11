@@ -142,6 +142,22 @@ const pedir = async (qs) => (await fetch(`${BASE}/relatorio?projeto=teste&${qs}`
     assert.equal((await fetch(`${BASE}/relatorio?projeto=teste&campanhas=1`, { headers: { 'x-chave': CR } })).status, 401, 'nem lê relatório');
     assert.equal((await fetch(atribuicaoUrl, { method: 'POST', headers: { 'x-chave': CR, 'content-type': 'application/json' }, body: JSON.stringify({ guardar_atribuicao_dias: 30 }) })).status, 401, 'nem altera configuração');
   }
+  // a chave de leitura (cliente, painel embutido) só consulta: lista de projetos, relatório e campanhas
+  const LE = process.env.TEL_CHAVE_LEITURA;
+  if (LE) {
+    const ler = (qs, metodo = 'GET') => fetch(`${BASE}/relatorio${qs}`, { method: metodo, headers: { 'x-chave': LE, 'content-type': 'application/json' },
+      ...(metodo === 'POST' ? { body: '{"guardar_dias":1}' } : {}) }).then((r) => r.status);
+    assert.equal(await ler('?dias=7'), 200, 'leitura lista os projetos');
+    assert.equal(await ler('?projeto=teste&dias=7&fonte=direto&disp=celular&caminho=/'), 200, 'lê o relatório com filtros');
+    assert.equal(await ler('?projeto=teste&campanhas=1&dias=1&visao=calendario&toque=primeiro'), 200, 'lê as campanhas');
+    for (const qs of ['?projeto=teste&config=1', '?projeto=teste&atribuicao=1', '?projeto=teste&negocios=1', '?projeto=teste&dias=7&exportar=1']) {
+      assert.equal(await ler(qs), 403, `leitura não abre ${qs}`);
+    }
+    for (const qs of ['?projeto=teste', '?projeto=teste&alertas=teste', '?projeto=teste&resultado=1', '?projeto=teste&negocios=1']) {
+      assert.equal(await ler(qs, 'POST'), 403, `leitura não grava em ${qs}`);
+    }
+    assert.equal((await (await fetch(`${BASE}/relatorio?projeto=teste&config=1`, { headers: { 'x-chave': CHAVE } })).json()).guardar_dias !== 1, true, 'e nada mudou');
+  }
   // com negócio gravado, a moeda não muda (os valores antigos passariam a valer em outra moeda)
   const trocaMoeda = await fetch(atribuicaoUrl, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' },
     body: JSON.stringify({ atribuicao: { ...atribuicaoBody, receita: { ...atribuicaoBody.receita, moeda: 'EUR' } } }) });

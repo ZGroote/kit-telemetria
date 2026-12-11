@@ -24,7 +24,7 @@ painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio �
 | `sdk/transparencia.js` | Seção de transparência para a página de privacidade do site: lê `GET ?projeto=` da coleta e escreve só o que está ligado, sem `innerHTML`. | `montar(config)` |
 | `supabase/functions/_shared/regras.ts` | Regras puras, sem I/O: campos aceitos por tipo, máscara de textos, robôs, origem da visita, configurações. | `TIPOS`, `limpar`, `texto`, `eRobo`, `origemDaVisita`, `lerConfig`, `permitidoPelaConfig`, `mensagemAlertas`, `enviarAlertas`, `digito`/`lerVisita` (dígito verificador do código da visita; o `telemetria.js` tem a mesma conta) |
 | `supabase/functions/coletar/index.ts` | Recebe os lotes. Ordem das barreiras: tamanho → formato → robô → projeto/origem → limite (`porteiro`) → campos → configuração → insert. `GET ?projeto=` devolve a configuração e `guardar_dias` (lidos pelo script e pela página de transparência). Depois de responder, se o projeto tem webhook, verifica os alertas (`alertas_verificar`, no máximo 1x por `ALERTAS_MINUTOS`). | `Deno.serve`, `verificarAlertas` |
-| `supabase/functions/relatorio/index.ts` | Relatório e configurações, protegido por `x-chave` (segredo `RELATORIO_CHAVE`). Resultados do CRM com `RESULTADO_CHAVE`. | `Deno.serve` |
+| `supabase/functions/relatorio/index.ts` | Relatório e configurações, protegido por `x-chave` (segredo `RELATORIO_CHAVE`). Resultados do CRM com `RESULTADO_CHAVE`; só consulta (relatório, lista, campanhas) com `LEITURA_CHAVE`. | `Deno.serve` |
 | `supabase/migrations/*.sql` | Esquema e relatório em SQL. Rodam em ordem de nome. | `porteiro()`, `eventos_filtrados()`, `relatorio_periodo()`, `relatorio_extra()`, `relatorio()`, `pessoas_periodo()`, `campos_erros()`, `projetos_resumo()`, `registrar_resultado()`, `alertas_verificar()`, `alertas_confirmar()` |
 | `painel/index.html` | Painel em um arquivo (HTML + CSS + JS). Modo demonstração com `?demo`. Relatório em abas (`ABAS`, link `#aba`), cada uma montada só quando aberta. | `h()`, `bloco()`, `tabela()`, `carregar()` (monta `abas` e `desenhar`), `gerarDemo()`, listas `coleta` e `modos`, `linksCurtos()` (Links de divulgação; `paginaLinkCurto()` monta o arquivo do link curto; `qrMatriz()` gera o QR code, sem dependência), `mapaCalor()` (abre a página num iframe da altura de uma tela, `?telemetria=off&mapa`, e manda `postMessage({telMapa: y})` ao rolar; o script do site, com `?mapa`, rola até `y`) |
 | `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e banner de consentimento. `monitorar/`: tarefa do GitHub Actions que vigia o sistema de fora (falha = e-mail do GitHub). | `silenciosos()` em `monitorar.mjs` (testado em `teste-regras.mjs`) |
@@ -79,6 +79,7 @@ Só as Edge Functions, com a service role, acessam.
 8. **O que estiver desligado na configuração** é filtrado no navegador (`permitido`) **e** no servidor (`permitidoPelaConfig`). Mexeu num, mexa no outro.
 9. **Migração aplicada não se edita.** Mudança no banco = arquivo novo em `supabase/migrations/` com nome maior, que roda por cima sem perder dados.
 10. **Nenhum dado pessoal no repositório**: use `meu-site`, `exemplo.com.br`, `SEU-ID`, `SEU-PROJETO`.
+11. **Migração roda em Postgres comum.** A VPS (`servidor/`) usa as mesmas migrações sem Supabase: nada de `auth.*`, `storage.*`, `vault.*`, `net.*`, `cron.*`, `create extension` nem `service_role`; só os papéis `anon` e `authenticated`. O `teste-sql.mjs` recusa.
 
 ### Quais testes garantem cada regra
 
@@ -95,6 +96,7 @@ A documentação não garante nada sozinha: as regras acima são conferidas a ca
 | 7. Painel sem `innerHTML` | CI: `grep` em `painel/index.html`, `sdk/telemetria.js` e `sdk/transparencia.js`; `teste-painel.mjs` abre o painel com um caminho malicioso e confere que não executa |
 | 8. Desligado = não coletado | `teste-sdk.mjs` (cenários 5 e 5b, modo estrito), `teste-regras.mjs` e `teste.mjs` |
 | Funções SQL fechadas para a chave pública | `teste-sql.mjs` |
+| 11. Migração em Postgres comum | `teste-sql.mjs` (recusa `auth.*`, `storage.*`, `net.*`, `cron.*`, `create extension`…) e o CI roda o `teste.mjs` na VPS (`servidor/`) |
 
 ## Rodar os testes
 

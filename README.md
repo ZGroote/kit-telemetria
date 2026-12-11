@@ -257,8 +257,16 @@ subdomínio (ex.: `telemetria.meusite.com.br`) com um registro **A** apontando p
 **Atualizar:** `git pull && docker compose up -d --build`. As migrações novas rodam sozinhas ao subir e as funções
 novas vão no build: das etiquetas do CHANGELOG, só sobra o **[JS]** (trocar o script dos sites e o painel local).
 
-**Backup** (fica com você): `docker compose exec banco pg_dump -U postgres postgres > backup-$(date +%F).sql`.
-Guarde a cópia fora da VPS; um `cron` diário resolve.
+**Backup:** o serviço `backup` do compose grava um por dia em `servidor/backups/telemetria-AAAA-MM-DD.dump` e apaga os
+que passarem de `BACKUP_DIAS` (14 por padrão, no `.env`). Ele fica na mesma máquina: copie a pasta para fora da VPS
+(ex.: `rsync` ou `rclone` num `cron`), porque negócios, campanhas e investimentos não se refazem como as visitas.
+Backup na hora: `docker compose restart backup`. Restaurar (apaga o que está no banco e volta ao dia do arquivo):
+```
+docker compose stop funcoes
+docker compose exec -T banco pg_restore -U postgres -d postgres --clean --if-exists < backups/telemetria-AAAA-MM-DD.dump
+docker compose start funcoes
+```
+O CI restaura um backup a cada push e confere que nada se perdeu.
 
 **Oracle Cloud, camada grátis:** crie uma instância (Ampere/ARM ou AMD) com Ubuntu. Libere a entrada TCP 80 e 443 na
 *Security List* da rede (VCN) **e** no firewall da própria máquina, que nas imagens da Oracle vem fechado:
@@ -726,7 +734,9 @@ quando:
 **Guarda contra ruído.** Com 33 visitas, uma "queda de 10%" são 3 pessoas: alerta assim ensina a ignorar alerta.
 O período é de 7 dias; com menos de 100 visitas, ele cresce para 14 e depois 28 dias. Sem volume nem assim, o kit
 fica quieto. Cada problema avisa **uma vez** e só volta a avisar depois de resolvido. A verificação acontece no máximo
-1 vez por hora, enquanto o site recebe visitas (sem servidor extra, sem agendador).
+1 vez por hora, enquanto o site recebe visitas (sem servidor extra, sem agendador). Por isso um site que **parou de
+receber visitas** não dispara alerta nenhum: quem avisa esse caso é o monitor ("Monitorar o próprio sistema", abaixo),
+que roda de fora a cada 6 horas e acusa 24 h de silêncio num site que costumava ter visitas. Use os dois juntos.
 
 **Ligar:** Configurações → Alertas (webhook) → cole o endereço → Salvar → **Enviar teste**.
 
@@ -794,6 +804,7 @@ para Metabase e Looker Studio, está em [docs/api.md](docs/api.md). O básico:
 curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?projeto=loja&dias=30"
 ```
 - Sem `projeto=`, devolve a lista de projetos.
+- Chave só de leitura (opcional): crie o segredo `LEITURA_CHAVE` (Edge Functions → Secrets; na VPS, em `servidor/.env`) e entregue essa ao cliente ou a um painel embutido. Ela abre o painel e a API só para consultar a lista de projetos, o relatório (com filtros) e as campanhas; configurações, atribuição, negócios e qualquer gravação respondem `403`.
 - Período: `dias` (1 a 400) **ou** `desde` e `ate` em ISO (`2026-11-01T03:00:00Z`).
 - Filtros: `caminho=/precos` (visitas que passaram pela página), `fonte=instagram`, `disp=celular`.
 - Configurações: `GET ?projeto=loja&config=1` lê; `POST ?projeto=loja` com `{ origens, guardar_dias, config, alertas }` (JSON) salva. Os dois exigem a mesma chave. `alertas` é `{ webhook, painel }` (`webhook` vazio desliga).
@@ -951,7 +962,8 @@ Visitas de antes da v2 continuam no relatório; elas só não têm visitante do 
 - `coletar` aceita apenas projetos e origens cadastrados, apenas os campos conhecidos de cada tipo,
   com tamanho limitado (64 KB por envio, 60 eventos, textos cortados) e com limite por minuto.
 - O IP nunca é gravado (nem no limite por minuto, que usa o mesmo código com sal); o sal do código diário é aleatório e apagado no dia seguinte.
-- `relatorio` (ler relatório e ler/salvar configurações) exige a chave.
+- `relatorio` (ler relatório e ler/salvar configurações) exige a chave. A `LEITURA_CHAVE` opcional só consulta, e a `RESULTADO_CHAVE` só grava o que vem do CRM.
+- Achou uma falha? Não abra *issue*: reporte em particular, como diz o [SECURITY.md](SECURITY.md).
 - Textos são mascarados antes de gravar (e-mail, UUID, códigos longos, números longos), veja seção 7.
 - O painel monta a tela sem `innerHTML`: texto vindo do site nunca vira código.
 
@@ -961,6 +973,7 @@ Visitas de antes da v2 continuam no relatório; elas só não têm visitante do 
 
 Encontrou um problema ou tem uma ideia? Abra uma *issue* ou mande um *pull request*.
 Antes, leia o [AGENTS.md](AGENTS.md): ele traz o mapa do código, as regras que não podem quebrar e os testes.
+O que está planejado e o que fica de fora de propósito está no [ROADMAP.md](ROADMAP.md).
 
 ## Licença
 

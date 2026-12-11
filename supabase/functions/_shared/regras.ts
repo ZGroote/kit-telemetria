@@ -502,7 +502,7 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
 // ---- mensagens de erro em inglês (o painel em inglês manda x-idioma: en) ----
 // A API continua em português por padrão; esta tabela traduz a mensagem inteira ou o motivo depois de "campo: ".
 const ERROS_EN: Record<string, string> = {
-  'chave inválida': 'invalid key', 'use POST': 'use POST', 'corpo maior que 1 MB': 'body larger than 1 MB', 'JSON inválido': 'invalid JSON',
+  'chave inválida': 'invalid key', 'a chave de leitura só consulta o relatório e as campanhas': 'the read-only key can only view the report and campaigns', 'use POST': 'use POST', 'corpo maior que 1 MB': 'body larger than 1 MB', 'JSON inválido': 'invalid JSON',
   'código da visita inválido (dígito verificador não confere)': 'invalid visit code (check digit does not match)',
   'precisa de projeto, visita e nome': 'project, visit, and name are required', 'falha ao gravar': 'could not save', 'visita não encontrada': 'visit not found',
   'ligue "Guardar a origem das visitas" antes de receber negócios': 'turn on "Keep visit sources" before receiving deals',

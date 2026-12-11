@@ -26,9 +26,36 @@ services:
       DATABASE_URL: postgres://postgres:${SENHA_BANCO}@banco:5432/postgres
       RELATORIO_CHAVE: ${RELATORIO_CHAVE:?defina RELATORIO_CHAVE em servidor/.env}
       RESULTADO_CHAVE: ${RESULTADO_CHAVE:-}
+      LEITURA_CHAVE: ${LEITURA_CHAVE:-}
       CONFIAR_PROXY: "1"   # o IP vem do X-Real-IP que o Caddy escreve
       LIMITE_VISITANTE: ${LIMITE_VISITANTE:-200}
       LIMITE_IP: ${LIMITE_IP:-1000}
+
+  # Backup diário do banco em servidor/backups (formato do pg_dump -Fc), apagando os com mais de BACKUP_DIAS dias.
+  # Eventos se refazem com o tempo; negócios, campanhas e investimentos, não. Copie a pasta para fora da VPS.
+  # Restaurar: README, seção 3D. Backup agora (fora do horário): docker compose restart backup
+  backup:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    depends_on:
+      banco:
+        condition: service_healthy
+    environment:
+      PGHOST: banco
+      PGUSER: postgres
+      PGPASSWORD: ${SENHA_BANCO}
+      BACKUP_DIAS: ${BACKUP_DIAS:-14}
+    volumes:
+      - ./backups:/backups
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          f=/backups/telemetria-$(date +%F).dump
+          if pg_dump -Fc -f "$f.parcial" postgres && mv "$f.parcial" "$f"; then echo "backup ok: $f"; else rm -f "$f.parcial"; echo "backup FALHOU"; fi
+          find /backups -name 'telemetria-*.dump' -mtime +$BACKUP_DIAS -delete
+          sleep 86400
+        done
 
   caddy:
     image: caddy:2

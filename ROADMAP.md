@@ -1,0 +1,30 @@
+# Roadmap
+
+O que o kit pretende fazer e o que ele **não** vai fazer, para quem decide se ele serve. Mantido por uma pessoa:
+"planejado" quer dizer "quando houver uso que peça", sem data.
+
+## Não vai fazer
+
+Estes ficam de fora de propósito. Pedido para incluir será recusado, mesmo com *pull request* pronto.
+
+- **Cookies, IP guardado ou impressão digital do aparelho para seguir alguém.** A pessoa só é reconhecida entre dias
+  se aceitar (`Telemetria.consentir()`), e o IP nunca é gravado (AGENTS.md, regras 1 e 2).
+- **Gravação de sessão** (vídeo do que a pessoa fez na tela) e **leitura do que é digitado** nos formulários.
+- **Dado pessoal no banco**: nome, e-mail, telefone ou CPF, nem vindo do CRM. Negócios entram só com identificador opaco.
+- **Seguir a pessoa entre sites diferentes**: cada projeto conta os seus visitantes, sem cruzar com outro.
+- **Vender, repassar ou enviar dados a terceiros.** Os dados ficam no seu Supabase ou na sua VPS.
+- **Contas com login e permissões por pessoa.** O acesso é por chave: a do relatório (tudo), a de leitura
+  (`LEITURA_CHAVE`, só consulta) e a de resultados (`RESULTADO_CHAVE`, só o CRM grava).
+- **Etapa de build ou dependência no navegador.** O script e o painel continuam arquivos únicos.
+
+## Planejado
+
+- **Etiquetas de versão** (`v2.2`…) com o CHANGELOG de cada uma, para saber qual `telemetria.js` está no site.
+- **Levar os dados do Supabase para a VPS (e de volta)**, com passo a passo testado no CI. Hoje cada instalação
+  começa vazia: o backup da VPS (README, seção 3D) restaura só na própria VPS.
+- **Comparar vários sites lado a lado** (visitas, contatos e custo por contato por projeto), para agências.
+- **Teste com volume grande** (milhões de eventos) para medir o tempo do relatório e achar onde falta índice.
+
+## Como pedir
+
+Abra uma *issue* dizendo o que você precisa e por quê. Falha de segurança, não: veja o [SECURITY.md](SECURITY.md).
