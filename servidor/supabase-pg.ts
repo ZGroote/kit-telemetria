@@ -6,6 +6,8 @@ import postgres from 'npm:postgres@3.4.10';
 const sql = postgres(Deno.env.get('DATABASE_URL') ?? '', {
   max: Number(Deno.env.get('PG_CONEXOES') ?? 10),
   onnotice: () => {},
+  // date volta como texto AAAA-MM-DD, como no Supabase (PostgREST); o padrão viraria Date e meia-noite UTC
+  types: { dia: { to: 1082, from: [1082], serialize: (x: unknown) => x instanceof Date ? x.toISOString().slice(0, 10) : x, parse: (x: string) => x } },
 });
 export const banco = sql;
 
