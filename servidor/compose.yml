@@ -51,9 +51,9 @@ services:
     command:
       - |
         while true; do
-          f=/backups/telemetria-$(date +%F).dump
-          if pg_dump -Fc -f "$f.parcial" postgres && mv "$f.parcial" "$f"; then echo "backup ok: $f"; else rm -f "$f.parcial"; echo "backup FALHOU"; fi
-          find /backups -name 'telemetria-*.dump' -mtime +$BACKUP_DIAS -delete
+          f=/backups/telemetria-$$(date +%F).dump
+          if pg_dump -Fc -f "$$f.parcial" postgres && mv "$$f.parcial" "$$f"; then echo "backup ok: $$f"; else rm -f "$$f.parcial"; echo "backup FALHOU"; fi
+          find /backups -name 'telemetria-*.dump' -mtime +$$BACKUP_DIAS -delete
           sleep 86400
         done
 
