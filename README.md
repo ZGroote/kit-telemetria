@@ -483,8 +483,8 @@ Como os arquivos não têm assinatura digital paga (projeto aberto), cada sistem
 - **Linux (`.AppImage`):** dê permissão de execução antes de abrir (`chmod +x` no arquivo).
 
 O aplicativo guarda o endereço do projeto e a chave **só naquele computador**, como o navegador. Para entregar a
-clientes, use a chave de leitura (`LEITURA_CHAVE`, veja "Ler os dados por programa (API)" abaixo), que só consulta o
-relatório e não muda configurações.
+clientes, use uma chave de leitura do projeto dele (`LEITURA_CHAVE` com `projeto:chave`, veja "Ler os dados por
+programa (API)" abaixo), que só consulta o relatório daquele projeto e não muda configurações.
 
 ### Configurações (botão no topo do painel)
 
@@ -823,6 +823,11 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 ```
 - Sem `projeto=`, devolve a lista de projetos.
 - Chave só de leitura (opcional): crie o segredo `LEITURA_CHAVE` (Edge Functions → Secrets; na VPS, em `servidor/.env`) e entregue essa ao cliente ou a um painel embutido. Ela abre o painel e a API só para consultar a lista de projetos, o relatório (com filtros) e as campanhas; configurações, atribuição, negócios e qualquer gravação respondem `403`.
+  **Uma chave por cliente:** escreva `projeto:chave` (várias separadas por vírgula, por exemplo
+  `LEITURA_CHAVE=loja:ler-8f3a…,blog:ler-c41e…`). Cada uma só abre o próprio projeto: outro projeto responde `403` e a
+  lista de projetos volta só com ele. Uma chave sem `projeto:` lê todos os projetos, como antes. Para trocar ou revogar
+  uma chave, edite o segredo (na VPS, `servidor/.env` e reinicie): nada fica guardado no banco. Gere com
+  `echo ler-$(openssl rand -hex 24)`.
 - Período: `dias` (1 a 400) **ou** `desde` e `ate` em ISO (`2026-11-01T03:00:00Z`).
 - Filtros: `caminho=/precos` (visitas que passaram pela página), `fonte=instagram`, `disp=celular`.
 - Configurações: `GET ?projeto=loja&config=1` lê; `POST ?projeto=loja` com `{ origens, guardar_dias, config, alertas }` (JSON) salva. Os dois exigem a mesma chave. `alertas` é `{ webhook, painel }` (`webhook` vazio desliga).

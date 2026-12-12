@@ -90,7 +90,7 @@ Because the files are not signed with a paid certificate (open-source project), 
   right-click → *Open* also works). If it says the app is "damaged", run `xattr -dr com.apple.quarantine /Applications/Telemetria.app` in Terminal.
 - **Linux (`.AppImage`):** make it executable before opening (`chmod +x` on the file).
 
-The app stores the project URL and key **only on that computer**, just like the browser. Use the read-only key (`LEITURA_CHAVE`, see section 6 of [README.md](README.md)) when handing it to clients.
+The app stores the project URL and key **only on that computer**, just like the browser. When handing it to a client, use a read-only key for that client's project (`LEITURA_CHAVE` with `project:key`, several separated by commas; see section 6 of [README.md](README.md)): it only views that project's report and cannot change settings.
 
 ## Documentation
 

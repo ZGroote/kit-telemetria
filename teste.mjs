@@ -158,6 +158,19 @@ const pedir = async (qs) => (await fetch(`${BASE}/relatorio?projeto=teste&${qs}`
     }
     assert.equal((await (await fetch(`${BASE}/relatorio?projeto=teste&config=1`, { headers: { 'x-chave': CHAVE } })).json()).guardar_dias !== 1, true, 'e nada mudou');
   }
+  // chave de leitura de um projeto só ("teste:chave" no segredo): os outros projetos ficam fechados, inclusive na lista
+  const LP = process.env.TEL_CHAVE_LEITURA_PROJETO;
+  if (LP) {
+    const lerP = (qs, metodo = 'GET') => fetch(`${BASE}/relatorio${qs}`, { method: metodo, headers: { 'x-chave': LP } });
+    const lista = await (await lerP('?dias=7')).json();
+    assert.deepEqual(lista.map((p) => p.id), ['teste'], 'a lista só traz o projeto da chave');
+    assert.equal((await lerP('?projeto=teste&dias=7')).status, 200, 'lê o próprio projeto');
+    assert.equal((await lerP('?projeto=teste&campanhas=1&dias=1')).status, 200, 'e as campanhas dele');
+    for (const qs of ['?projeto=outro&dias=7', '?projeto=outro&campanhas=1&dias=1']) assert.equal((await lerP(qs)).status, 403, `não lê outro projeto: ${qs}`);
+    assert.equal((await lerP('?projeto=teste&config=1')).status, 403, 'continua só leitura');
+    assert.equal((await lerP('?projeto=teste', 'POST')).status, 403, 'e não grava');
+    assert.equal((await fetch(`${BASE}/relatorio?dias=7`, { headers: { 'x-chave': 'teste:' + LP } })).status, 401, 'o prefixo do projeto não faz parte da chave');
+  }
   // com negócio gravado, a moeda não muda (os valores antigos passariam a valer em outra moeda)
   const trocaMoeda = await fetch(atribuicaoUrl, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' },
     body: JSON.stringify({ atribuicao: { ...atribuicaoBody, receita: { ...atribuicaoBody.receita, moeda: 'EUR' } } }) });

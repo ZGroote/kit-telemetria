@@ -20,7 +20,12 @@ const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SE
 });
 const SEGREDO = Deno.env.get('RELATORIO_CHAVE') ?? '';
 const RESULTADO = Deno.env.get('RESULTADO_CHAVE') ?? '';
-const LEITURA = Deno.env.get('LEITURA_CHAVE') ?? '';
+// LEITURA_CHAVE: uma ou mais chaves separadas por vírgula. "projeto:chave" só lê aquele projeto; chave sem "projeto:"
+// lê todos (como antes). Trocar ou revogar uma chave é editar o segredo: nada fica guardado no banco.
+const LEITURAS = (Deno.env.get('LEITURA_CHAVE') ?? '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => {
+  const i = x.indexOf(':');
+  return i > 0 ? { projeto: x.slice(0, i), chave: x.slice(i + 1) } : { projeto: null, chave: x };
+});
 const DIA = 864e5;
 
 function iguais(a: string, b: string) {
@@ -49,11 +54,16 @@ Deno.serve(async (req) => {
   let chave = req.headers.get('x-chave') ?? '';
   // Chave de leitura (LEITURA_CHAVE, opcional): para o cliente ou um painel embutido, só GET do relatório, da lista de
   // projetos e das campanhas. Lista do que ela pode (não do que não pode): rota nova fica fechada até entrar aqui.
-  if (!iguais(chave, SEGREDO) && iguais(chave, LEITURA)) {
+  // Com "projeto:chave", só aquele projeto: outro projeto dá 403 e a lista de projetos volta só com ele.
+  let soProjeto: string | null = null;
+  const leitura = iguais(chave, SEGREDO) ? undefined : LEITURAS.find((l) => iguais(chave, l.chave));
+  if (leitura) {
     const LE = ['projeto', 'dias', 'desde', 'ate', 'caminho', 'fonte', 'disp', 'campanhas', 'visao', 'toque'];
     if (req.method !== 'GET' || [...u.searchParams.keys()].some((k) => !LE.includes(k))) {
       return json({ erro: 'a chave de leitura só consulta o relatório e as campanhas' }, 403);
     }
+    if (leitura.projeto && q('projeto') && q('projeto') !== leitura.projeto) return json({ erro: 'esta chave de leitura é de outro projeto' }, 403);
+    soProjeto = leitura.projeto;
     chave = SEGREDO;
   }
   // JSON com teto de 1 MB (~200 negócios folgados) contado em bytes e lido aos pedaços: sem Content-Length (envio
@@ -344,5 +354,5 @@ Deno.serve(async (req) => {
     console.error('relatorio:', error.message);
     return json({ erro: 'falha ao consultar' }, 500);
   }
-  return json(data);
+  return json(!projeto && soProjeto ? (data as { id: string }[]).filter((p) => p.id === soProjeto) : data);
 });
