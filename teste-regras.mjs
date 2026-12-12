@@ -363,6 +363,47 @@ assert.equal(m.alertas[2].mensagem.startsWith('@everyone'), true, 'os números e
 assert.equal(R.mensagemAlertas('loja', [{ regra: 'lcp', chave: '/', caminho: '/', dias: 14, de: null, para: 2600, n: 60 }]).alertas[0].link, null, 'sem painel salvo, sem link');
 assert.match(R.mensagemAlertas('loja', [{ regra: 'lcp', chave: '/', caminho: '/', dias: 14, de: null, para: 2600, n: 60 }]).text, /2,6 s \(LCP p75, bom até 2,5 s\)\. 60/, 'sem medição antes: não inventa');
 
+// alertas de campanha: ativa, normal (limpa o silêncio) ou indeterminada (nem avisa nem limpa)
+{
+  const camp = (id, nome) => ({ id, nome, canal: 'social', utm_campaign: nome, proxy: null, inicio: '2026-01-01', fim: null });
+  const lista = [camp(1, 'sem-visita'), camp(2, 'sem-contato'), camp(3, 'pouca-visita'), camp(4, 'ok')];
+  const periodo = (estado = 'completa') => ({ cobertura: { estado, desde: '2026-01-01', metas: true }, contatos_configurados: true,
+    campanhas: [{ campanha: 1, visitas: 0, contatos: 0, contatos_pos_campanha: 0 }, { campanha: 2, visitas: 60, contatos: 0, contatos_pos_campanha: 0 },
+      { campanha: 3, visitas: 10, contatos: 0, contatos_pos_campanha: 0 }, { campanha: 4, visitas: 50, contatos: 5, contatos_pos_campanha: 0 }],
+    sem_campanha: [{ fonte: 'direto', meio: null, campanha: null, visitas: 300, contatos: 30 }] });
+  const inv = [1, 2, 3, 4].map((campanha) => ({ campanha, valor: 200, rateado: false }));
+  const atual = R.montarCampanhas(lista, periodo(), inv);
+  const chaves = (xs) => xs.map((x) => `${x.regra}:${x.chave}`).sort();
+  const r = R.alertasCampanhas(atual, inv, null, 30);
+  assert.deepEqual(chaves(r.ativos), ['campanha_sem_contato:2', 'campanha_sem_visita:1']);
+  // 3 tem 10 visitas e 0 contatos: (1 − 35/360)^10 ≈ 36% de chance por acaso, não dá para julgar; 4 tem contato: normal
+  assert.deepEqual(chaves(r.avaliados), ['campanha_sem_contato:2', 'campanha_sem_contato:4', 'campanha_sem_visita:1', 'campanha_sem_visita:2',
+    'campanha_sem_visita:3', 'campanha_sem_visita:4']);
+  assert.equal(r.ativos.find((x) => x.chave === '2').esperado, 5.8, 'a taxa de referência exclui a própria campanha: 60 × 35/360');
+  // investimento só de agora (nada até 7 dias antes): ainda não dá para dizer que a verba não trouxe visita
+  assert.deepEqual(chaves(R.alertasCampanhas(atual, [], null, 30).ativos), ['campanha_sem_contato:2']);
+  // origem das visitas parcial: nada é julgado (e o silêncio de antes fica)
+  assert.deepEqual(R.alertasCampanhas(R.montarCampanhas(lista, periodo('parcial'), inv), inv, null, 30), { ativos: [], avaliados: [] });
+  // referência pequena (menos de 100 visitas ou 10 contatos no resto do site): não julga sem contato
+  const pequeno = R.montarCampanhas(lista, { ...periodo(), sem_campanha: [{ fonte: 'direto', meio: null, campanha: null, visitas: 300, contatos: 4 }] }, inv);
+  assert.deepEqual(chaves(R.alertasCampanhas(pequeno, inv, null, 30).ativos), ['campanha_sem_visita:1']);
+  // retorno: safra madura, retorno calculado e 30+ ganhos
+  const neg = (fechamentos, em_maturacao = false) => ({ ...periodo(), campanhas: [{ campanha: 4, visitas: 500, contatos: 60, contatos_pos_campanha: 0 }],
+    negocios: { configurado: true, recebido_em: '2026-12-01T00:00:00Z', completo: true, cobertura: { fechados: fechamentos, medidos: fechamentos, declarados: 0, sem_origem: 0 },
+      campanhas: { '4': { fechamentos, receita: 150, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } } },
+      sem_campanha: { fechamentos: 0, receita: 0, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } }, declarados: [],
+      sem_origem: { fechamentos: 0, receita: 0 }, codigo_sem_origem: { fechamentos: 0, receita: 0 }, maturacao: { janela_dias: 20, em_maturacao, abertos: 0 } } });
+  const madura = (f, em) => ({ m: R.montarCampanhas([camp(4, 'ok')], neg(f, em), [{ campanha: 4, valor: 300, rateado: false }]), desde: '2026-10-03', ate: '2026-11-01' });
+  const baixo = R.alertasCampanhas(atual, inv, madura(30), 30, 'BRL').ativos.find((x) => x.regra === 'retorno_baixo');
+  assert.deepEqual([baixo.chave, baixo.retorno, baixo.n, baixo.receita, baixo.investimento], ['4', 0.5, 30, 150, 300]);
+  assert.equal(R.alertasCampanhas(atual, inv, madura(29), 30).avaliados.some((x) => x.regra === 'retorno_baixo'), false, 'menos de 30 ganhos: pista, não alerta');
+  assert.equal(R.alertasCampanhas(atual, inv, madura(30, true), 30).avaliados.some((x) => x.regra === 'retorno_baixo'), false, 'safra em maturação: ainda pode subir');
+  const textos = R.mensagemAlertas('loja', [...r.ativos, baixo], 'https://painel.exemplo/').text.split('\n');
+  assert.match(textos[2], /^• Campanha "sem-visita": R\$\s200,00 investidos e nenhuma visita com ela em 30 dias\. O link está etiquetado \(utm_campaign\)\? https:\/\/painel\.exemplo\/\?projeto=loja#campanhas$/);
+  assert.match(textos[1], /^• Campanha "sem-contato": 60 visitas e nenhum contato em 30 dias \(pela taxa do resto do site, o esperado seria 5,8\)\. R\$\s200,00 investidos\./);
+  assert.match(textos[3], /^• Campanha "ok": receita atribuída \(R\$\s150,00\) menor que o investimento registrado \(R\$\s300,00\), 0,50 por 1 investido, 30 negócios ganhos, visitas de 03\/10\/2026 a 01\/11\/2026 \(safra madura\)\./);
+}
+
 // monitor (examples/monitorar): silêncio só alarma em site que costuma ter visita
 {
   const { silenciosos } = await import('./examples/monitorar/monitorar.mjs');

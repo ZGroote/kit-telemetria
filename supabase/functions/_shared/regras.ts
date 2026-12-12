@@ -499,6 +499,47 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
     total_sem_campanha: semCampanha && { visitas: semCampanha.reduce((s, x) => s + x.visitas, 0),
       contatos: contam ? somaNula(semCampanha.map((x) => x.contatos)) : null } };
 }
+// Alertas de campanha, com a mesma conta do painel (montarCampanhas). Cada campanha em cada regra sai como ativa,
+// normal (avaliada e sem problema: o silêncio limpa) ou indeterminada (falta dado: nem avisa nem limpa, para a
+// confirmação do CRM que vence ou a origem que fica parcial não rearmarem o mesmo aviso).
+//   campanha_sem_visita   investimento lançado de 7+ dias atrás e nenhuma visita com a campanha na janela
+//   campanha_sem_contato  visitas e nenhum contato, quando pela taxa do resto do site (100+ visitas e 10+ contatos,
+//                         sem a própria campanha) a chance de zero por acaso é de 5% ou menos: (1 − taxa)^visitas
+//   retorno_baixo         receita atribuída menor que o investimento, na safra madura (sem negócio aberto), com o
+//                         retorno calculado pelo painel (completo, safra, origem completa) e sem base pequena (30+ ganhos)
+// atual = janela até ontem (visita de hoje ainda pode virar contato); investidoAntes = investimento até 7 dias antes
+// do fim dela; madura = a janela que terminou há "janela de maturação" dias (null se desconhecida).
+type Montado = ReturnType<typeof montarCampanhas>;
+export function alertasCampanhas(atual: Montado, investidoAntes: InvestimentoCampanha[], madura: { m: Montado; desde: string; ate: string } | null, dias: number, moeda = 'BRL') {
+  const ativos: Alerta[] = [], avaliados: { regra: string; chave: string }[] = [];
+  const julgar = (regra: Alerta['regra'], chave: string, ativo: boolean | null, extra: Partial<Alerta>) => {
+    if (ativo == null) return;
+    avaliados.push({ regra, chave });
+    if (ativo) ativos.push({ regra, chave, dias, n: 0, moeda, ...extra });
+  };
+  const completa = atual.cobertura?.estado === 'completa';
+  const antes = new Set(investidoAntes.filter((x) => Number(x.valor) > 0).map((x) => String(x.campanha)));
+  const V = (atual.total.visitas ?? 0) + (atual.total_sem_campanha?.visitas ?? 0);
+  const C = atual.total.contatos == null || atual.total_sem_campanha?.contatos == null ? null : atual.total.contatos + atual.total_sem_campanha.contatos;
+  for (const c of atual.campanhas) {
+    const chave = String(c.id), base = { campanha: c.nome, investimento: c.investimento ?? 0 };
+    if (!c.investimento || !completa || c.visitas == null) continue;
+    julgar('campanha_sem_visita', chave, antes.has(chave) ? c.visitas === 0 : null, base);
+    if (c.contatos == null || C == null || !c.visitas) continue;
+    const refV = V - c.visitas, refC = C - c.contatos, chance = refV >= 100 && refC >= 10 ? (1 - refC / refV) ** c.visitas : null;
+    julgar('campanha_sem_contato', chave, c.contatos > 0 ? false : chance == null || chance > 0.05 ? null : true,
+      { ...base, n: c.visitas, esperado: Math.round(c.visitas * refC / refV * 10) / 10 });
+  }
+  const mm = madura?.m, neg = mm?.negocios as PeriodoNegocios | null | undefined;
+  if (madura && mm && neg?.maturacao?.em_maturacao === false) {
+    for (const c of mm.campanhas as (Montado['campanhas'][number] & { retorno?: number | null; receita?: number | null; fechamentos?: number | null; incerto?: { retorno: boolean } })[]) {
+      if (c.retorno == null || c.incerto?.retorno) continue;
+      julgar('retorno_baixo', String(c.id), c.retorno < 1, { campanha: c.nome, investimento: c.investimento ?? 0, receita: c.receita ?? 0,
+        retorno: c.retorno, n: c.fechamentos ?? 0, desde: madura.desde, ate: madura.ate });
+    }
+  }
+  return { ativos, avaliados };
+}
 // ---- mensagens de erro em inglês (o painel em inglês manda x-idioma: en) ----
 // A API continua em português por padrão; esta tabela traduz a mensagem inteira ou o motivo depois de "campo: ".
 const ERROS_EN: Record<string, string> = {
@@ -604,8 +645,9 @@ export const ORIGEM_VALIDA = /^https?:\/\/[a-z0-9.-]+(:(\d{1,5}|\*))?$/;
 // Um POST com JSON: "text" (Slack, Google Chat, Mattermost), "content" (Discord) e "alertas" com os números,
 // para n8n, Make ou Zapier montarem a mensagem do jeito que quiserem.
 export type Alerta = {
-  regra: 'conversao' | 'lcp' | 'erro'; chave: string; dias: number; n: number;
+  regra: 'conversao' | 'lcp' | 'erro' | 'campanha_sem_visita' | 'campanha_sem_contato' | 'retorno_baixo'; chave: string; dias: number; n: number;
   de?: number | null; para?: number | null; n_anterior?: number; caminho?: string; mensagem?: string; fonte?: string | null;
+  campanha?: string; investimento?: number; receita?: number; retorno?: number; esperado?: number; moeda?: string; desde?: string; ate?: string;
 };
 // Contra SSRF: nunca a própria máquina nem o endereço de metadados da nuvem (credenciais da VPS).
 // Rede interna continua valendo de propósito (n8n no mesmo docker: http://n8n:5678/...).
@@ -614,18 +656,27 @@ const INTERNO = /^(localhost|.+\.localhost|metadata\.google\.internal|0\.0\.0\.0
 export const urlValida = (u: string) => {
   try { const x = new URL(u); return u.length <= 500 && /^https?:$/.test(x.protocol) && !INTERNO.test(x.hostname); } catch { return false; }
 };
-const ABA_ALERTA = { conversao: 'conversao', lcp: 'qualidade', erro: 'qualidade' };
+const ABA_ALERTA = { conversao: 'conversao', lcp: 'qualidade', erro: 'qualidade', campanha_sem_visita: 'campanhas', campanha_sem_contato: 'campanhas', retorno_baixo: 'campanhas' };
 // Mensagem e página do erro vêm do navegador de quem visita (qualquer um pode inventar): no texto, sem menção
 // (@everyone, <!channel>), sem link disfarçado ([texto](endereço), <endereço|texto>) e sem bloco de código.
 const solto = (s: unknown) => String(s ?? '').replace(/[<>&@[\]`]/g, ' ').replace(/\s+/g, ' ').trim();
 const virgula = (n: number, casas: number) => n.toFixed(casas).replace('.', ',');
+const dinheiroTexto = (n: number | undefined, moeda = 'BRL') => { try { return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: moeda }).format(n ?? 0); } catch { return `${moeda} ${virgula(n ?? 0, 2)}`; } };
+const diaBr = (d?: string) => d ? d.split('-').reverse().join('/') : '?';
 export function mensagemAlertas(projeto: string, alertas: Alerta[], painel?: string | null) {
   const frase = (a: Alerta) => a.regra === 'conversao'
     ? `Conversão caiu de ${virgula(a.de!, 1)}% para ${virgula(a.para!, 1)}% (últimos ${a.dias} dias: ${a.n} visitas; ${a.dias} dias antes: ${a.n_anterior}).`
     : a.regra === 'lcp'
     ? `Página lenta: ${solto(a.caminho)} carrega em ${virgula(a.para! / 1000, 1)} s (LCP p75, bom até 2,5 s)` +
       `${a.de != null ? `; antes, ${virgula(a.de / 1000, 1)} s` : ''}. ${a.n} medições em ${a.dias} dias.`
-    : `Erro novo de JavaScript em ${solto(a.caminho)}: "${solto(a.mensagem)}"${a.fonte ? ` (${solto(a.fonte)})` : ''}, em ${a.n} visitas.`;
+    : a.regra === 'erro'
+    ? `Erro novo de JavaScript em ${solto(a.caminho)}: "${solto(a.mensagem)}"${a.fonte ? ` (${solto(a.fonte)})` : ''}, em ${a.n} visitas.`
+    : a.regra === 'campanha_sem_visita'
+    ? `Campanha "${solto(a.campanha)}": ${dinheiroTexto(a.investimento, a.moeda)} investidos e nenhuma visita com ela em ${a.dias} dias. O link está etiquetado (utm_campaign)?`
+    : a.regra === 'campanha_sem_contato'
+    ? `Campanha "${solto(a.campanha)}": ${a.n} visitas e nenhum contato em ${a.dias} dias (pela taxa do resto do site, o esperado seria ${virgula(a.esperado ?? 0, 1)}). ${dinheiroTexto(a.investimento, a.moeda)} investidos.`
+    : `Campanha "${solto(a.campanha)}": receita atribuída (${dinheiroTexto(a.receita, a.moeda)}) menor que o investimento registrado (${dinheiroTexto(a.investimento, a.moeda)}), ` +
+      `${virgula(a.retorno ?? 0, 2)} por 1 investido, ${a.n} negócios ganhos, visitas de ${diaBr(a.desde)} a ${diaBr(a.ate)} (safra madura).`;
   const link = (a: Alerta) => {
     if (!painel || !urlValida(painel)) return null;
     const u = new URL(painel);

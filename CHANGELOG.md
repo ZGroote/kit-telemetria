@@ -11,6 +11,11 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 
 ## Não lançado
 
+**Para atualizar a partir da 2.2:** [migração] `20261213000000_alertas_campanhas.sql` · [funções] `coletar` · [JS] `painel/index.html` (só o texto do manual).
+
+### Adicionado
+- [migração] [funções] Alertas de campanha, no mesmo webhook dos outros: campanha com investimento e nenhuma visita (link sem etiqueta), campanha com visitas e nenhum contato quando o resto do site torna zero improvável (5% ou menos), e receita atribuída menor que o investimento numa safra madura com 30 negócios ganhos ou mais. Usam a mesma conta da aba Campanhas. Sem dado para julgar (origem parcial, CRM sem confirmação), não avisam e não dão o problema por resolvido.
+
 ## 2.2 — 2026-12-12
 
 **Para atualizar a partir da 2.1:** [migração] `20261205000000_diagnostico.sql` até `20261212000000_negocios.sql`

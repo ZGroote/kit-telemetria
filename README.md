@@ -748,6 +748,9 @@ quando:
 | **Conversão caiu** | a taxa de conversão do site caiu pelo menos 20% em relação ao período anterior de mesmo tamanho, com 100 visitas ou mais em cada um e uma queda grande demais para ser acaso |
 | **Página lenta** | o LCP p75 de uma página passou de 2,5 s nas duas metades do período (não foi um dia ruim), com 30 medições ou mais em cada metade |
 | **Erro novo** | um erro de JavaScript que nunca tinha aparecido já atingiu 3 visitas |
+| **Campanha sem visita** | uma campanha com investimento lançado há 7 dias ou mais não trouxe nenhuma visita nos últimos 30 dias (link sem `utm_campaign`, ou com outra grafia) |
+| **Campanha sem contato** | uma campanha com investimento trouxe visitas e nenhum contato, e pela taxa de contato do resto do site (100 visitas e 10 contatos ou mais, sem a própria campanha) a chance de zero por acaso era de 5% ou menos |
+| **Receita menor que o investimento** | numa safra já madura (30 dias de visitas que terminaram há a janela de maturação, sem negócio aberto), a receita atribuída a uma campanha ficou abaixo do investimento registrado, com 30 negócios ganhos ou mais |
 
 **Guarda contra ruído.** Com 33 visitas, uma "queda de 10%" são 3 pessoas: alerta assim ensina a ignorar alerta.
 O período é de 7 dias; com menos de 100 visitas, ele cresce para 14 e depois 28 dias. Sem volume nem assim, o kit
@@ -755,6 +758,14 @@ fica quieto. Cada problema avisa **uma vez** e só volta a avisar depois de reso
 1 vez por hora, enquanto o site recebe visitas (sem servidor extra, sem agendador). Por isso um site que **parou de
 receber visitas** não dispara alerta nenhum: quem avisa esse caso é o monitor ("Monitorar o próprio sistema", abaixo),
 que roda de fora a cada 6 horas e acusa 24 h de silêncio num site que costumava ter visitas. Use os dois juntos.
+
+Os três de campanha usam a mesma conta da aba Campanhas, na visão safra e no último toque, com as visitas até ontem
+(a de hoje ainda pode virar contato). Só julgam com a origem das visitas completa no período e as metas de contato
+configuradas; a receita, além disso, com o período de negócios declarado completo. Quando falta um desses dados, o
+alerta não dispara e também não "resolve": se a confirmação do CRM vencer, o mesmo problema não avisa de novo.
+Com menos de 30 negócios ganhos o retorno é pista (o "~" do painel), e alerta nenhum trata pista como conclusão; para
+negócio pequeno, os dois primeiros é que avisam. Não há alerta de custo por contato alto (alto depende da sua meta) nem
+na visão calendário.
 
 **Ligar:** Configurações → Alertas (webhook) → cole o endereço → Salvar → **Enviar teste**.
 
@@ -778,7 +789,8 @@ O aviso é um `POST` com JSON. `text` (Slack, Google Chat) e `content` (Discord)
   "alertas": [
     { "regra": "conversao", "dias": 7, "de": 4.2, "para": 2.1, "n": 312, "n_anterior": 298, "texto": "Conversão caiu…", "link": "https://…#conversao" },
     { "regra": "lcp", "caminho": "/precos", "dias": 7, "de": 2100, "para": 3400, "n": 80, "texto": "…", "link": "https://…#qualidade" },
-    { "regra": "erro", "caminho": "/checkout", "mensagem": "TypeError: …", "fonte": "app.js:12", "n": 3, "primeira": "2026-12-07T14:34:46Z", "texto": "…", "link": "…" }
+    { "regra": "erro", "caminho": "/checkout", "mensagem": "TypeError: …", "fonte": "app.js:12", "n": 3, "primeira": "2026-12-07T14:34:46Z", "texto": "…", "link": "…" },
+    { "regra": "campanha_sem_contato", "chave": "7", "campanha": "Anúncio de verão", "dias": 30, "n": 60, "esperado": 5.8, "investimento": 200, "moeda": "BRL", "texto": "…", "link": "…#campanhas" }
   ]
 }
 ```

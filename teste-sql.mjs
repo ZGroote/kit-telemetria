@@ -227,6 +227,20 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   await gerar(`select 'pouco', 'pa' || g, 'pvpa' || g, 'goal', '/', '{"nome":"x"}', now() - interval '40 days' from generate_series(1, 18) g`);
   await gerar(`select 'pouco', 'pb' || g, 'pvpb' || g, 'view', '/', '{}', now() - interval '2 days' + g * interval '1 minute' from generate_series(1, 60) g`);
   assert.deepEqual((await verificar('pouco')).alertas, [], 'menos de 100 visitas: sem alerta');
+
+  // alertas de campanha (calculados na coleta): o silêncio deles sobrevive ao alertas_verificar; julgado e normal limpa,
+  // indeterminado (falta dado) não limpa
+  const novos = async (avaliados, ativos) => (await um('select alertas_novos($1, $2, $3) r', ['alerta', JSON.stringify(avaliados), JSON.stringify(ativos)])).r;
+  const a7 = { regra: 'campanha_sem_contato', chave: '7', n: 60 }, julgado7 = [{ regra: 'campanha_sem_contato', chave: '7' }];
+  assert.deepEqual(await novos(julgado7, [a7]), [a7]);
+  await db.query('select alertas_confirmar($1, $2)', ['alerta', JSON.stringify([a7])]);
+  assert.deepEqual(await novos(julgado7, [a7]), [], 'confirmado: silêncio');
+  await verificar();
+  assert.deepEqual(await novos(julgado7, [a7]), [], 'alertas_verificar não limpa o que não calcula');
+  assert.deepEqual(await novos([], []), [], 'indeterminado: nem avisa nem limpa');
+  assert.deepEqual(await novos(julgado7, [a7]), [], 'continua em silêncio');
+  assert.deepEqual(await novos(julgado7, []), [], 'julgado e normal: sai do silêncio');
+  assert.deepEqual(await novos(julgado7, [a7]), [a7], 'voltou: avisa de novo');
 }
 
 // atribuição: identidade imutável, escopo por projeto, idempotência e correção concorrente.
@@ -610,7 +624,7 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
 }
 
 for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado', 'campos_erros',
-  'alertas_verificar', 'alertas_confirmar', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'investimento_lancar_em', 'campanha_salvar', 'campanhas_tabela', 'negocio_salvar', 'negocios_lista', 'negocios_completo_salvar']) {
+  'alertas_verificar', 'alertas_confirmar', 'alertas_novos', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'investimento_lancar_em', 'campanha_salvar', 'campanhas_tabela', 'negocio_salvar', 'negocios_lista', 'negocios_completo_salvar']) {
   const { rows } = await db.query(`select has_function_privilege('anon', p.oid, 'execute') ok from pg_proc p where proname = $1`, [f]);
   assert.equal(rows[0].ok, false, `anon não pode executar ${f}`);
 }
