@@ -63,7 +63,7 @@ não devolve nada.
 
 ### O que vem no JSON
 
-Números de visitas são **visitas** (abas abertas no site, a mesma "Visitas" do painel); `p75` quer dizer que 75% das
+Números de visitas são **visitas** (abas abertas no site, renovadas depois de 30 minutos parada ou ao chegar por outra campanha; a mesma "Visitas" do painel); `p75` quer dizer que 75% das
 medições ficam nesse valor ou melhor. Tempos em segundos (`_s`) ou milissegundos (`_ms`).
 
 | Campo | O que tem |
