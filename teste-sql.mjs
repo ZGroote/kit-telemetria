@@ -527,17 +527,19 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
 // desligar e religar, view marcada que chega depois do negócio, toques conhecido e desconhecido no mesmo dia,
 // previsão vencida de negócio aberto e fechamento de amanhã
 {
+  // "hoje" é o dia de São Paulo, como nas funções (fuso()): current_date é UTC e das 21h à meia-noite de São Paulo já é amanhã
+  const HOJE = '(now() at time zone fuso())::date';
   await db.exec(`insert into projetos(id,nome,guardar_atribuicao_dias,atribuicao) values ('ver','V',365,'{"estagios":["lead","fechado","perdido"]}')`);
-  const cv = (await um(`select campanha_salvar('ver',null,'social','Campanha v','v',null,current_date-90,null) x`)).x.id;
-  const cw = (await um(`select campanha_salvar('ver',null,'busca','Campanha w','w',null,current_date-90,null) x`)).x.id;
-  const d = async (n) => (await um(`select (current_date-${n})::text d`)).d;
-  const sp = (n) => `((current_date-${n})::timestamp + interval '12 hours') at time zone 'America/Sao_Paulo'`;
+  const cv = (await um(`select campanha_salvar('ver',null,'social','Campanha v','v',null,${HOJE}-90,null) x`)).x.id;
+  const cw = (await um(`select campanha_salvar('ver',null,'busca','Campanha w','w',null,${HOJE}-90,null) x`)).x.id;
+  const d = async (n) => (await um(`select (${HOJE}-${n})::text d`)).d;
+  const sp = (n) => `((${HOJE}-${n})::timestamp + interval '12 hours') at time zone 'America/Sao_Paulo'`;
   await db.exec(`insert into visitas_origem(projeto,sessao,entrada,fonte,meio,campanha) values
     ('ver','v1',${sp(20)},'instagram','social','v'), ('ver','p1',${sp(15)},'direto',null,null),
     ('ver','o1',${sp(34)},'instagram','social','v'), ('ver','o2',${sp(25)},'google','cpc','w')`);
   const salvar = (n, sob = false) => um(`select negocio_salvar('ver',$1::jsonb,$2,$3) x`, [JSON.stringify({ receita: null, referencia: null, motivo_perda: null,
     declarada_campanha: null, declarada_canal: null, codigos: [], ...n }), n.via ?? 'api', sob]);
-  const tab = async (a, b, visao, toque) => (await um(`select campanhas_tabela('ver',current_date-${a},current_date-${b},$1,$2) x`, [visao, toque])).x;
+  const tab = async (a, b, visao, toque) => (await um(`select campanhas_tabela('ver',${HOJE}-${a},${HOJE}-${b},$1,$2) x`, [visao, toque])).x;
   // mesmo atualizado_em com conteúdo diferente: conflito, não sobrescreve
   await salvar({ id: 'V1', estagio: 'lead', origem_em: '2026-12-05T00:00:00Z' });
   await assert.rejects(salvar({ id: 'V1', estagio: 'perdido', data: await d(1), motivo_perda: 'x', origem_em: '2026-12-05T00:00:00Z' }), /conflito de versao/);
@@ -562,7 +564,7 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   await salvar({ id: 'V4', estagio: 'lead', data: await d(30), codigos: [{ codigo: 'o1', data: await d(34) }, { codigo: 'o2', data: await d(25) }] });
   assert.equal((await tab(26, 24, 'safra', 'ultimo')).negocios.campanhas[String(cw)].abertos, 1, 'último toque do aberto: o2, depois da previsão');
   // fechamento com data de amanhã (fuso do CRM): ainda aberto aqui, não fechado
-  await salvar({ id: 'V5', estagio: 'fechado', data: (await um(`select (current_date+1)::text d`)).d, receita: 99, codigos: [{ codigo: 'o2', data: await d(25) }] });
+  await salvar({ id: 'V5', estagio: 'fechado', data: (await um(`select (${HOJE}+1)::text d`)).d, receita: 99, codigos: [{ codigo: 'o2', data: await d(25) }] });
   const t25 = (await tab(26, 24, 'safra', 'ultimo')).negocios.campanhas[String(cw)];
   assert.deepEqual([t25.fechamentos, t25.abertos], [0, 2]);
   // view marcada chega depois do negócio: a origem do negócio acompanha a da visita, e a cópia final fica quando expira
@@ -575,19 +577,19 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   assert.deepEqual(Object.values(await um(`select fonte,campanha from negocios_codigos where projeto='ver' and sessao='p1'`)), ['instagram', 'v'], 'a faxina copiou a versão final antes de apagar a visita');
   // período completo declarado: indicadores conclusivos só dentro dele
   assert.equal((await tab(16, 14, 'calendario', 'ultimo')).negocios.completo, false);
-  await um(`select negocios_completo_salvar('ver',current_date-60,current_date) x`);
+  await um(`select negocios_completo_salvar('ver',${HOJE}-60,${HOJE}) x`);
   assert.deepEqual([(await tab(16, 14, 'calendario', 'ultimo')).negocios.completo, (await tab(16, 14, 'safra', 'ultimo')).negocios.completo, (await tab(90, 70, 'safra', 'ultimo')).negocios.completo],
     [true, true, false], 'safra precisa da base completa do início do período até hoje');
-  await um(`select negocios_completo_salvar('ver',current_date-60,current_date-30) x`);
+  await um(`select negocios_completo_salvar('ver',${HOJE}-60,${HOJE}-30) x`);
   assert.deepEqual([(await tab(50, 40, 'calendario', 'ultimo')).negocios.completo, (await tab(50, 40, 'safra', 'ultimo')).negocios.completo], [true, false]);
   // webhook parado: a confirmação não avança sozinha (receber negócio não muda completo_ate)
   await salvar({ id: 'V7', estagio: 'lead' });
-  assert.equal((await um(`select completo_ate=current_date-30 ok from negocios_estado where projeto='ver'`)).ok, true);
-  await assert.rejects(um(`select negocios_completo_salvar('ver',current_date+1,current_date+1) x`), /periodo invalido/);
-  await assert.rejects(um(`select negocios_completo_salvar('ver',current_date-10,null) x`), /periodo invalido/, 'sem data final');
-  await assert.rejects(um(`select negocios_completo_salvar('ver',current_date-400,current_date) x`), /periodo invalido/, 'antes do prazo de guarda');
+  assert.equal((await um(`select completo_ate=${HOJE}-30 ok from negocios_estado where projeto='ver'`)).ok, true);
+  await assert.rejects(um(`select negocios_completo_salvar('ver',${HOJE}+1,${HOJE}+1) x`), /periodo invalido/);
+  await assert.rejects(um(`select negocios_completo_salvar('ver',${HOJE}-10,null) x`), /periodo invalido/, 'sem data final');
+  await assert.rejects(um(`select negocios_completo_salvar('ver',${HOJE}-400,${HOJE}) x`), /periodo invalido/, 'antes do prazo de guarda');
   // retenção 365 → 30 → faxina → 365: a confirmação perde o que foi apagado e não volta
-  await um(`select negocios_completo_salvar('ver',current_date-300,current_date-5) x`);
+  await um(`select negocios_completo_salvar('ver',${HOJE}-300,${HOJE}-5) x`);
   await db.exec(`update projetos set guardar_atribuicao_dias=30 where id='ver'; delete from sais`);
   await porteiro('ver', '10.0.0.4', 'ua');
   await db.exec(`update projetos set guardar_atribuicao_dias=365 where id='ver'`);
@@ -595,8 +597,8 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   assert.equal((await tab(50, 40, 'calendario', 'ultimo')).negocios.completo, false, 'o período apagado não volta a ser completo');
   // aberto com previsão antiga e mudança recente: a faxina não apaga negócio vivo
   assert.equal((await um(`select count(*)::int n from negocios where projeto='ver' and id='V4'`)).n, 1, 'V4 (previsão de 30 dias atrás) continua');
-  await um(`select negocios_completo_salvar('ver',current_date-20,current_date-10) x`);
-  await db.exec(`update projetos set guardar_atribuicao_dias=30 where id='ver'; update negocios_estado set completo_desde=current_date-40, completo_ate=current_date-35 where projeto='ver'; delete from sais`);
+  await um(`select negocios_completo_salvar('ver',${HOJE}-20,${HOJE}-10) x`);
+  await db.exec(`update projetos set guardar_atribuicao_dias=30 where id='ver'; update negocios_estado set completo_desde=${HOJE}-40, completo_ate=${HOJE}-35 where projeto='ver'; delete from sais`);
   await porteiro('ver', '10.0.0.5', 'ua');
   assert.equal((await um(`select completo_desde is null and completo_ate is null ok from negocios_estado where projeto='ver'`)).ok, true, 'todo apagado: declaração some');
   await db.exec(`update projetos set guardar_atribuicao_dias=365 where id='ver'`);
