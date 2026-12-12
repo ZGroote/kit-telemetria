@@ -57,10 +57,13 @@
 | **Qualidade** | LCP, INP e CLS em p75 por página e por aparelho × rede, tempo de carga, erros de JavaScript e arquivos que não carregaram |
 | **Mapa de calor** | Onde as pessoas clicam em cada página, por aparelho, inclusive fora de botões, sobre a página do site, que rola junto com o mapa |
 | **CRM** | O CRM avisa o que a visita virou (proposta, contrato) e com que valor; entra como meta da visita, por fonte e campanha |
+| **Campanhas** | Investimento → contatos → negócios do CRM → receita e retorno por R$ 1 (ROAS) de cada campanha, com um resumo para ler em 10 segundos e **Imprimir / PDF** para levar a quem decide |
+| **Alertas** | Aviso no Slack, Discord, Google Chat, n8n, Make ou Zapier quando a conversão cai, uma página fica lenta, aparece erro novo ou uma campanha com investimento não traz visita, contato ou receita |
 | **Modo à vista** | O painel diz em que modo o site está (anônimo, privacidade máxima ou reconhecendo quem consentiu) e o que está desligado; cada opção das Configurações tem etiqueta de risco |
 | **Transparência** | Texto para a página de privacidade do site, montado da configuração real: o que é medido, por quantos dias fica, o modo atual e botões para não ser medido e para revogar |
-| **Painel** | Abre na aba Essencial (visitas, fontes, conversões e valor) e guarda o resto em abas com link próprio; comparação com o período anterior nos números principais, filtros por página, fonte e aparelho, período livre, CSV, tema claro e escuro, celular |
+| **Painel** | Abre na aba Essencial (visitas, fontes, conversões e valor, e os primeiros passos até o primeiro número útil) e guarda o resto em abas com link próprio; manual "Como funciona" dentro do painel; comparação com o período anterior nos números principais, filtros por página, fonte e aparelho, período livre, CSV, tema claro e escuro, celular |
 | **Configurações** | Por site, sem código: ligar e desligar cada coleta, domínios permitidos e por quantos dias guardar |
+| **Aplicativo** | O mesmo painel como aplicativo de computador (Windows, Mac e Linux) ou instalado pelo Chrome e Edge |
 | **Opcional** | Reconhecer quem volta (código no navegador ou impressão do aparelho), desligado por padrão e só com consentimento |
 
 ## Como funciona
@@ -111,7 +114,8 @@ O passo a passo completo, com os comandos e um caminho só pelo navegador (sem t
 | `supabase/functions/coletar/` | Recebe os dados do site (pública, mas só aceita sites cadastrados). |
 | `supabase/functions/relatorio/` | Entrega o relatório pronto (protegida por uma chave). |
 | `supabase/functions/_shared/regras.ts` | Regras usadas pela coleta: campos aceitos, robôs, de onde veio a visita. |
-| `painel/index.html` | Painel visual para ler os números. Abre direto no navegador. |
+| `painel/index.html` | Painel visual para ler os números. Abre direto no navegador. Ao lado, o manifesto e os ícones para instalar como aplicativo. |
+| `app/` | O painel como aplicativo de computador (Windows, Mac e Linux), gerado no GitHub Actions; os instaladores ficam em Releases (seção 6). |
 | `teste.mjs` | Teste automático que confere tudo de ponta a ponta no seu Supabase. |
 | `instalar.mjs` | Instalação automática do servidor (seção 3C). |
 | `servidor/` | A opção sem Supabase: as mesmas funções e migrações num servidor seu (VPS), com Postgres e HTTPS automático (seção 3D). |
@@ -121,6 +125,7 @@ O passo a passo completo, com os comandos e um caminho só pelo navegador (sem t
 | `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e um banner de consentimento. |
 | `AGENTS.md` | Mapa do código, regras de privacidade e como estender (para agentes de IA e para quem for contribuir). |
 | `CHANGELOG.md` | O que mudou em cada versão. |
+| `ROADMAP.md`, `SECURITY.md` | O que está planejado e o que fica de fora; como reportar uma falha de segurança. |
 | `docs/` | `api.md` (ler os dados por fora do painel) e as imagens deste README (painel em modo demonstração). |
 
 ---
@@ -453,10 +458,13 @@ com o mesmo período e os mesmos filtros:
 | Origem e público | visitas por dia, todas as fontes, campanhas, páginas de entrada, aparelhos, fuso e idioma, e os links de divulgação com QR code |
 | Conteúdo | páginas, partes da página, mais clicados, "ninguém clicou" e acontecimentos |
 | Conversão | metas, funil, funil por página de entrada, formulário e como chegaram ao funil |
+| Campanhas | resumo (investido, quanto voltou em receita, retorno por R$ 1, onde mais voltou e onde o investimento não trouxe contato), tabela por campanha, todos os números em "Ver todos os números" e **Imprimir / PDF** (seção "Atribuição e investimento") |
 | Qualidade | velocidade (LCP, INP, CLS), aparelho × rede e erros no site |
 | Mapa de calor | cliques sobre a página, por aparelho; role o mapa para ver a página toda (o fundo rola junto com o `telemetria.js` atual) |
 
 Cada aba tem link próprio para mandar a alguém: `painel/index.html#conversao`, `#qualidade` e assim por diante.
+O botão **Como funciona** (e o **?** de cada aba) abre o manual dentro do painel. Num projeto novo, a aba Essencial
+mostra os **Primeiros passos** (script no ar, primeira meta, primeiro link de campanha), que somem quando estão feitos.
 
 O painel abre em português ou inglês pela língua do navegador; o seletor **PT | EN** no topo troca e lembra a escolha,
 e `painel/index.html?idioma=en` fixa o inglês num link. Números e datas seguem a língua; o dinheiro, a moeda do projeto
@@ -473,7 +481,7 @@ Se preferir abrir o painel fora das abas do navegador, há dois caminhos (os doi
 - **Executável pronto:** baixe na página de [Releases](https://github.com/ZGroote/kit-telemetria/releases):
   - **Windows:** `.msi` ou `.exe`
   - **Mac:** `.dmg`
-  - **Linux:** `.AppImage` ou `.deb`
+  - **Linux:** `.AppImage`, `.deb` ou `.rpm`
 
 Como os arquivos não têm assinatura digital paga (projeto aberto), cada sistema avisa na **primeira abertura**:
 - **Windows (SmartScreen):** clique em *Mais informações* → *Executar assim mesmo*.
@@ -569,7 +577,7 @@ No painel, cada resultado aparece em **Metas** com o valor somado, e a tabela **
 passa a ser dado pessoal. Avise no formulário (ex.: "usamos o registro desta visita para saber como você nos
 encontrou") e cite na política de privacidade.
 
-### Atribuição e investimento: de onde veio a receita (opcional, em construção)
+### Atribuição e investimento: de onde veio a receita (opcional)
 
 Para comparar o que cada campanha custou com os contatos que trouxe, configure em **Configurações → Atribuição e
 investimento**:
@@ -735,8 +743,9 @@ se a origem das visitas está completa, parcial ou desligada. A maturação (per
 tempo até fechar, um valor por negócio, com o número de fechamentos usados) fica desconhecida com menos de 5 fechados,
 e é estimativa: os resultados ainda podem mudar.
 
-**Uma instância por cliente.** A chave do painel abre todos os projetos da instalação. Use uma instalação
-(Supabase ou servidor) por cliente, e nunca a mesma para clientes diferentes.
+**Uma instância por cliente.** A chave do painel abre todos os projetos da instalação. Para o cliente só consultar o
+projeto dele, dê a ele uma chave de leitura por projeto (`LEITURA_CHAVE` com `projeto:chave`). Mesmo assim, para separar
+os dados de verdade (backup, exclusão, pedido de titular), use uma instalação (Supabase ou servidor) por cliente.
 
 ### Alertas: o kit avisa quando algo muda de verdade (opcional)
 
@@ -948,7 +957,8 @@ e 1.000 por IP (várias pessoas de celular podem dividir o mesmo IP). Para mudar
 `npx supabase secrets set LIMITE_VISITANTE=300 LIMITE_IP=2000` (numa VPS: no `servidor/.env`).
 
 **Trocar a chave do painel:** rode de novo o `secrets set RELATORIO_CHAVE=...` (ou mude em Edge Functions → Secrets).
-O painel vai pedir a chave nova.
+O painel vai pedir a chave nova. **Trocar ou revogar uma chave de leitura:** edite a lista em `LEITURA_CHAVE`
+(tire ou troque só o item daquele projeto); vale em segundos, sem publicar as funções de novo.
 
 **Apagar um site e todos os dados dele:**
 ```sql
@@ -997,7 +1007,7 @@ Visitas de antes da v2 continuam no relatório; elas só não têm visitante do 
 - `coletar` aceita apenas projetos e origens cadastrados, apenas os campos conhecidos de cada tipo,
   com tamanho limitado (64 KB por envio, 60 eventos, textos cortados) e com limite por minuto.
 - O IP nunca é gravado (nem no limite por minuto, que usa o mesmo código com sal); o sal do código diário é aleatório e apagado no dia seguinte.
-- `relatorio` (ler relatório e ler/salvar configurações) exige a chave. A `LEITURA_CHAVE` opcional só consulta, e a `RESULTADO_CHAVE` só grava o que vem do CRM.
+- `relatorio` (ler relatório e ler/salvar configurações) exige a chave. A `LEITURA_CHAVE` opcional só consulta (todos os projetos, ou só um com `projeto:chave`), e a `RESULTADO_CHAVE` só grava o que vem do CRM.
 - Achou uma falha? Não abra *issue*: reporte em particular, como diz o [SECURITY.md](SECURITY.md).
 - Textos são mascarados antes de gravar (e-mail, UUID, códigos longos, números longos), veja seção 7.
 - O painel monta a tela sem `innerHTML`: texto vindo do site nunca vira código.

@@ -14,14 +14,15 @@ Estes ficam de fora de propósito. Pedido para incluir será recusado, mesmo com
 - **Seguir a pessoa entre sites diferentes**: cada projeto conta os seus visitantes, sem cruzar com outro.
 - **Vender, repassar ou enviar dados a terceiros.** Os dados ficam no seu Supabase ou na sua VPS.
 - **Contas com login e permissões por pessoa.** O acesso é por chave: a do relatório (tudo), a de leitura
-  (`LEITURA_CHAVE`, só consulta) e a de resultados (`RESULTADO_CHAVE`, só o CRM grava).
+  (`LEITURA_CHAVE`, só consulta; de todos os projetos ou de um só, com `projeto:chave`) e a de resultados
+  (`RESULTADO_CHAVE`, só o CRM grava).
 - **Etapa de build ou dependência no navegador.** O script e o painel continuam arquivos únicos.
 
 ## Planejado
 
-- **Etiquetas de versão** (`v2.2`…) com o CHANGELOG de cada uma, para saber qual `telemetria.js` está no site.
 - **Levar os dados do Supabase para a VPS (e de volta)**, com passo a passo testado no CI. Hoje cada instalação
   começa vazia: o backup da VPS (README, seção 3D) restaura só na própria VPS.
+- **Segmentos salvos e comparação de períodos lado a lado** (um filtro com nome, que volta com um clique).
 - **Comparar vários sites lado a lado** (visitas, contatos e custo por contato por projeto), para agências.
 - **Teste com volume grande** (milhões de eventos) para medir o tempo do relatório e achar onde falta índice.
 

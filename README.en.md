@@ -50,10 +50,13 @@
 | **Quality** | LCP, INP, and CLS at p75 per page and per device × network, load time, JavaScript errors, and failed assets |
 | **Heatmap** | Where people click on each page, by device, including outside buttons, overlaid on the website page, which scrolls along with the map |
 | **CRM** | Your CRM reports what a visit turned into (proposal, contract) and its value; it counts as a goal of that visit, by source and campaign |
+| **Campaigns** | Spend → contacts → CRM deals → revenue and return per $1 (ROAS) for each campaign, with a 10-second summary and **Print / PDF** for whoever decides the budget |
+| **Alerts** | A message in Slack, Discord, Google Chat, n8n, Make, or Zapier when conversions drop, a page gets slow, a new error appears, or a paid campaign brings no visits, contacts, or revenue |
 | **Privacy mode at a glance** | The dashboard shows which mode the site runs in (anonymous, maximum privacy, or recognizing those who consented) and what is turned off; every option in Settings has a risk label |
 | **Transparency** | A section for the site's privacy page (in Portuguese), built from the real settings: what is measured, how many days it is kept, the current mode, and buttons to opt out and to revoke |
-| **Dashboard** | Opens on an Essential tab (visits, top sources, conversions, and value), with the rest in linkable tabs; comparison with previous period for key metrics, filters by page, source, and device, custom date range, CSV export, light and dark themes, mobile-friendly |
+| **Dashboard** | Opens on an Essential tab (visits, top sources, conversions, and value, plus first steps until the first useful number), with the rest in linkable tabs; built-in "How it works" guide; comparison with previous period for key metrics, filters by page, source, and device, custom date range, CSV export, light and dark themes, mobile-friendly |
 | **Settings** | Per site, without code: toggle each collector on/off, allowed domains, and retention period in days |
+| **Desktop app** | The same dashboard as a desktop app (Windows, Mac, and Linux) or installed from Chrome and Edge |
 | **Optional** | Returning visitor recognition (browser token or device fingerprinting), disabled by default and only with explicit consent |
 
 ## How it works
@@ -82,7 +85,7 @@ If you prefer opening the dashboard outside browser tabs, there are two options 
 - **Standalone executable:** download from the repository's [Releases](https://github.com/ZGroote/kit-telemetria/releases) page:
   - **Windows:** `.msi` or `.exe`
   - **Mac:** `.dmg`
-  - **Linux:** `.AppImage` or `.deb`
+  - **Linux:** `.AppImage`, `.deb`, or `.rpm`
 
 Because the files are not signed with a paid certificate (open-source project), each OS shows a notice on **first launch**:
 - **Windows (SmartScreen):** click *More info* → *Run anyway*.

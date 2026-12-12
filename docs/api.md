@@ -5,7 +5,7 @@ Os dados são seus e ficam no seu Supabase. Este guia mostra três jeitos de lev
 | Jeito | Para quê | Precisa de |
 |---|---|---|
 | [CSV do painel](#1-csv-do-painel) | Uma tabela de vez em quando, no Excel ou no Google Planilhas | Nada |
-| [API](#2-api-a-função-relatorio) | Planilha que se atualiza sozinha, script, automação | A chave do relatório |
+| [API](#2-api-a-função-relatorio) | Planilha que se atualiza sozinha, script, automação | Uma chave de leitura (ou a do relatório) |
 | [Acesso só-leitura ao banco](#4-metabase-e-looker-studio-acesso-só-leitura-ao-banco) | Metabase, Looker Studio e outras ferramentas que falam Postgres | Um usuário do banco criado por você |
 
 Os números são os mesmos do painel nos três casos: a API e o acesso ao banco devolvem o mesmo relatório que o painel
@@ -23,17 +23,20 @@ depois) ganha um apóstrofo na frente, para nenhuma célula virar fórmula. O CS
 
 ## 2. API: a função `relatorio`
 
-Endereço: `https://SEU-ID.supabase.co/functions/v1/relatorio`. Toda chamada leva o cabeçalho `x-chave` com a chave
-do relatório (o segredo `RELATORIO_CHAVE`, a mesma que você usa no painel).
+Endereço: `https://SEU-ID.supabase.co/functions/v1/relatorio`. Toda chamada leva o cabeçalho `x-chave` com uma
+chave de leitura (o segredo `LEITURA_CHAVE`) ou com a chave do relatório (`RELATORIO_CHAVE`, a mesma do painel).
 
 ```
 curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?projeto=meu-site&dias=30"
 ```
 
-> **Cuidado com a chave.** Ela lê o relatório de todos os sites **e** muda as Configurações (domínios permitidos,
-> o que é coletado, por quantos dias guardar). Guarde-a como uma senha: no cofre de segredos da ferramenta, nunca numa
-> célula da planilha, num link ou num repositório. Se vazar, troque (README, seção 9). Para ferramentas de terceiros,
-> prefira o [acesso só-leitura ao banco](#4-metabase-e-looker-studio-acesso-só-leitura-ao-banco), que não muda nada.
+> **Use uma chave de leitura.** A chave do relatório lê todos os sites **e** muda as Configurações (domínios
+> permitidos, o que é coletado, por quantos dias guardar). A `LEITURA_CHAVE` só consulta o relatório e as campanhas
+> (`GET`), e com `projeto:chave` só aquele site: outro projeto responde 403 e a lista de sites volta só com ele.
+> Várias vão separadas por vírgula (`loja:chave1,blog:chave2`); trocar ou revogar uma é editar o segredo (README,
+> seção 9). Guarde qualquer chave como uma senha: no cofre de segredos da ferramenta, nunca numa célula da planilha,
+> num link ou num repositório. Ferramentas que falam Postgres têm ainda o
+> [acesso só-leitura ao banco](#4-metabase-e-looker-studio-acesso-só-leitura-ao-banco).
 
 ### Parâmetros
 
@@ -45,6 +48,7 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 | `caminho` | `/precos` | Só visitas que passaram por essa página. |
 | `fonte` | `instagram` | Só visitas que vieram dessa fonte. |
 | `disp` | `celular` | Só visitas desse tipo de aparelho (`celular`, `tablet`, `computador`). |
+| `campanhas` | `1` | Em vez do relatório, a tabela de campanhas da aba Campanhas: investimento, contatos, negócios, receita e retorno de cada uma. Aceita `visao` (`safra`, padrão, ou `calendario`) e `toque` (`ultimo`, padrão, ou `primeiro`), com `dias` ou `desde`/`ate`; os filtros acima não valem aqui. Campos: README, seção 6, "Ler os dados por programa (API)". |
 
 Os três filtros se combinam. As datas são em UTC: `03:00:00Z` é meia-noite em Brasília. Os dias de `por_dia` são
 contados no fuso da função `fuso()` do banco (Brasília, se você não mudou).
@@ -56,6 +60,7 @@ contados no fuso da função `fuso()` do banco (Brasília, se você não mudou).
 | 200 | O relatório (ou a lista de sites), em JSON. |
 | 400 | Período inválido: datas fora do formato, `desde` depois de `ate` ou mais de 400 dias. |
 | 401 | Chave errada ou ausente. |
+| 403 | Chave de leitura pedindo outra coisa (configurações, gravar) ou, com `projeto:chave`, outro projeto. |
 | 500 | Falha no banco. Os *Logs* da função no Supabase dizem o motivo (quase sempre, faltou rodar uma migração). |
 
 Erros vêm como `{ "erro": "mensagem" }`. A função aceita chamadas de qualquer site (CORS aberto), mas sem a chave

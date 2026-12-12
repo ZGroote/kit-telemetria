@@ -15,6 +15,8 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 
 ### Adicionado
 - [migração] [funções] Alertas de campanha, no mesmo webhook dos outros: campanha com investimento e nenhuma visita (link sem etiqueta), campanha com visitas e nenhum contato quando o resto do site torna zero improvável (5% ou menos), e receita atribuída menor que o investimento numa safra madura com 30 negócios ganhos ou mais. Usam a mesma conta da aba Campanhas. Sem dado para julgar (origem parcial, CRM sem confirmação), não avisam e não dão o problema por resolvido.
+- [JS: `painel/index.html`] Manual da aba Campanhas explica o resumo e o Imprimir / PDF.
+- Documentação conferida com o que o kit faz hoje: README (aba Campanhas, alertas, aplicativo e `.rpm`, primeiros passos, chave de leitura por projeto e como revogar), `docs/api.md` (chave de leitura, `campanhas=1`, 403), ROADMAP e SECURITY (aplicativo no escopo).
 
 ## 2.2 — 2026-12-12
 
