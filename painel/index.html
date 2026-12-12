@@ -119,6 +119,9 @@ tfoot tr.total td,.camp-simples tr.total td{font-weight:600;border-top:2px solid
 button:disabled{opacity:.65;cursor:default}
 [hidden]{display:none!important}
 @media (max-width:700px){header{position:static}}
+.so-papel{display:none}
+@media print{header,#abas,#configuracoes,.modo,.aviso-manual,.camp-detalhes,.campanhas-roi .topo button,.campanhas-roi .topo label,dialog{display:none!important}
+  .so-papel{display:block}body{background:#fff}.tabela{overflow:visible!important}table{font-size:11px}th,td{padding:4px 5px!important}.card b{font-size:20px}thead{display:table-header-group}tr{break-inside:avoid}section,.card{break-inside:avoid;border-color:#ccc}#demo{background:none;color:#000;border:1px solid #000}a{color:inherit}}
 </style>
 </head>
 <body>
@@ -1018,7 +1021,8 @@ function gerarDemo() {
             taxa_fechamento: 1 / 3, custo_por_ganho: 0, retorno: null, incerto: { taxa_fechamento: true, custo_por_contato: true, custo_por_ganho: true, retorno: true } }
         ],
         total: { visitas: 1365, contatos: 78, contatos_pos_campanha: 5, investimento: 1900, custo_por_contato: 24.36,
-          fechamentos: 7, receita: 18200, custo_por_ganho: 271.43, retorno: 9.58 },
+          fechamentos: 7, receita: 18200, custo_por_ganho: 271.43, retorno: 9.58,
+          incerto: { custo_por_contato: false, custo_por_ganho: true, retorno: true, taxa_fechamento: false } },
         total_sem_campanha: { visitas: 1925, contatos: 63 },
         visao: 'safra', toque: 'ultimo',
         negocios: {
@@ -1336,10 +1340,12 @@ function abaCampanhas(projeto, per, n, feitas) {
     h('select', { id, onchange: (e) => { mudar(e.target.value); invalidarCampanhas?.(); } },
       ops.map(([v, t]) => h('option', { value: v, selected: v === atual }, t))));
   const btnCsv = h('button', { className: 'mini', hidden: true }, T('Exportar CSV', 'Export CSV'));
+  // "Pra chefe": a impressão do navegador salva em PDF; o CSS de impressão deixa só o resumo, os avisos e as tabelas
+  const btnPdf = h('button', { className: 'mini', hidden: true, onclick: () => print() }, T('Imprimir / PDF', 'Print / PDF'));
   const sec = h('section', { className: 'campanhas-roi' }, h('div', { className: 'topo' }, h('h2', null, T('Campanhas', 'Campaigns')),
     escolha('camp-visao', T('Visão:', 'View:'), [['safra', T('Safra', 'Cohort')], ['calendario', T('Calendário', 'Calendar')]], visaoCamp, (v) => { visaoCamp = v; }),
     escolha('camp-toque', T('Atribuição:', 'Attribution:'), [['ultimo', T('Último toque', 'Last touch')], ['primeiro', T('Primeiro toque', 'First touch')]], toqueCamp, (v) => { toqueCamp = v; }),
-    btnCsv), corpo);
+    btnPdf, btnCsv), corpo);
   const abrirAtrib = async () => {
     if (painelConfig.hidden) await abrirConfig();
     $('atribuicao')?.scrollIntoView();
@@ -1458,7 +1464,7 @@ function abaCampanhas(projeto, per, n, feitas) {
       ...fora.map((x) => ({ tipo_linha: 'fora', rotulo: T('Fora das campanhas (pela data de fechamento)', 'Outside campaigns (by close date)'), nome: x.origem, fechamentos: x.fechamentos, receita: x.receita }))];
     const comInv = (x) => x.tipo_linha === 'campanha' || x.tipo_linha === 'total';
     const recebido = comReceita ? diaBR(String(neg.recebido_em).slice(0, 10)) : '';
-    btnCsv.hidden = false;
+    btnCsv.hidden = btnPdf.hidden = false;
     btnCsv.onclick = () => exportar(T('campanhas', 'campaigns'), { linhas: csvLinhas, colunas: [
       ['Linha', (x) => x.rotulo, false, 'Row'], ['Nome', (x) => x.nome, false, 'Name'],
       ['Investimento', (x) => !comInv(x) ? '' : x.investimento == null ? T('não lançado', 'not entered') : num(x.investimento, 2), false, 'Investment'],
@@ -1518,12 +1524,18 @@ function abaCampanhas(projeto, per, n, feitas) {
     const naoConclui = h('small', null, T('ainda não dá para concluir (veja abaixo)', 'not conclusive yet (see below)'));
     const melhor = linhas.filter((c) => c.retorno != null).sort((a, b) => b.retorno - a.retorno)[0];
     const parado = linhas.filter((c) => N(c.investimento) > 0 && !N(c.contatos));
-    const resumo = h('div', { className: 'camp-resumo' },
+    const papel = h('p', { className: 'so-papel' }, h('strong', null, $('projeto').selectedOptions[0]?.textContent.replace(/ \([\d.,]+\)$/, '') || projeto),
+      d.periodo ? T(` · de ${diaBR(d.periodo.desde)} a ${diaBR(d.periodo.ate)}`, ` · ${diaBR(d.periodo.desde)} to ${diaBR(d.periodo.ate)}`) : '',
+      T(` · visão ${safra ? 'safra (visitas do período e o que fecharam até hoje)' : 'calendário'} · ${nomeToque} · gerado em ${diaBR(dataIso())} às ${new Date().toTimeString().slice(0, 5)}`, ` · ${safra ? 'cohort view (visits in the period and what they closed through today)' : 'calendar view'} · ${nomeToque} · generated ${diaBR(dataIso())} ${new Date().toTimeString().slice(0, 5)}`));
+    const resumo = h('div', { className: 'camp-resumo' }, papel,
       h('div', { className: 'cards' },
         card(T('Investido', 'Spent'), tot.investimento == null ? T('não lançado', 'not entered') : moeda(tot.investimento)),
         neg ? card(T('Voltou em receita', 'Revenue back'), comReceita ? moeda(tot.receita) : '—', comReceita && !neg.completo && h('small', null, T('observada, pode faltar negócio', 'observed, deals may be missing')))
           : card(T('Contatos', 'Contacts'), num(tot.contatos, 0)),
-        neg ? card(T('Retorno', 'Return'), tot.retorno != null ? til(tot.retorno, tot.incerto?.retorno, retTxt) : '—', tot.retorno == null && comReceita && naoConclui)
+        neg ? card(T('Retorno', 'Return'), tot.retorno != null ? til(tot.retorno, tot.incerto?.retorno, retTxt) : '—', tot.retorno == null && comReceita && naoConclui,
+            // o número grande engole o "~": a base fica logo embaixo, e com menos de 30 negócios o aviso é explícito
+            tot.retorno != null && h('small', null, T(`${num(tot.fechamentos, 0)} negócios ganhos`, `${num(tot.fechamentos, 0)} won deals`)),
+            tot.retorno != null && tot.incerto?.retorno && h('small', null, T('Base pequena: ainda não use sozinho para decidir verba.', 'Small base: do not use it alone to decide spend yet.')))
           : card(T('Custo por contato', 'Cost per contact'), til(tot.custo_por_contato, tot.incerto?.custo_por_contato, moeda))),
       melhor && h('p', null, T('Onde mais voltou: ', 'Best return: '), h('strong', null, melhor.nome),
         ` (${retTxt(melhor.retorno)}${melhor.incerto?.retorno ? T(', base pequena: pista', ', small base: a hint') : ''})`),

@@ -757,13 +757,23 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.match(await secDemo.textContent(), /parte do investimento que cai nos dias do período/);
   assert.ok(!(await secDemo.textContent()).includes('false'), 'aviso que não se aplica não vira o texto "false"');
   // Resumo para ler em 10 segundos: investido → voltou → retorno, onde mais voltou e onde nada voltou; tabela simples com total
-  assert.deepEqual(await secDemo.locator('.camp-resumo .card b').allTextContents(), [brl.format(1900), brl.format(18200), `${brl.format(9.58)} por ${brl.format(1)}`]);
+  assert.deepEqual(await secDemo.locator('.camp-resumo .card b').allTextContents(), [brl.format(1900), brl.format(18200), `~${brl.format(9.58)} por ${brl.format(1)}`]);
+  assert.match(await secDemo.locator('.camp-resumo .card').nth(2).textContent(), /7 negócios ganhos.*Base pequena: ainda não use sozinho para decidir verba/, 'a base aparece colada no retorno');
   assert.match(await secDemo.locator('.camp-resumo').textContent(), /Onde mais voltou: Black Friday Instagram.*base pequena.*Investimento sem nenhum contato: Vitrine QR Code/);
   assert.deepEqual(await secDemo.locator('table.camp-simples thead th').allTextContents(), ['Campanha', 'Investimento', 'Contatos', 'Negócios ganhos', 'Receita', 'Retorno por R$ 1', 'Custo por negócio']);
   assert.equal(await secDemo.locator('table.camp-simples tbody tr').count(), 5, '4 campanhas + total');
   assert.ok(!(await secDemo.locator('table.camp-tab').isVisible()), 'a tabela completa fica em "Ver todos os números"');
   await secDemo.locator('.camp-detalhes summary').click();
   assert.ok(await secDemo.locator('table.camp-tab').isVisible());
+  // "Pra chefe": Imprimir / PDF usa a impressão do navegador; no papel some o que é de tela e aparece projeto + período
+  assert.equal(await secDemo.getByRole('button', { name: 'Imprimir / PDF' }).count(), 1);
+  assert.ok(!(await secDemo.locator('.so-papel').isVisible()), 'cabeçalho do papel não aparece na tela');
+  await pgDemo.emulateMedia({ media: 'print' });
+  assert.ok(await secDemo.locator('.so-papel').isVisible() && !(await pgDemo.locator('header').isVisible()) && !(await pgDemo.locator('#abas').isVisible()));
+  assert.ok(await pgDemo.locator('#demo').isVisible(), 'no papel do demo continua escrito que os dados são fictícios');
+  assert.match(await secDemo.locator('.so-papel').textContent(), /^exemplo\.com\.br · de .* · visão safra .* · último toque · gerado em \d\d\/\d\d\/\d{4} às \d\d:\d\d$/);
+  assert.ok(!(await secDemo.locator('.camp-detalhes').isVisible()) && await secDemo.locator('table.camp-simples').isVisible());
+  await pgDemo.emulateMedia({ media: 'screen' });
   await cDemo.close();
 
   // API simulada: tabela, total, rateado, "—" para null, XSS e período selecionado
@@ -951,7 +961,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
     ['4', brl.format(12000), '~' + brl.format(250), '~' + brl.format(12) + ' por ' + brl.format(1), '~40%', '1 · ' + brl.format(3000)]);
   assert.equal(await secDemo.locator('table.camp-tab tbody tr').nth(0).locator('td').nth(8).locator('.incerto').getAttribute('title'), 'base menor que 30: pista, não conclusão');
   assert.equal(await secDemo.locator('table.camp-tab tbody tr').nth(3).locator('td').nth(9).textContent(), '—', 'investimento 0: retorno não existe');
-  assert.deepEqual((await secDemo.locator('table.camp-tab tfoot td').allTextContents()).slice(6, 9), ['7', brl.format(18200), brl.format(271.43)]);
+  assert.deepEqual((await secDemo.locator('table.camp-tab tfoot td').allTextContents()).slice(6, 9), ['7', brl.format(18200), '~' + brl.format(271.43)]);
   assert.match(await secDemo.textContent(), /Negócios fechados no período \(pela data de fechamento\): 18\. 13 com origem medida, 3 declarados, 2 sem origem/);
   assert.match(await secDemo.locator('.maturacao').textContent(), /\(38 dias, estimado com 41 fechamentos\)\. Os resultados ainda podem mudar\./);
   assert.equal(await secDemo.locator('.incompleto').count(), 0, 'demo declara o período completo');
@@ -962,7 +972,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.doesNotMatch(linhasDemo.join('\n'), /~/);
   assert.match(linhasDemo[1], /;Base pequena \(menos de 30\)$/);
   assert.equal(linhasDemo[2], 'Campanha;Black Friday Instagram;1.000;sim;640;40;5;25;4;12.000;250;12;40;1;3.000;custo por negócio ganho, retorno, taxa de fechamento');
-  assert.ok(linhasDemo.includes('Total das campanhas cadastradas;;1.900;;1.365;78;5;24,36;7;18.200;271,43;9,58;;;;'), 'linha de total');
+  assert.ok(linhasDemo.includes('Total das campanhas cadastradas;;1.900;;1.365;78;5;24,36;7;18.200;271,43;9,58;;;;custo por negócio ganho, retorno'), 'linha de total');
   assert.ok(linhasDemo.includes('Sem campanha cadastrada;"facebook · social (utm_campaign ""promo-velha"" não cadastrada)";;;45;1;;;0;0;;;;;;'), 'utm não cadastrada não vira "não lançado"');
   assert.ok(linhasDemo.some((l) => l.startsWith('Fora das campanhas (pela data de fechamento);Sem origem;')));
   assert.doesNotMatch(await secDemo.textContent(), /piso|ROI|CAC/, 'nada de ROI, CAC ou "piso"');
