@@ -72,7 +72,7 @@ jobs:
           cat /tmp/funcoes.log; exit 1
       - name: teste.mjs
         # alertas: as funções rodam no Docker e chegam a esta máquina pelo host.docker.internal
-        run: TEL_URL=http://127.0.0.1:54321 TEL_CHAVE=$(grep RELATORIO_CHAVE /tmp/funcoes.env | cut -d= -f2) TEL_CHAVE_RESULTADO=$(grep RESULTADO_CHAVE /tmp/funcoes.env | cut -d= -f2) TEL_CHAVE_LEITURA=$(grep LEITURA_CHAVE /tmp/funcoes.env | cut -d= -f2 | cut -d, -f1) TEL_CHAVE_LEITURA_PROJETO=$(grep LEITURA_CHAVE /tmp/funcoes.env | cut -d, -f2 | cut -d: -f2) TEL_ALERTAS=host.docker.internal node teste.mjs
+        run: TEL_URL=http://127.0.0.1:54321 TEL_CHAVE=$(grep RELATORIO_CHAVE /tmp/funcoes.env | cut -d= -f2) TEL_CHAVE_RESULTADO=$(grep RESULTADO_CHAVE /tmp/funcoes.env | cut -d= -f2) TEL_CHAVE_LEITURA=$(grep LEITURA_CHAVE /tmp/funcoes.env | cut -d= -f2 | cut -d, -f1) TEL_CHAVE_LEITURA_PROJETO=$(grep LEITURA_CHAVE /tmp/funcoes.env | cut -d, -f2 | cut -d':' -f2) TEL_ALERTAS=host.docker.internal node teste.mjs
       - name: Carga (300 envios, 30 ao mesmo tempo)
         run: TEL_URL=http://127.0.0.1:54321 node teste-carga.mjs
       - if: failure()
