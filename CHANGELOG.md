@@ -11,6 +11,8 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 
 ## Não lançado
 
+## 2.2 — 2026-12-12
+
 **Para atualizar a partir da 2.1:** [migração] `20261205000000_diagnostico.sql` até `20261212000000_negocios.sql`
 · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
 
