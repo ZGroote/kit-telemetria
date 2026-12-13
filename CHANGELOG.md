@@ -11,15 +11,23 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 
 ## Não lançado
 
-**Para atualizar a partir da 2.2:** [migração] `20261213000000_alertas_campanhas.sql` e `20261214000000_anuncios.sql` · [funções] `coletar` e `relatorio` · [JS] `painel/index.html`.
+**Para atualizar a partir da 2.2:** [migração] `20261213000000_alertas_campanhas.sql`, `20261214000000_anuncios.sql` e `20261215000000_serie_anterior.sql` · [funções] `coletar` e `relatorio` · [JS] `painel/index.html`.
 
 ### Adicionado
+- [migração] [JS: `painel/index.html`] Essencial com o gráfico das visitas por dia contra o período anterior (o relatório passa a mandar `por_dia_anterior`; até ontem, porque hoje ainda está incompleto) e **Pontos de atenção**: maior queda do funil, campo de formulário que piorou, página lenta, erros, conversão em queda e campanha com investimento sem contato, só com base mínima e com o link para a aba onde investigar.
+- [funções] [JS: `painel/index.html`] Aba Campanhas redesenhada: indicadores em linha (investimento, receita atribuída, contatos, negócios ganhos, custo por contato, retorno), com os selos Base pequena e Em maturação no próprio retorno e a maturação ao lado; investimento × receita e retorno por campanha; cobertura da atribuição; com base pequena, a campanha de maior retorno aparece como "maior retorno observado"; e a sincronização do gasto dos anúncios (o `campanhas=1` passa a mandar `anuncios`).
+- [JS: `painel/index.html`] Origem e público com volume × conversão das fontes; Qualidade com a régua das faixas em cada Web Vital e as páginas que mais precisam de atenção; mapa de calor com intensidade, transparência do fundo e a contagem de cliques.
+- [JS: `painel/index.html`] Tabelas ordenáveis (clique no título; o total fica no fim e o CSV sai na ordem original), painel mais largo no computador (até 1440 px) e paleta nova, com contraste de texto de 4,5:1 nos dois temas.
 - [migração] [funções] [JS: `painel/index.html`] Investimento puxado do Meta Ads e do Google Ads: com as contas nos segredos (`META_ANUNCIOS`, `GOOGLE_ANUNCIOS` e as credenciais do Google), o kit lê o gasto diário de cada campanha (últimos 7 dias, a cada 6 h e no "Puxar agora" das Configurações) e lança como investimento, casando pelo `utm_campaign`. Corrige quando a plataforma ajusta o valor, não lança por cima de investimento digitado à mão e recusa conta em outra moeda. Só lê: nada sai do kit.
 - [migração] [funções] Alertas de campanha, no mesmo webhook dos outros: campanha com investimento e nenhuma visita (link sem etiqueta), campanha com visitas e nenhum contato quando o resto do site torna zero improvável (5% ou menos), e receita atribuída menor que o investimento numa safra madura com 30 negócios ganhos ou mais. Usam a mesma conta da aba Campanhas. Sem dado para julgar (origem parcial, CRM sem confirmação), não avisam e não dão o problema por resolvido.
 - [JS: `painel/index.html`] Topo do painel no celular em 2 linhas: site e ⋮ (Atualizar, Configurações, Como funciona, idioma), período e Filtros (página, fonte, aparelho), que mostra quantos estão ligados. As gavetas fecham ao tocar fora ou com Esc. No computador o topo fica como estava.
 - [JS: `painel/index.html`] Resumo personalizável na aba Essencial: Personalizar escolhe os números que aparecem (os 6 de sempre, taxa de conversão, LCP, INP, CLS, erros no site e cada meta). Fica salvo por site, neste navegador; Voltar ao padrão desfaz.
 - [JS: `painel/index.html`] Manual da aba Campanhas explica o resumo e o Imprimir / PDF.
 - Documentação conferida com o que o kit faz hoje: README (aba Campanhas, alertas, aplicativo e `.rpm`, primeiros passos, chave de leitura por projeto e como revogar), `docs/api.md` (chave de leitura, `campanhas=1`, 403), ROADMAP e SECURITY (aplicativo no escopo). ROADMAP ganhou conversões para a Meta e o Google (opcional) e guia de instalação em vídeo.
+
+### Corrigido
+- [JS: `painel/index.html`] Taxas (conversão, saída na 1ª página) comparadas em pontos percentuais: de 2% para 3% aparecia "▲ 50%"; agora "▲ 1 p.p.".
+- [JS: `painel/index.html`] Estado não depende só de cor: faixas boa, média e ruim levam ✓, ◐ e ✕; coleta desligada aparece como "coleta desligada", não como zero ou "sem dados"; visitantes únicos dizem que são a soma de cada dia; os filtros dizem por que não valem na aba Campanhas.
 
 ## 2.2 — 2026-12-12
 

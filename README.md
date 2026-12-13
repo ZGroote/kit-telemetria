@@ -450,17 +450,19 @@ cookie (EDPB, Diretrizes 2/2023): exige o mesmo consentimento. Por isso o kit n�
    Clicar numa fonte ou página da tabela também filtra.
 
 O relatório abre na aba **Essencial**: visitas, visitantes, tempo, saída na 1ª página e conversões comparados ao
-período anterior, as 5 fontes com mais visitas (com o valor que trouxeram) e as metas. O resto fica nas outras abas,
+período anterior, o gráfico das visitas por dia contra o período anterior, os **pontos de atenção** (o que o período
+aponta, com o link para a aba onde investigar), as 5 fontes com mais visitas (com o valor que trouxeram) e as metas.
+As tabelas ordenam ao clicar no título da coluna, e as taxas comparam em pontos percentuais. O resto fica nas outras abas,
 com o mesmo período e os mesmos filtros:
 
 | Aba | O que tem |
 |---|---|
-| Origem e público | visitas por dia, todas as fontes, campanhas, páginas de entrada, aparelhos, fuso e idioma, e os links de divulgação com QR code |
+| Origem e público | visitas por dia, todas as fontes, volume × conversão das fontes, campanhas, páginas de entrada, aparelhos, fuso e idioma, e os links de divulgação com QR code |
 | Conteúdo | páginas, partes da página, mais clicados, "ninguém clicou" e acontecimentos |
 | Conversão | metas, funil, funil por página de entrada, formulário e como chegaram ao funil |
-| Campanhas | resumo (investido, quanto voltou em receita, retorno por R$ 1, onde mais voltou e onde o investimento não trouxe contato), tabela por campanha, todos os números em "Ver todos os números" e **Imprimir / PDF** (seção "Atribuição e investimento") |
-| Qualidade | velocidade (LCP, INP, CLS), aparelho × rede e erros no site |
-| Mapa de calor | cliques sobre a página, por aparelho; role o mapa para ver a página toda (o fundo rola junto com o `telemetria.js` atual) |
+| Campanhas | resumo (investimento, receita atribuída, contatos, negócios ganhos, custo por contato e retorno com os selos de base pequena e maturação), investimento × receita, retorno por campanha, cobertura da atribuição, se o gasto dos anúncios sincronizou, tabela por campanha, todos os números em "Ver todos os números" e **Imprimir / PDF** (seção "Atribuição e investimento") |
+| Qualidade | velocidade (LCP, INP, CLS) com a régua das faixas, páginas que mais precisam de atenção, aparelho × rede e erros no site |
+| Mapa de calor | cliques sobre a página, por aparelho, com intensidade, transparência do fundo e quantos cliques há; role o mapa para ver a página toda (o fundo rola junto com o `telemetria.js` atual) |
 
 Cada aba tem link próprio para mandar a alguém: `painel/index.html#conversao`, `#qualidade` e assim por diante.
 O botão **Como funciona** (e o **?** de cada aba) abre o manual dentro do painel. Num projeto novo, a aba Essencial

@@ -50,7 +50,7 @@
 | **Quality** | LCP, INP, and CLS at p75 per page and per device × network, load time, JavaScript errors, and failed assets |
 | **Heatmap** | Where people click on each page, by device, including outside buttons, overlaid on the website page, which scrolls along with the map |
 | **CRM** | Your CRM reports what a visit turned into (proposal, contract) and its value; it counts as a goal of that visit, by source and campaign |
-| **Campaigns** | Spend (typed in, or pulled daily from Meta Ads and Google Ads) → contacts → CRM deals → revenue and return per $1 (ROAS) for each campaign, with a 10-second summary and **Print / PDF** for whoever decides the budget |
+| **Campaigns** | Spend (typed in, or pulled daily from Meta Ads and Google Ads) → contacts → CRM deals → revenue and return per $1 (ROAS) for each campaign, with a 10-second summary that keeps small-base and still-maturing warnings on the return itself, spend × revenue charts, attribution coverage, ad sync status, and **Print / PDF** for whoever decides the budget |
 | **Alerts** | A message in Slack, Discord, Google Chat, n8n, Make, or Zapier when conversions drop, a page gets slow, a new error appears, or a paid campaign brings no visits, contacts, or revenue |
 | **Privacy mode at a glance** | The dashboard shows which mode the site runs in (anonymous, maximum privacy, or recognizing those who consented) and what is turned off; every option in Settings has a risk label |
 | **Transparency** | A section for the site's privacy page (in Portuguese), built from the real settings: what is measured, how many days it is kept, the current mode, and buttons to opt out and to revoke |
