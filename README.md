@@ -61,7 +61,7 @@
 | **Alertas** | Aviso no Slack, Discord, Google Chat, n8n, Make ou Zapier quando a conversão cai, uma página fica lenta, aparece erro novo ou uma campanha com investimento não traz visita, contato ou receita |
 | **Modo à vista** | O painel diz em que modo o site está (anônimo, privacidade máxima ou reconhecendo quem consentiu) e o que está desligado; cada opção das Configurações tem etiqueta de risco |
 | **Transparência** | Texto para a página de privacidade do site, montado da configuração real: o que é medido, por quantos dias fica, o modo atual e botões para não ser medido e para revogar |
-| **Painel** | Abre na aba Essencial (visitas, fontes, conversões e valor, e os primeiros passos até o primeiro número útil) e guarda o resto em abas com link próprio; manual "Como funciona" dentro do painel; comparação com o período anterior nos números principais, filtros por página, fonte e aparelho, período livre, CSV, tema claro e escuro, celular |
+| **Painel** | Abre na aba Essencial (um resumo com os números que você escolher, fontes, conversões e valor, e os primeiros passos até o primeiro número útil) e guarda o resto em abas com link próprio; manual "Como funciona" dentro do painel; comparação com o período anterior nos números principais, filtros por página, fonte e aparelho, período livre, CSV, tema claro e escuro, celular (filtros e menu recolhidos no topo) |
 | **Configurações** | Por site, sem código: ligar e desligar cada coleta, domínios permitidos e por quantos dias guardar |
 | **Aplicativo** | O mesmo painel como aplicativo de computador (Windows, Mac e Linux) ou instalado pelo Chrome e Edge |
 | **Opcional** | Reconhecer quem volta (código no navegador ou impressão do aparelho), desligado por padrão e só com consentimento |

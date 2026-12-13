@@ -54,7 +54,7 @@
 | **Alerts** | A message in Slack, Discord, Google Chat, n8n, Make, or Zapier when conversions drop, a page gets slow, a new error appears, or a paid campaign brings no visits, contacts, or revenue |
 | **Privacy mode at a glance** | The dashboard shows which mode the site runs in (anonymous, maximum privacy, or recognizing those who consented) and what is turned off; every option in Settings has a risk label |
 | **Transparency** | A section for the site's privacy page (in Portuguese), built from the real settings: what is measured, how many days it is kept, the current mode, and buttons to opt out and to revoke |
-| **Dashboard** | Opens on an Essential tab (visits, top sources, conversions, and value, plus first steps until the first useful number), with the rest in linkable tabs; built-in "How it works" guide; comparison with previous period for key metrics, filters by page, source, and device, custom date range, CSV export, light and dark themes, mobile-friendly |
+| **Dashboard** | Opens on an Essential tab (a summary with the numbers you choose, top sources, conversions, and value, plus first steps until the first useful number), with the rest in linkable tabs; built-in "How it works" guide; comparison with previous period for key metrics, filters by page, source, and device, custom date range, CSV export, light and dark themes, mobile-friendly |
 | **Settings** | Per site, without code: toggle each collector on/off, allowed domains, and retention period in days |
 | **Desktop app** | The same dashboard as a desktop app (Windows, Mac, and Linux) or installed from Chrome and Edge |
 | **Optional** | Returning visitor recognition (browser token or device fingerprinting), disabled by default and only with explicit consent |

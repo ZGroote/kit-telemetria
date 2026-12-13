@@ -118,16 +118,29 @@ tfoot tr.total td,.camp-simples tr.total td{font-weight:600;border-top:2px solid
 .aviso-manual{margin:0;padding:8px 12px;border-radius:8px;border-inline-start:3px solid var(--cor);background:var(--card);font-size:14px}
 button:disabled{opacity:.65;cursor:default}
 [hidden]{display:none!important}
-@media (max-width:700px){header{position:static}}
+header summary{list-style:none;cursor:pointer;background:var(--card);border:1px solid var(--linha);border-radius:8px;padding:6px 10px;white-space:nowrap;user-select:none}
+header summary::-webkit-details-marker{display:none}
+header details[open]>summary{border-color:var(--cor)}
+.resumo .topo{margin-bottom:8px}.resumo h2{font-size:17px;margin:0}
+.escolha-resumo{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 12px;padding:10px 14px;border:1px solid var(--linha);border-radius:12px;background:var(--card)}
+.escolha-resumo label{white-space:nowrap}
+.gaveta{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+@media (min-width:701px){header summary{display:none}}
+@media (max-width:700px){header{position:static;gap:8px;padding:10px 12px}header h1{margin:0}
+  #projeto{flex:1 1 120px;min-width:0}#menu{order:1}#dias{order:2;flex:1 1 40%}#filtros{order:3}#custom{order:4;flex:1 1 100%}
+  #custom input{flex:1 1 0;min-width:0}
+  header details{position:relative}
+  header .gaveta{position:absolute;right:0;top:calc(100% + 6px);z-index:3;flex-direction:column;align-items:stretch;gap:8px;width:min(280px,calc(100vw - 24px));
+    padding:10px;background:var(--card);border:1px solid var(--linha);border-radius:10px;box-shadow:0 6px 24px #0003}
+  #filtros summary b{color:var(--cor)}}
 .so-papel{display:none}
-@media print{header,#abas,#configuracoes,.modo,.aviso-manual,.camp-detalhes,.campanhas-roi .topo button,.campanhas-roi .topo label,dialog{display:none!important}
+@media print{.resumo .topo button,.escolha-resumo,header,#abas,#configuracoes,.modo,.aviso-manual,.camp-detalhes,.campanhas-roi .topo button,.campanhas-roi .topo label,dialog{display:none!important}
   .so-papel{display:block}body{background:#fff}.tabela{overflow:visible!important}table{font-size:11px}th,td{padding:4px 5px!important}.card b{font-size:20px}thead{display:table-header-group}tr{break-inside:avoid}section,.card{break-inside:avoid;border-color:#ccc}#demo{background:none;color:#000;border:1px solid #000}a{color:inherit}}
 </style>
 </head>
 <body>
 <header>
   <h1 id="titulo-painel">Telemetria</h1>
-  <select id="idioma-painel" aria-label="Idioma"><option value="pt">PT</option><option value="en">EN</option></select>
   <select id="projeto" aria-label="Projeto"></select>
   <select id="dias" aria-label="Período">
     <option value="1">Últimas 24 h</option><option value="7">7 dias</option>
@@ -137,10 +150,16 @@ button:disabled{opacity:.65;cursor:default}
   <span id="custom" hidden>
     <input id="desde" type="date" aria-label="De"><input id="ate" type="date" aria-label="Até (inclusive)">
   </span>
-  <select id="f-caminho" aria-label="Página"><option value="">Todas as páginas</option></select>
-  <select id="f-fonte" aria-label="Fonte"><option value="">Todas as fontes</option></select>
-  <select id="f-disp" aria-label="Dispositivo"><option value="">Todos os aparelhos</option></select>
-  <button id="atualizar">Atualizar</button>
+  <!-- No celular, filtros e menu viram gavetas (⋮ / Filtros); no computador ficam abertos na barra. -->
+  <details id="filtros"><summary>Filtros</summary><div class="gaveta">
+    <select id="f-caminho" aria-label="Página"><option value="">Todas as páginas</option></select>
+    <select id="f-fonte" aria-label="Fonte"><option value="">Todas as fontes</option></select>
+    <select id="f-disp" aria-label="Dispositivo"><option value="">Todos os aparelhos</option></select>
+  </div></details>
+  <details id="menu"><summary aria-label="Mais opções" title="Mais opções">⋮</summary><div class="gaveta">
+    <select id="idioma-painel" aria-label="Idioma"><option value="pt">PT</option><option value="en">EN</option></select>
+    <button id="atualizar">Atualizar</button>
+  </div></details>
 </header>
 <div id="demo" hidden>Modo demonstração: dados inventados de um site fictício (exemplo.com.br). <a href="https://github.com/ZGroote/kit-telemetria#começo-rápido" target="_blank" rel="noopener">Instale no seu site em 15 minutos</a></div>
 <nav id="abas" aria-label="Partes do painel" hidden></nav>
@@ -325,6 +344,7 @@ function traduzirEstrutura() {
   $('f-caminho').setAttribute('aria-label', T('Página', 'Page')); $('f-fonte').setAttribute('aria-label', T('Fonte', 'Source'));
   $('f-disp').setAttribute('aria-label', T('Dispositivo', 'Device'));
   $('atualizar').textContent = T('Atualizar', 'Refresh');
+  for (const a of ['aria-label', 'title']) $('menu').firstElementChild.setAttribute(a, T('Mais opções', 'More options'));
   $('abas').setAttribute('aria-label', T('Partes do painel', 'Dashboard sections'));
   $('demo').firstChild.textContent = T('Modo demonstração: dados inventados de um site fictício (exemplo.com.br). ', 'Demo mode: fictional data from a sample website (example.com). ');
   $('demo').querySelector('a').textContent = T('Instale no seu site em 15 minutos', 'Install on your site in 15 minutes');
@@ -416,6 +436,7 @@ addEventListener('hashchange', () => desenhar?.());
 let seq = 0;
 async function carregar() {
   const projeto = $('projeto').value, per = periodo(), n = ++seq;
+  contarFiltros();
   gravar('tel-prefs', JSON.stringify(prefs = {
     projeto, dias: $('dias').value, desde: $('desde').value, ate: $('ate').value,
     caminho: $('f-caminho').value, fonte: $('f-fonte').value, disp: $('f-disp').value, idioma
@@ -509,17 +530,46 @@ async function carregar() {
       h('button', { type: 'button', className: 'link', onclick: () => { gravar('tel-passos', '1'); caixa.remove(); } }, T('Dispensar', 'Dismiss')));
     return caixa;
   };
+  // Resumo: a pessoa escolhe os números que acompanha (salvo por site, só neste navegador). Padrão: os 6 de sempre.
+  const numerosResumo = [
+    ['visitas', T('Visitas (sessões)', 'Visits (sessions)'), () => card(T('Visitas (sessões)', 'Visits (sessions)'), num(s.sessoes, 0), variacao(s.sessoes, a.sessoes))],
+    ['visitantes', T('Visitantes únicos', 'Unique visitors'), () => card(T('Visitantes únicos', 'Unique visitors'), num(s.visitantes, 0), variacao(s.visitantes, a.visitantes))],
+    ['paginas', T('Páginas abertas', 'Page views'), () => card(T('Páginas abertas', 'Page views'), num(s.visualizacoes, 0), variacao(s.visualizacoes, a.visualizacoes))],
+    ['tempo', T('Tempo por visita', 'Time per visit'), () => card(T('Tempo por visita', 'Time per visit'), seg(s.tempo_medio_sessao_s), variacao(s.tempo_medio_sessao_s, a.tempo_medio_sessao_s, false, seg))],
+    ['saida', T('Saíram na 1ª página', 'Exited on first page'), () => card(T('Saíram na 1ª página', 'Exited on first page'), pctCurto(s.sairam_na_primeira_pagina, s.sessoes), h('small', null, `${num(s.sairam_na_primeira_pagina, 0)} ${T('de', 'of')} ${num(s.sessoes, 0)}`), variacao(sai(s), sai(a), true, (x) => num(x) + '%'))],
+    ['conversoes', T('Conversões', 'Conversions'), () => card(T('Conversões', 'Conversions'), num(s.conversoes, 0), h('small', null, `${T('taxa', 'rate')} ${pct(s.conversoes, s.sessoes)}`), variacao(s.conversoes, a.conversoes))],
+    ['taxa', T('Taxa de conversão', 'Conversion rate'), () => card(T('Taxa de conversão', 'Conversion rate'), pctCurto(s.conversoes, s.sessoes), h('small', null, `${num(s.conversoes, 0)} ${T('de', 'of')} ${num(s.sessoes, 0)}`), variacao(taxaConv(s), taxaConv(a), false, (x) => num(x) + '%'))],
+    ['lcp', 'LCP', () => vit(T('LCP (conteúdo principal aparece)', 'LCP (main content rendered)'), v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000)],
+    ['inp', 'INP', () => vit(T('INP (resposta ao toque/clique)', 'INP (interaction response)'), v.inp_p75_ms, ms(v.inp_p75_ms), 200, 500)],
+    ['cls', 'CLS', () => vit(T('CLS (a página "pula")', 'CLS (page shift)'), v.cls_p75, num(v.cls_p75, 3), 0.1, 0.25)],
+    ['erros', T('Erros no site', 'Site errors'), () => card(T('Erros no site', 'Site errors'), num(L('erros').reduce((t, e) => t + (N(e.vezes) || 0), 0), 0), h('small', null, T('JavaScript e arquivos que não carregaram', 'JavaScript and files that failed to load')))],
+    ...L('goals').map((g) => ['meta:' + g.nome, T(`Meta: ${g.nome}`, `Goal: ${g.nome}`), () => card(g.nome, num(g.sessoes, 0), h('small', null, T(`${pct(g.sessoes, s.sessoes)} das visitas`, `${pct(g.sessoes, s.sessoes)} of visits`)))])];
+  const PADRAO_RESUMO = ['visitas', 'visitantes', 'paginas', 'tempo', 'saida', 'conversoes'];
+  const resumo = () => {
+    const chaveResumo = 'tel-resumo:' + projeto;
+    let escolhidos; try { escolhidos = JSON.parse(ler(chaveResumo)); } catch (e) {}
+    if (!Array.isArray(escolhidos)) escolhidos = PADRAO_RESUMO;
+    const grade = h('div', { className: 'cards' });
+    const pintar = () => {
+      const cards = numerosResumo.filter(([id]) => escolhidos.includes(id)).map(([, , f]) => f());
+      grade.replaceChildren(...(cards.length ? cards : [h('p', { className: 'vazio' }, T('Nenhum número escolhido. Use Personalizar.', 'No numbers chosen. Use Customize.'))]));
+    };
+    const salvar = (lista) => { escolhidos = lista; gravar(chaveResumo, JSON.stringify(lista)); pintar(); };
+    const caixas = numerosResumo.map(([id, nome]) => h('label', null,
+      h('input', { type: 'checkbox', value: id, checked: escolhidos.includes(id), onchange: (e) => salvar(e.target.checked ? [...escolhidos, id] : escolhidos.filter((x) => x !== id)) }), ' ', nome));
+    const escolha = h('fieldset', { className: 'escolha-resumo', hidden: true }, h('legend', null, T('Números no resumo deste site', 'Numbers in this site\'s summary')), caixas,
+      h('button', { type: 'button', className: 'link', onclick: () => { salvar(PADRAO_RESUMO); for (const c of caixas) c.firstChild.checked = PADRAO_RESUMO.includes(c.firstChild.value); } }, T('Voltar ao padrão', 'Reset to default')));
+    const botao = h('button', { type: 'button', className: 'mini', onclick: () => {
+      escolha.hidden = !escolha.hidden; botao.textContent = escolha.hidden ? T('Personalizar', 'Customize') : T('Pronto', 'Done'); botao.setAttribute('aria-expanded', String(!escolha.hidden)); } }, T('Personalizar', 'Customize'));
+    botao.setAttribute('aria-expanded', 'false');
+    pintar();
+    return h('div', { className: 'resumo' }, h('div', { className: 'topo' }, h('h2', null, T('Resumo', 'Summary')), botao), escolha, grade);
+  };
   // Abas: cada uma só é montada quando aberta (e guardada até o próximo carregamento).
   const abas = {
     essencial: () => [
       passos(),
-      h('div', { className: 'cards' },
-        card(T('Visitas (sessões)', 'Visits (sessions)'), num(s.sessoes, 0), variacao(s.sessoes, a.sessoes)),
-        card(T('Visitantes únicos', 'Unique visitors'), num(s.visitantes, 0), variacao(s.visitantes, a.visitantes)),
-        card(T('Páginas abertas', 'Page views'), num(s.visualizacoes, 0), variacao(s.visualizacoes, a.visualizacoes)),
-        card(T('Tempo por visita', 'Time per visit'), seg(s.tempo_medio_sessao_s), variacao(s.tempo_medio_sessao_s, a.tempo_medio_sessao_s, false, seg)),
-        card(T('Saíram na 1ª página', 'Exited on first page'), pctCurto(s.sairam_na_primeira_pagina, s.sessoes), h('small', null, `${num(s.sairam_na_primeira_pagina, 0)} ${T('de', 'of')} ${num(s.sessoes, 0)}`), variacao(sai(s), sai(a), true, (x) => num(x) + '%')),
-        card(T('Conversões', 'Conversions'), num(s.conversoes, 0), h('small', null, `${T('taxa', 'rate')} ${pct(s.conversoes, s.sessoes)}`), variacao(s.conversoes, a.conversoes))),
+      resumo(),
       h('p', { className: 'dica' }, T('Visita = uma aba aberta no site (sessão). Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo); "—" = sem dado (coletado antes da versão 2). Variação: comparada ao período anterior de mesma duração. Porcentagens vêm com o n: "~" = menos de 30 na base, trate como pista.', 'A visit is one open browser tab on the site (session). Unique visitors are the daily sum of distinct people (without cookies, the same person on different days is counted again); "—" = no data (collected before version 2). Change is compared with the previous period of the same length. Percentages include the sample size: "~" means fewer than 30 observations, so treat it as a hint.')),
       // só aparece com "Reconhecer quem volta" ligado nas configurações e gente que consentiu
       !r.pessoas ? '' : bloco(T('Quem volta', 'Returning visitors'), T('Só visitas de quem aceitou ser reconhecido (Configurações → Reconhecer quem volta + Telemetria.consentir()).', 'Only visits from people who agreed to be recognized (Settings → Recognize returning visitors + Telemetria.consentir()).'), null,
@@ -1083,8 +1133,8 @@ $('main').append(painelConfig, relatorio);
 // Item de lista começando com "Termo: " ganha o termo em negrito.
 const MANUAL = [
   ['comecar', ['Primeiros passos', 'Getting started'], [
-    ['O painel mostra o que acontece no seu site sem cookies e sem guardar IP. No topo, escolha o site, o período e, se quiser, filtre por página, fonte ou aparelho: o filtro vale para todas as abas, menos Campanhas, que mostra o projeto inteiro.',
-      'The dashboard shows what happens on your site without cookies and without storing IP addresses. At the top, pick the site and the period and, if you like, filter by page, source, or device: the filter applies to every tab except Campaigns, which always shows the whole project.'],
+    ['O painel mostra o que acontece no seu site sem cookies e sem guardar IP. No topo, escolha o site, o período e, se quiser, filtre por página, fonte ou aparelho: o filtro vale para todas as abas, menos Campanhas, que mostra o projeto inteiro. No celular, os filtros ficam no botão Filtros (com quantos estão ligados), e Atualizar, Configurações, idioma e este manual ficam no ⋮.',
+      'The dashboard shows what happens on your site without cookies and without storing IP addresses. At the top, pick the site and the period and, if you like, filter by page, source, or device: the filter applies to every tab except Campaigns, which always shows the whole project. On a phone, the filters sit behind the Filters button (showing how many are on), and Refresh, Settings, language, and this manual sit behind ⋮.'],
     [['Comparação: os números principais vêm comparados ao período anterior de mesma duração (▲ subiu, ▼ caiu).', 'Comparison: the main numbers are compared with the previous period of the same length (▲ up, ▼ down).'],
       ['Porcentagem com "~": a base tem menos de 30 visitas. É uma pista, não uma conclusão.', 'Percentage with "~": fewer than 30 visits behind it. Treat it as a hint, not a conclusion.'],
       ['Filtrar clicando: clicar numa fonte ou página de uma tabela filtra o painel por ela.', 'Click to filter: clicking a source or page in a table filters the dashboard by it.'],
@@ -1094,6 +1144,8 @@ const MANUAL = [
   ['essencial', ['Aba Essencial', 'Overview tab'], [
     ['O resumo do período: visitas, visitantes únicos, páginas abertas, tempo por visita, quem saiu na primeira página e conversões, cada um com a variação. Embaixo, as 5 fontes que mais trouxeram visitas e as metas.',
       'The period at a glance: visits, unique visitors, page views, time per visit, first-page exits, and conversions, each with its change. Below are the 5 sources that brought the most visits and your goals.'],
+    ['Personalizar, no Resumo, escolhe os números que você acompanha: além dos 6 de sempre, taxa de conversão, velocidade (LCP, INP, CLS), erros no site e cada meta. A escolha fica salva por site, neste navegador; Voltar ao padrão desfaz.',
+      'Customize, in the Summary, picks the numbers you track: besides the usual 6, conversion rate, speed (LCP, INP, CLS), site errors, and each goal. The choice is saved per site in this browser; Reset to default undoes it.'],
     ['Olhe primeiro as conversões. Se elas caíram junto com as visitas, o problema é de divulgação; se só a taxa caiu, o problema está no site (velocidade, formulário ou erro novo). "Quem volta" só aparece com o reconhecimento ligado nas Configurações.',
       'Look at conversions first. If they fell together with visits, the issue is promotion; if only the rate fell, the issue is on the site (speed, a form, or a new error). "Returning visitors" only appears when recognition is turned on in Settings.']]],
   ['origem', ['Aba Origem e público', 'Traffic & audience tab'], [
@@ -1155,8 +1207,8 @@ const MANUAL = [
       ['Nada aparece: confira se o domínio do site está em Configurações → Domínios permitidos (com e sem www) e se você não está com ?telemetria=off.', 'Nothing shows up: check that the site\'s domain is in Settings → Allowed domains (with and without www) and that you are not on ?telemetria=off.'],
       ['Quer ser avisado sem abrir o painel: ligue os Alertas nas Configurações.', 'You want to be notified without opening the dashboard: turn on Alerts in Settings.']]]],
   ['config', ['Configurações', 'Settings'], [
-    ['O botão Configurações, no topo, muda o que o site coleta sem mexer no código. O servidor obedece em até 1 minuto, e as abas novas do site em até 5.',
-      'The Settings button at the top changes what the site collects without touching its code. The server applies it within a minute, and new site tabs within 5.'],
+    ['O botão Configurações, no topo (no celular, no ⋮), muda o que o site coleta sem mexer no código. O servidor obedece em até 1 minuto, e as abas novas do site em até 5.',
+      'The Settings button at the top (on a phone, behind ⋮) changes what the site collects without touching its code. The server applies it within a minute, and new site tabs within 5.'],
     [['Coletar: liga e desliga cada tipo de dado (tempo, cliques, erros, velocidade, metas, visitante do dia). O que estiver desligado nem sai do navegador de quem visita.', 'Collect: turns each kind of data on or off (time, clicks, errors, speed, goals, daily visitor). Anything turned off never leaves the visitor\'s browser.'],
       ['Privacidade máxima: não envia fuso nem rede e guarda só a língua do navegador.', 'Maximum privacy: does not send time zone or network quality, and keeps only the browser language.'],
       ['Reconhecer quem volta: desligado por padrão. Ligado, só vale para quem aceitar no aviso de privacidade do site e precisa constar na sua política de privacidade.', 'Recognize returning visitors: off by default. When on, it only applies to people who accept your site\'s privacy notice, and it must be described in your privacy policy.'],
@@ -2192,6 +2244,19 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
         h('code', null, 'codigo|AAAA-MM-DD;codigo|AAAA-MM-DD'), T('. Detalhes no ', '. See '),
         h('a', { href: 'https://github.com/ZGroote/kit-telemetria#neg%C3%B3cios-do-crm-receita', target: '_blank', rel: 'noopener' }, 'README'), '.'),
       formComp, formNeg, resultadoNeg, detNeg));
+}
+
+// ---- Topo: no computador as gavetas ficam abertas; no celular abrem por toque e fecham ao tocar fora ou escolher ----
+const largo = matchMedia('(min-width:701px)');
+const gavetas = [$('filtros'), $('menu')];
+const ajustarTopo = () => { for (const d of gavetas) d.open = largo.matches; };
+largo.addEventListener('change', ajustarTopo); ajustarTopo();
+document.addEventListener('click', (e) => { if (!largo.matches) for (const d of gavetas) if (d.open && (!d.contains(e.target) || (d.id === 'menu' && e.target.closest('.gaveta button')))) d.open = false; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !largo.matches) for (const d of gavetas) d.open = false; });
+// "Filtros (2)": quantos estão ligados, para não esquecer um filtro escondido na gaveta.
+function contarFiltros() {
+  const n = FILTROS.filter((f) => $('f-' + f).value).length;
+  $('filtros').firstElementChild.replaceChildren(T('Filtros', 'Filters'), n ? h('b', null, ` (${n})`) : '');
 }
 
 // ---- Início ----

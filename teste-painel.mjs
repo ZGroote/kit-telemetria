@@ -354,6 +354,22 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   // link direto
   await t.pg.goto(PAINEL + '#qualidade'); await t.pg.waitForTimeout(400);
   assert.ok((await titulos(t.pg)).includes('Velocidade (Web Vitals)'), 'link direto para a aba');
+  await aba(t.pg, 'Essencial');
+  // Resumo: os 6 de sempre; Personalizar troca os números, salva por site e Voltar ao padrão desfaz
+  const nomesResumo = () => t.pg.locator('.resumo .cards .card span').allTextContents();
+  assert.deepEqual(await nomesResumo(), ['Visitas (sessões)', 'Visitantes únicos', 'Páginas abertas', 'Tempo por visita', 'Saíram na 1ª página', 'Conversões']);
+  await t.pg.click('.resumo button:text-is("Personalizar")');
+  await t.pg.uncheck('.escolha-resumo input[value="paginas"]'); await t.pg.check('.escolha-resumo input[value="lcp"]');
+  const metaResumo = await t.pg.locator('.escolha-resumo input[value^="meta:"]').first();
+  await metaResumo.check();
+  const escolhidos = await nomesResumo();
+  assert.ok(!escolhidos.includes('Páginas abertas') && escolhidos.includes('LCP (conteúdo principal aparece)') && escolhidos.length === 7, 'escolha vale na hora');
+  assert.equal(JSON.parse(await t.pg.evaluate(() => localStorage.getItem('tel-resumo:' + document.getElementById('projeto').value))).length, 7, 'salvo por site');
+  await t.pg.reload(); await t.pg.waitForSelector('.resumo .card');
+  assert.deepEqual(await nomesResumo(), escolhidos, 'volta igual depois de recarregar');
+  await t.pg.click('.resumo button:text-is("Personalizar")'); await t.pg.click('.escolha-resumo button:text-is("Voltar ao padrão")');
+  assert.equal((await nomesResumo()).length, 6);
+  assert.equal(await t.pg.locator('.escolha-resumo input:checked').count(), 6, 'caixas acompanham o padrão');
   await t.c.close();
 }
 // 7) celular: a Essencial cabe sem rolagem infinita (números, 5 fontes e metas)
@@ -364,6 +380,18 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   const altura = await pg.evaluate(() => document.documentElement.scrollHeight);
   assert.ok(altura < 844 * 3.5, `Essencial no celular tem ${altura}px de altura`);
   assert.equal(await pg.evaluate(() => document.documentElement.scrollWidth), 390, 'sem rolagem para o lado');
+  // topo em 2 linhas: site + ⋮, período + Filtros; o resto fica nas gavetas
+  assert.ok((await pg.locator('header').boundingBox()).height < 120, 'topo do celular cabe em 2 linhas');
+  assert.ok(!(await pg.locator('#atualizar').isVisible()) && !(await pg.locator('#f-fonte').isVisible()));
+  await pg.click('#menu summary');
+  assert.ok(await pg.locator('#atualizar').isVisible() && await pg.getByRole('button', { name: 'Como funciona' }).isVisible());
+  await pg.mouse.click(20, 600);
+  assert.ok(!(await pg.locator('#atualizar').isVisible()), 'tocar fora fecha a gaveta');
+  await pg.click('#filtros summary');
+  await pg.selectOption('#f-disp', 'celular'); await pg.waitForTimeout(150);
+  assert.equal(await pg.locator('#filtros summary').textContent(), 'Filtros (1)', 'mostra quantos filtros estão ligados');
+  await pg.keyboard.press('Escape');
+  assert.ok(!(await pg.locator('#f-disp').isVisible()), 'Esc fecha');
   await c.close();
 }
 // 8) formulário acionável: sugestão e comparação só com base mínima; recusa em português; tipo estranho não quebra
