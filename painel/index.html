@@ -128,6 +128,9 @@ th button.ordem::after{content:'↕';opacity:.35;font-size:11px}th[aria-sort=asc
 .grafico .dica-graf{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--linha);border-radius:8px;padding:6px 10px;font-size:13px;box-shadow:0 4px 16px #0002;white-space:nowrap;z-index:1}
 .legenda{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mut);margin:0 0 6px}.legenda i{display:inline-block;width:14px;height:0;border-top:2px solid;vertical-align:middle;margin-inline-end:6px}
 .selo{display:inline-block;margin:2px 6px 0 0;padding:0 6px;border-radius:6px;font-size:11px;font-weight:600;border:1px solid currentColor}
+.atencao{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px}
+.atencao li{display:grid;gap:4px;align-content:start;padding:10px 12px;border:1px solid var(--linha);border-inline-start:4px solid var(--z-med);border-radius:8px;font-size:14px}
+.atencao li.atencao-ruim{border-inline-start-color:var(--z-ruim)}.atencao li.vazio{border-inline-start-color:var(--z-bom)}.atencao a{color:var(--cor);font-size:13px}
 button:disabled{opacity:.65;cursor:default}
 [hidden]{display:none!important}
 header summary{list-style:none;cursor:pointer;background:var(--card);border:1px solid var(--linha);border-radius:8px;padding:6px 10px;white-space:nowrap;user-select:none}
@@ -369,10 +372,92 @@ function caixaGrafico(rotulo, svg) {
   return caixa;
 }
 // Escala "bonita" para o eixo: até n marcas em passos de 1, 2 ou 5 × 10^k.
-function marcasEixo(max, n = 4) {
+function marcasEixo(max, n = 5) {
   if (!(max > 0)) return [0, 1];
   const bruto = max / n, pot = 10 ** Math.floor(Math.log10(bruto)), passo = [1, 2, 5, 10].map((m) => m * pot).find((p) => p >= bruto);
   return Array.from({ length: Math.ceil(max / passo) + 1 }, (_, i) => i * passo);
+}
+// Volume × conversão das fontes: cada ponto é uma fonte (só com BASE ou mais visitas: taxa de 2 visitas não diz nada).
+// Linha tracejada = taxa do site inteiro. Acima dela converte melhor que a média; mais à direita, traz mais visitas.
+function graficoFontes(fontes, taxaSite, base) {
+  const pts = fontes.filter((f) => N(f.sessoes) >= base).sort((a, b) => N(b.sessoes) - N(a.sessoes)).slice(0, 10)
+    .map((f) => ({ f, x: N(f.sessoes), y: 100 * (N(f.conversoes) || 0) / N(f.sessoes) }));
+  if (pts.length < 2) return '';
+  const W = Math.max(300, Math.min(innerWidth, 1440) - 68), H = innerWidth < 600 ? 220 : 260, m = { e: 44, d: 16, t: 12, b: 34 }, pw = W - m.e - m.d, ph = H - m.t - m.b;
+  const tx = marcasEixo(Math.max(...pts.map((p) => p.x))), ty = marcasEixo(Math.max(taxaSite || 0, ...pts.map((p) => p.y)));
+  const X = (v) => m.e + v * pw / tx.at(-1), Y = (v) => m.t + ph - v * ph / ty.at(-1);
+  const nome = (p) => p.f.fonte === 'direto' ? T('direto', 'direct') : String(p.f.fonte);
+  const caixa = caixaGrafico(T('Fontes por volume de visitas e taxa de conversão', 'Sources by visit volume and conversion rate'), sv('svg', { viewBox: `0 0 ${W} ${H}` }));
+  const svg = caixa.firstChild;
+  svg.append(
+    ...ty.map((t) => [sv('line', { class: 'grade', x1: m.e, x2: W - m.d, y1: Y(t), y2: Y(t) }), sv('text', { class: 'eixo', x: m.e - 6, y: Y(t) + 4, 'text-anchor': 'end' }, num(t, 1) + '%')]).flat(),
+    ...tx.map((t, i) => sv('text', { class: 'eixo', x: X(t), y: m.t + ph + 16, 'text-anchor': i ? i === tx.length - 1 ? 'end' : 'middle' : 'start' }, num(t, 0))),
+    sv('text', { class: 'eixo', x: W - m.d, y: H - 2, 'text-anchor': 'end' }, T('visitas →', 'visits →')),
+    taxaSite != null && sv('line', { x1: m.e, x2: W - m.d, y1: Y(taxaSite), y2: Y(taxaSite), stroke: 'var(--neutro)', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }),
+    taxaSite != null && sv('text', { class: 'eixo', x: W - m.d, y: Y(taxaSite) - 5, 'text-anchor': 'end' }, T(`média do site ${num(taxaSite)}%`, `site average ${num(taxaSite)}%`)),
+    ...pts.map((p) => {
+      const g = sv('g', { tabindex: 0, role: 'img', 'aria-label': T(`${nome(p)}: ${num(p.x, 0)} visitas, ${num(p.y)}% de conversão`, `${nome(p)}: ${num(p.x, 0)} visits, ${num(p.y)}% conversion`) },
+        sv('circle', { cx: X(p.x), cy: Y(p.y), r: 12, fill: 'transparent' }),   // alvo maior que o ponto
+        sv('circle', { cx: X(p.x), cy: Y(p.y), r: 5, fill: 'var(--marca)', stroke: 'var(--card)', 'stroke-width': 2 }),
+        sv('text', { class: 'eixo', x: X(p.x) + (X(p.x) > W - 90 ? -9 : 9), y: Y(p.y) + 4, 'text-anchor': X(p.x) > W - 90 ? 'end' : 'start', style: 'fill:var(--tx)' }, nome(p)));
+      const ver = () => { const esc = svg.getBoundingClientRect().width / W;
+        caixa.mostrar(X(p.x) * esc, Y(p.y) * esc, nome(p), T(`${num(p.x, 0)} visitas`, `${num(p.x, 0)} visits`), T(`${num(p.f.conversoes, 0)} conversões (${num(p.y)}%)`, `${num(p.f.conversoes, 0)} conversions (${num(p.y)}%)`)); };
+      g.addEventListener('pointerenter', ver); g.addEventListener('focus', ver);
+      g.addEventListener('pointerleave', caixa.esconder); g.addEventListener('blur', caixa.esconder);
+      return g;
+    }));
+  return caixa;
+}
+// Visitas por dia: período atual (linha cheia) contra o anterior de mesma duração (tracejada), alinhados pelo dia do
+// período (1º dia com 1º dia). Dia sem visita não vem do banco: vira 0. O dia de hoje fica de fora (ainda incompleto,
+// pareceria uma queda). Menos de 3 dias não dá curva: nada.
+const DIA_MS = 864e5;
+const diaLocal = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(t));
+const somarDias = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+function graficoVisitas(r) {
+  const desde = Date.parse(r.desde), ate = Date.parse(r.ate);
+  if (!(ate > desde)) return '';
+  const hoje = diaLocal(Date.now()), ultimo = diaLocal(ate - 1);
+  const ini = diaLocal(desde), fim = ultimo === hoje ? somarDias(hoje, -1) : ultimo, dur = Math.round((ate - desde) / DIA_MS);
+  const n = Math.round((Date.parse(fim) - Date.parse(ini)) / DIA_MS) + 1;
+  if (n < 3) return '';
+  const ant0 = somarDias(ini, -dur), mapa = (lista) => new Map((lista || []).map((d) => [d.dia, N(d.sessoes) || 0]));
+  const mA = mapa(r.por_dia), mP = mapa(r.por_dia_anterior), temAnt = Array.isArray(r.por_dia_anterior);
+  const pts = Array.from({ length: n }, (_, i) => { const d = somarDias(ini, i), da = somarDias(ant0, i); return { d, da, v: mA.get(d) ?? 0, va: temAnt ? mP.get(da) ?? 0 : null }; });
+  // largura da caixa (main até 1440 px, menos as margens): 1 unidade do SVG = 1 px, e o texto fica no tamanho certo
+  const W = Math.max(300, Math.min(innerWidth, 1440) - 68), H = innerWidth < 600 ? 170 : 210, m = { e: 40, d: 10, t: 10, b: 24 }, pw = W - m.e - m.d, ph = H - m.t - m.b;
+  const ticks = marcasEixo(Math.max(1, ...pts.map((p) => Math.max(p.v, p.va || 0)))), top = ticks.at(-1);
+  const x = (i) => m.e + (n === 1 ? 0 : i * pw / (n - 1)), y = (v) => m.t + ph - v * ph / top;
+  const linha = (k) => pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join('');
+  const rotX = [0, Math.floor((n - 1) / 2), n - 1].map((i) => sv('text', { class: 'eixo', x: x(i), y: H - 6, 'text-anchor': i ? i === n - 1 ? 'end' : 'middle' : 'start' }, diaBR(pts[i].d).slice(0, 5)));
+  const mira = sv('line', { y1: m.t, y2: m.t + ph, stroke: 'var(--mut)', 'stroke-width': 1, visibility: 'hidden' });
+  const ponto = (cor) => sv('circle', { r: 4, fill: cor, stroke: 'var(--card)', 'stroke-width': 2, visibility: 'hidden' });
+  const pA = ponto('var(--marca)'), pP = ponto('var(--neutro)');
+  const svg = sv('svg', { viewBox: `0 0 ${W} ${H}` },
+    ticks.map((t) => [sv('line', { class: 'grade', x1: m.e, x2: W - m.d, y1: y(t), y2: y(t) }), sv('text', { class: 'eixo', x: m.e - 6, y: y(t) + 4, 'text-anchor': 'end' }, num(t, 0))]),
+    rotX,
+    sv('path', { d: `${linha('v')}L${x(n - 1)},${y(0)}L${x(0)},${y(0)}Z`, fill: 'var(--marca)', 'fill-opacity': 0.1 }),
+    temAnt && sv('path', { d: linha('va'), fill: 'none', stroke: 'var(--neutro)', 'stroke-width': 2, 'stroke-dasharray': '5 4', 'stroke-linejoin': 'round' }),
+    sv('path', { d: linha('v'), fill: 'none', stroke: 'var(--marca)', 'stroke-width': 2, 'stroke-linejoin': 'round' }),
+    mira, pP, pA);
+  const total = pts.reduce((t, p) => t + p.v, 0), totalAnt = temAnt ? pts.reduce((t, p) => t + p.va, 0) : null;
+  const caixa = caixaGrafico(T(`Visitas por dia de ${diaBR(ini)} a ${diaBR(fim)}: ${num(total, 0)} no total`, `Visits by day from ${diaBR(ini)} to ${diaBR(fim)}: ${num(total, 0)} in total`) +
+    (totalAnt != null ? T(`; ${num(totalAnt, 0)} no período anterior.`, `; ${num(totalAnt, 0)} in the previous period.`) : '.'), svg);
+  const mostrar = (ev) => {
+    const caixaSvg = svg.getBoundingClientRect(), esc = W / caixaSvg.width;
+    const i = Math.max(0, Math.min(n - 1, Math.round(((ev.clientX - caixaSvg.left) * esc - m.e) / (pw / (n - 1)))));
+    const p = pts[i];
+    for (const [el, cx, cy] of [[mira, x(i), null], [pA, x(i), y(p.v)], [pP, x(i), temAnt ? y(p.va) : null]]) {
+      if (el === mira) { el.setAttribute('x1', cx); el.setAttribute('x2', cx); el.setAttribute('visibility', 'visible'); continue; }
+      el.setAttribute('cx', cx); if (cy != null) { el.setAttribute('cy', cy); el.setAttribute('visibility', 'visible'); }
+    }
+    caixa.mostrar(x(i) / esc, y(p.v) / esc, diaBR(p.d), T(`${num(p.v, 0)} visitas`, `${num(p.v, 0)} visits`),
+      ...(temAnt ? [T(`anterior (${diaBR(p.da).slice(0, 5)}): ${num(p.va, 0)}`, `previous (${diaBR(p.da).slice(0, 5)}): ${num(p.va, 0)}`)] : []));
+  };
+  svg.addEventListener('pointermove', mostrar);
+  svg.addEventListener('pointerleave', () => { caixa.esconder(); for (const el of [mira, pA, pP]) el.setAttribute('visibility', 'hidden'); });
+  return [h('div', { className: 'legenda' }, h('span', null, h('i', { style: 'border-color:var(--marca)' }), T('Período atual', 'Current period')),
+    temAnt && h('span', null, h('i', { style: 'border-top-style:dashed;border-color:var(--neutro)' }), T('Período anterior', 'Previous period'))), caixa];
 }
 
 async function pedir(qs, opcoes = {}) {
@@ -382,6 +467,23 @@ async function pedir(qs, opcoes = {}) {
     if (qs.includes('negocios=1')) return opcoes.method === 'POST' ? { gravados: 0, sem_mudanca: 0, rejeitados: [] } : structuredClone(REL.negocios_demo);
     return qs.includes('projeto=') ? REL : [{ id: 'demo', nome: T('exemplo.com.br', 'example.com'), sessoes: REL.resumo.sessoes }];
   }
+  // GET de campanhas: a Essencial (pontos de atenção) e a aba Campanhas usam a mesma resposta; carregar() e salvar limpam
+  if (qs.includes('campanhas=1') && !opcoes.method) {
+    if (!cacheCampanhas.has(qs)) cacheCampanhas.set(qs, pedirRede(qs, opcoes).catch((e) => { cacheCampanhas.delete(qs); throw e; }));
+    return cacheCampanhas.get(qs).then((d) => { MOEDA = d?.moeda || 'BRL'; return structuredClone(d); });
+  }
+  return pedirRede(qs, opcoes);
+}
+const cacheCampanhas = new Map();
+// Mesmo endereço que a aba Campanhas pede: período personalizado em datas puras (dias de São Paulo).
+function qsCampanhas(projeto, per) {
+  if ($('dias').value === 'p') {
+    const fim = new Date($('ate').value + 'T12:00:00Z'); fim.setUTCDate(fim.getUTCDate() + 1);
+    per = `desde=${$('desde').value}&ate=${fim.toISOString().slice(0, 10)}`;
+  }
+  return `?projeto=${encodeURIComponent(projeto)}&campanhas=1&${per}&visao=${visaoCamp}&toque=${toqueCamp}`;
+}
+async function pedirRede(qs, opcoes) {
   const r = await fetch(`${API}${qs}`, { ...opcoes, headers: { 'x-chave': chave, ...(EN ? { 'x-idioma': 'en' } : {}), ...opcoes.headers } }).catch((e) => {
     if (PERGUNTAR) { mostrarEntrar(T('Não consegui falar com esse endereço. Confira o endereço do projeto.', 'Could not reach this address. Check the project URL.')); throw new Error('chave'); }
     throw e;
@@ -523,6 +625,7 @@ let seq = 0;
 async function carregar() {
   const projeto = $('projeto').value, per = periodo(), n = ++seq;
   contarFiltros();
+  cacheCampanhas.clear();
   gravar('tel-prefs', JSON.stringify(prefs = {
     projeto, dias: $('dias').value, desde: $('desde').value, ate: $('ate').value,
     caminho: $('f-caminho').value, fonte: $('f-fonte').value, disp: $('f-disp').value, idioma
@@ -616,6 +719,54 @@ async function carregar() {
       h('button', { type: 'button', className: 'link', onclick: () => { gravar('tel-passos', '1'); caixa.remove(); } }, T('Dispensar', 'Dismiss')));
     return caixa;
   };
+  // Pontos de atenção: o que o próprio relatório já aponta, com o caminho para investigar. Só com base mínima (BASE),
+  // para não alarmar com 3 visitas. Campanha com investimento e nenhum contato chega depois (outra consulta, a mesma da aba).
+  const pontosAtencao = () => {
+    const itens = [];   // [nível: ruim|med, título, texto, aba]
+    const nomeDaAba = (id) => { const a = ABAS.find(([x]) => x === id); return T(a[1], a[2]); };
+    if (pior > 0) {
+      const de = funil[pior - 1], para = funil[pior], perdidos = (N(de.sessoes) || 0) - (N(para.sessoes) || 0);
+      if (N(de.sessoes) >= BASE && perdidos > 0) itens.push(['med', T(`Maior queda no funil: ${de.etapa} → ${para.etapa}`, `Largest funnel drop: ${de.etapa} → ${para.etapa}`),
+        T(`${num(perdidos, 0)} visitas não avançaram (${pctCurto(perdidos, de.sessoes)} da etapa).`, `${num(perdidos, 0)} visits did not continue (${pctCurto(perdidos, de.sessoes)} of the step).`), 'conversao']);
+    }
+    const comBase = L('campos').filter((c) => N(c.chegaram) >= BASE);
+    const piorou = comBase.map((c) => { const b = L('campos_anterior').find((x) => x.caminho === c.caminho && x.campo === c.campo);
+      return [c, b && N(b.chegaram) >= BASE ? abandono(c) - abandono(b) : null]; }).filter(([, d]) => d >= 5).sort((x, y) => y[1] - x[1])[0];
+    const campoPior = [...comBase].sort((x, y) => abandono(y) - abandono(x))[0];
+    if (piorou) itens.push(['ruim', T(`Formulário: "${piorou[0].campo}" piorou`, `Form: "${piorou[0].campo}" got worse`),
+      T(`${pctCurto(piorou[0].pararam, piorou[0].chegaram)} param nesse campo (${caminhoNome(piorou[0].caminho)}), ${num(piorou[1])} p.p. a mais que no período anterior.`,
+        `${pctCurto(piorou[0].pararam, piorou[0].chegaram)} stop at this field (${caminhoNome(piorou[0].caminho)}), ${num(piorou[1])} pp more than in the previous period.`), 'conversao']);
+    else if (campoPior && abandono(campoPior) >= 20) itens.push(['med', T(`Formulário: muita gente para em "${campoPior.campo}"`, `Form: many visitors stop at "${campoPior.campo}"`),
+      T(`${pct(campoPior.pararam, campoPior.chegaram)} de quem chega nesse campo (${caminhoNome(campoPior.caminho)}).`, `${pct(campoPior.pararam, campoPior.chegaram)} of visitors who reach this field (${caminhoNome(campoPior.caminho)}).`), 'conversao']);
+    for (const [k, nome, bom, ruim, fmt, ref] of [['lcp_p75_ms', 'LCP', 2500, 4000, ms, T('bom até 2,5 s', 'good up to 2.5 s')], ['inp_p75_ms', 'INP', 200, 500, ms, T('bom até 200 ms', 'good up to 200 ms')]]) {
+      const pg = L('paginas').filter((x) => N(x.sessoes) >= BASE && N(x[k]) > bom).sort((x, y) => N(y[k]) - N(x[k]))[0];
+      if (pg) itens.push([N(pg[k]) > ruim ? 'ruim' : 'med', T(`Página lenta: ${caminhoNome(pg.caminho)}`, `Slow page: ${caminhoNome(pg.caminho)}`),
+        T(`${nome} de ${fmt(pg[k])} no p75 (${ref}).`, `${nome} of ${fmt(pg[k])} at p75 (${ref}).`), 'qualidade']);
+    }
+    const erros = [...L('erros')].sort((x, y) => N(y.vezes) - N(x.vezes)), nErros = erros.reduce((t, e) => t + (N(e.vezes) || 0), 0);
+    if (nErros > 0) itens.push([nErros >= 10 ? 'ruim' : 'med', T(`Erros no site: ${num(nErros, 0)} no período`, `Site errors: ${num(nErros, 0)} in this period`),
+      T(`O mais comum: "${String(erros[0].mensagem).slice(0, 80)}" (${num(erros[0].vezes, 0)} vezes em ${caminhoNome(erros[0].caminho)}).`, `Most common: "${String(erros[0].mensagem).slice(0, 80)}" (${num(erros[0].vezes, 0)} times on ${caminhoNome(erros[0].caminho)}).`), 'qualidade']);
+    if (N(s.sessoes) >= BASE && N(a.sessoes) >= BASE && taxaConv(s) - taxaConv(a) <= -0.5) itens.push(['med', T('A taxa de conversão caiu', 'Conversion rate dropped'),
+      T(`${pctCurto(s.conversoes, s.sessoes)} agora contra ${pctCurto(a.conversoes, a.sessoes)} no período anterior (${num(taxaConv(a) - taxaConv(s))} p.p. a menos).`, `${pctCurto(s.conversoes, s.sessoes)} now versus ${pctCurto(a.conversoes, a.sessoes)} in the previous period (${num(taxaConv(a) - taxaConv(s))} pp lower).`), 'origem']);
+    const lista = h('ul', { className: 'atencao' });
+    let todos = false;   // 3 de cara (o celular não vira rolagem infinita); "Ver todos" mostra o resto
+    const mais = h('button', { type: 'button', className: 'link', hidden: true, onclick: () => { todos = true; pintar(); } });
+    const pintar = () => { mais.hidden = todos || itens.length <= 3; mais.textContent = T(`Ver todos (${itens.length})`, `Show all (${itens.length})`);
+      lista.replaceChildren(...(itens.length ? [...itens].sort((x, y) => (x[0] === 'ruim' ? 0 : 1) - (y[0] === 'ruim' ? 0 : 1)).slice(0, todos ? 8 : 3)
+      .map(([nivel, titulo, texto, aba]) => h('li', { className: 'atencao-' + nivel },
+        h('strong', null, h('span', { className: nivel, title: FAIXA_TXT[nivel] }, FAIXA_ICONE[nivel] + ' '), titulo), h('span', null, texto),
+        h('a', { href: '#' + aba }, T('Investigar em ', 'Investigate in ') + nomeDaAba(aba) + ' →')))
+      : [h('li', { className: 'vazio' }, T(`Nada fora do normal no período (só avisa com ${BASE} ou mais na base).`, `Nothing unusual in this period (alerts need at least ${BASE} observations).`))])); };
+    pintar();
+    pedir(qsCampanhas(projeto, per)).then((d) => {
+      if (n !== seq) return;
+      for (const c of (d?.campanhas || []).filter((c) => N(c.investimento) > 0 && !N(c.contatos)))
+        itens.push(['ruim', T(`Campanha sem contatos: ${c.nome}`, `Campaign with no contacts: ${c.nome}`),
+          T(`${moeda(c.investimento)} investidos e nenhum contato no período.`, `${moeda(c.investimento)} spent and no contacts in this period.`), 'campanhas']);
+      pintar();
+    }).catch(() => {});   // sem permissão ou sem campanhas: só não mostra esse ponto
+    return bloco(T('Pontos de atenção', 'Points of attention'), T('O que os números do período apontam, do mais grave para o menos grave.', 'What this period\'s numbers point to, most serious first.'), lista, mais);
+  };
   // Resumo: a pessoa escolhe os números que acompanha (salvo por site, só neste navegador). Padrão: os 6 de sempre.
   const numerosResumo = [
     ['visitas', T('Visitas (sessões)', 'Visits (sessions)'), () => card(T('Visitas (sessões)', 'Visits (sessions)'), num(s.sessoes, 0), variacao(s.sessoes, a.sessoes))],
@@ -630,6 +781,12 @@ async function carregar() {
     ['cls', 'CLS', () => vit(T('CLS (a página "pula")', 'CLS (page shift)'), v.cls_p75, num(v.cls_p75, 3), 0.1, 0.25)],
     ['erros', T('Erros no site', 'Site errors'), () => card(T('Erros no site', 'Site errors'), num(L('erros').reduce((t, e) => t + (N(e.vezes) || 0), 0), 0), h('small', null, T('JavaScript e arquivos que não carregaram', 'JavaScript and files that failed to load')))],
     ...L('goals').map((g) => ['meta:' + g.nome, T(`Meta: ${g.nome}`, `Goal: ${g.nome}`), () => card(g.nome, num(g.sessoes, 0), h('small', null, T(`${pct(g.sessoes, s.sessoes)} das visitas`, `${pct(g.sessoes, s.sessoes)} of visits`)))])];
+  // Coleta desligada não é zero: o cartão diz por que está vazio
+  const desligada = (id) => cfg[id] === false && h('small', { className: 'med' }, T('◐ coleta desligada nas configurações', '◐ collection turned off in settings'));
+  for (const [id, cfgId] of [['visitantes', 'visitante_dia'], ['tempo', 'tempo'], ['erros', 'erros']]) {
+    const item = numerosResumo.find(([x]) => x === id), f = item[2];
+    item[2] = () => { const c = f(), d = desligada(cfgId); if (d) c.append(d); return c; };
+  }
   const PADRAO_RESUMO = ['visitas', 'visitantes', 'paginas', 'tempo', 'saida', 'conversoes'];
   const resumo = () => {
     const chaveResumo = 'tel-resumo:' + projeto;
@@ -657,6 +814,8 @@ async function carregar() {
       passos(),
       resumo(),
       h('p', { className: 'dica' }, T('Visita = uma aba aberta no site (sessão). Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo); "—" = sem dado (coletado antes da versão 2). Variação: comparada ao período anterior de mesma duração. Porcentagens vêm com o n: "~" = menos de 30 na base, trate como pista.', 'A visit is one open browser tab on the site (session). Unique visitors are the daily sum of distinct people (without cookies, the same person on different days is counted again); "—" = no data (collected before version 2). Change is compared with the previous period of the same length. Percentages include the sample size: "~" means fewer than 30 observations, so treat it as a hint.')),
+      (() => { const g = graficoVisitas(r); return g && bloco(T('Evolução das visitas', 'Visits over time'), T('Visitas por dia, comparadas com o período anterior de mesma duração (dia 1 com dia 1), até ontem: hoje ainda está incompleto. A tabela fica em Origem e público.', 'Visits by day compared with the previous period of the same length (day 1 with day 1), through yesterday: today is still incomplete. The table is in Traffic & audience.'), g); })(),
+      pontosAtencao(),
       // só aparece com "Reconhecer quem volta" ligado nas configurações e gente que consentiu
       !r.pessoas ? '' : bloco(T('Quem volta', 'Returning visitors'), T('Só visitas de quem aceitou ser reconhecido (Configurações → Reconhecer quem volta + Telemetria.consentir()).', 'Only visits from people who agreed to be recognized (Settings → Recognize returning visitors + Telemetria.consentir()).'), null,
         h('div', { className: 'cards' },
@@ -676,6 +835,9 @@ async function carregar() {
         avisoDireto(), tabela(L('fontes'), [[T('Fonte', 'Source'), (f) => linkFiltro('fonte', f.fonte)], [T('Meio', 'Medium'), (f) => meioNome(f.meio)], ['', (f) => barra(f.sessoes, maxFonte)],
           [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('Visitantes', 'Visitors'), (f) => num(f.visitantes, 0), 1], [T('Conversões', 'Conversions'), (f) => num(f.conversoes, 0), 1],
           [T('Taxa', 'Rate'), (f) => pct(f.conversoes, f.sessoes), 1], [T('Valor', 'Value'), (f) => num(valorFonte(f), 2), 1]])),
+      (() => { const g = graficoFontes(L('fontes'), taxaConv(s), BASE); return g && bloco(T('Volume × conversão', 'Volume × conversion'),
+        T(`Cada ponto é uma fonte com ${BASE} visitas ou mais. Acima da linha tracejada, converte melhor que a média do site; mais à direita, traz mais visitas. Fonte pequena e acima da linha: vale testar mais verba ali.`,
+          `Each point is a source with at least ${BASE} visits. Above the dashed line it converts better than the site average; further right, it brings more visits. A small source above the line may be worth more investment.`), g); })(),
       h('div', { className: 'duas' },
         bloco(T('Campanhas', 'Campaigns'), T('Links com utm_campaign.', 'Links with utm_campaign.'),
           tabela(L('campanhas'), [[T('Campanha', 'Campaign'), (c) => c.campanha], [T('Fonte', 'Source'), (c) => c.fonte], [T('Visitas', 'Visits'), (c) => num(c.sessoes, 0), 1],
@@ -750,11 +912,11 @@ async function carregar() {
         mapaCalor(r))]
   };
   const feitas = {};
-  invalidarCampanhas = () => { delete feitas.campanhas; if (abaAtual() === 'campanhas') desenhar(); };
+  invalidarCampanhas = () => { cacheCampanhas.clear(); delete feitas.campanhas; if (abaAtual() === 'campanhas') desenhar(); };
   desenhar = () => {
     const aba = abaAtual();
     // Campanhas mostra o projeto inteiro: os filtros de página, fonte e aparelho não valem lá (ficam desativados)
-    for (const f of FILTROS) $('f-' + f).disabled = aba === 'campanhas';
+    for (const f of FILTROS) { $('f-' + f).disabled = aba === 'campanhas'; $('f-' + f).title = aba === 'campanhas' ? T('Não vale na aba Campanhas: ela mostra o projeto inteiro.', 'Does not apply on the Campaigns tab: it shows the whole project.') : ''; }
     for (const link of $('abas').querySelectorAll('a')) link.setAttribute('aria-current', link.hash === '#' + aba ? 'page' : 'false');
     $('abas').hidden = false;
     relatorio.replaceChildren(
@@ -1020,6 +1182,8 @@ function gerarDemo() {
     const s = Math.round((d.getDay() % 6 ? 290 : 190) * (0.85 + rnd() * 0.3) * (1 + i / 120));
     return { dia: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, sessoes: s, visitantes: Math.round(s * 0.82) };
   });
+  const por_dia_anterior = por_dia.map((d, i) => { const a = new Date(hoje); a.setDate(a.getDate() - 60 + i);
+    return { dia: dataIso(a), sessoes: Math.round(d.sessoes * (0.8 + rnd() * 0.16)), visitantes: Math.round(d.visitantes * 0.88) }; });
   const sessoes = por_dia.reduce((t, d) => t + d.sessoes, 0), visitantes = por_dia.reduce((t, d) => t + d.visitantes, 0);
   const iso = (dias, hora) => { const d = new Date(); d.setDate(d.getDate() - dias); d.setHours(hora, 12); return d.toISOString(); };
   return {
@@ -1029,7 +1193,7 @@ function gerarDemo() {
     pessoas: { pessoas: 1210, voltaram: 302, visitas_reconhecidas: 1640 },
     anterior: { sessoes: Math.round(sessoes * 0.88), visualizacoes: Math.round(sessoes * 2.4), visitantes: Math.round(visitantes * 0.9), paginas_por_sessao: 2.4, tempo_medio_sessao_s: 151,
       tempo_medio_pagina_s: 58, sairam_na_primeira_pagina: Math.round(sessoes * 0.88 * 0.42), conversoes: 171, taxa_conversao: 171 / (sessoes * 0.88) * 100 },
-    por_dia,
+    por_dia, por_dia_anterior,
     fontes: [
       { fonte: 'google', meio: 'busca', sessoes: 3100, visitantes: 2650, conversoes: 74 }, { fonte: 'direto', meio: 'direto', sessoes: 2200, visitantes: 1700, conversoes: 52 },
       { fonte: 'instagram', meio: 'social', sessoes: 1250, visitantes: 1120, conversoes: 31 }, { fonte: 'newsletter', meio: 'email', sessoes: 420, visitantes: 330, conversoes: 24 },

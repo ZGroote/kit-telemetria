@@ -201,7 +201,7 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt
   });
   const pg = await c.newPage();
   await pg.goto(url);
-  return { c, pg, pedidos, ultimo: () => pedidos.at(-1), definirCampanhas: (v) => { campanhasRoi = v; }, definirNegocios: (v) => { negociosLista = v; }, atrib: () => atrib };
+  return { c, pg, pedidos, ultimo: () => pedidos.filter((p) => !(p.metodo === 'GET' && p.params.campanhas === '1')).at(-1), definirCampanhas: (v) => { campanhasRoi = v; }, definirNegocios: (v) => { negociosLista = v; }, atrib: () => atrib };
 }
 const entrar = async (pg, servidor = 'abc123', chave = 'k1') => {
   await pg.fill('#servidor', servidor); await pg.fill('#chave', chave); await pg.click('#entrar button');
@@ -382,7 +382,8 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   const pg = await c.newPage();
   await pg.goto(PAINEL + '?demo'); await pg.waitForTimeout(300);
   const altura = await pg.evaluate(() => document.documentElement.scrollHeight);
-  assert.ok(altura < 844 * 3.5, `Essencial no celular tem ${altura}px de altura`);
+  // números, gráfico, 3 pontos de atenção, 5 fontes e metas: cabe em menos de 4 telas
+  assert.ok(altura < 844 * 3.8, `Essencial no celular tem ${altura}px de altura`);
   assert.equal(await pg.evaluate(() => document.documentElement.scrollWidth), 390, 'sem rolagem para o lado');
   // topo em 2 linhas: site + ⋮, período + Filtros; o resto fica nas gavetas
   assert.ok((await pg.locator('header').boundingBox()).height < 120, 'topo do celular cabe em 2 linhas');
@@ -397,6 +398,56 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await pg.keyboard.press('Escape');
   assert.ok(!(await pg.locator('#f-disp').isVisible()), 'Esc fecha');
   await c.close();
+}
+// 7b) Essencial redesenhada: gráfico das visitas contra o período anterior, pontos de atenção (com a campanha sem
+//     contato vinda da mesma consulta da aba Campanhas, sem buscar de novo), taxas em p.p., tabela ordenável,
+//     volume × conversão em Origem, filtros explicados na aba Campanhas e coleta desligada que não parece zero
+{
+  const t = await abrir(); await entrar(t.pg);
+  assert.ok((await titulos(t.pg)).includes('Evolução das visitas') && (await titulos(t.pg)).includes('Pontos de atenção'));
+  const graf = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Evolução das visitas$/ }) });
+  assert.match(await graf.locator('.legenda').textContent(), /Período atual.*Período anterior/);
+  assert.equal(await graf.locator('svg path').count(), 3, 'área, linha atual e linha anterior');
+  assert.match(await graf.locator('svg').getAttribute('aria-label'), /no total.*no período anterior/);
+  await graf.locator('svg').scrollIntoViewIfNeeded();
+  const caixaSvg = await graf.locator('svg').boundingBox();
+  await t.pg.mouse.move(caixaSvg.x + caixaSvg.width / 2, caixaSvg.y + caixaSvg.height / 2);
+  assert.match(await graf.locator('.dica-graf').textContent(), /\d+ visitas.*anterior/, 'dica no mouse com o dia e o anterior');
+  const atencao = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Pontos de atenção$/ }) });
+  assert.equal(await atencao.locator('li').count(), 3, 'três de cara');
+  assert.match(await atencao.locator('li').first().textContent(), /✕/, 'o mais grave primeiro, com ícone além da cor');
+  await atencao.getByText(/^Ver todos/).click();
+  const todos = await atencao.locator('li').allTextContents();
+  assert.ok(todos.some((x) => /Maior queda no funil/.test(x)) && todos.some((x) => /Página lenta/.test(x)) && todos.some((x) => /Erros no site/.test(x)));
+  const pedidosCamp = t.pedidos.filter((p) => p.params.campanhas === '1').length;
+  assert.equal(pedidosCamp, 1, 'a Essencial consulta as campanhas uma vez');
+  // a taxa de saída compara em pontos percentuais
+  const saida = await t.pg.locator('.resumo .card', { hasText: 'Saíram na 1ª página' }).textContent();
+  assert.match(saida, /[▲▼] [\d,]+ p\.p\./);
+  // tabela ordenável: Visitas do maior para o menor, de novo inverte; o "—" fica no fim
+  await aba(t.pg, 'Origem e público');
+  const fontes = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Fontes$/ }) });
+  const primeira = () => fontes.locator('tbody tr').first().locator('td').first().textContent();
+  await fontes.locator('th button', { hasText: 'Visitas' }).first().click();
+  assert.equal(await primeira(), 'google');
+  assert.equal(await fontes.locator('th', { hasText: 'Visitas' }).first().getAttribute('aria-sort'), 'descending');
+  await fontes.locator('th button', { hasText: 'Visitas' }).first().click();
+  assert.match(await primeira(), /HYPERLINK/, 'a menor primeiro');
+  await fontes.locator('th button', { hasText: 'Valor' }).click();
+  assert.equal(await fontes.locator('tbody tr').last().locator('td').last().textContent(), '—', 'sem valor vai para o fim');
+  const vc = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Volume × conversão$/ }) });
+  assert.equal(await vc.locator('svg g[role=img]').count(), 7, 'só fontes com 30 visitas ou mais');
+  await vc.locator('svg g[role=img]', { hasText: 'newsletter' }).hover();
+  assert.match(await vc.locator('.dica-graf').textContent(), /newsletter.*420 visitas.*24 conversões/);
+  // nenhuma campanha nova pedida ao abrir a aba Campanhas: usa a resposta guardada
+  await aba(t.pg, 'Campanhas');
+  assert.equal(t.pedidos.filter((p) => p.params.campanhas === '1').length, pedidosCamp, 'aba Campanhas reaproveita a consulta');
+  assert.match(await t.pg.getAttribute('#f-fonte', 'title'), /Não vale na aba Campanhas/);
+  await t.c.close();
+  const antes = REL.config; REL.config = { visitante_dia: false };
+  const t2 = await abrir(); await entrar(t2.pg);
+  assert.match(await t2.pg.locator('.resumo .card', { hasText: 'Visitantes únicos' }).textContent(), /coleta desligada/);
+  await t2.c.close(); REL.config = antes;
 }
 // 8) formulário acionável: sugestão e comparação só com base mínima; recusa em português; tipo estranho não quebra
 {
