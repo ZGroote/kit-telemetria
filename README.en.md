@@ -4,7 +4,7 @@
 
 > **1-click live demo:** [https://zgroote.github.io/kit-telemetria/](https://zgroote.github.io/kit-telemetria/) — full dashboard with mock data, nothing to install *(offline: `painel/index.html?demo`)*.
 
-[![Essential tab of the dashboard: visits, visitors, duration, conversions, returning users, and top sources](docs/painel.png)](https://zgroote.github.io/kit-telemetria/)
+[![Essential tab of the dashboard: summary with changes, visits by day against the previous period, and points of attention](docs/painel.png)](https://zgroote.github.io/kit-telemetria/)
 
 - **Real privacy:** no cookies, no IP stored, and no personal data by default.
 - **Conversion and forms:** shows where people drop off across funnel steps and individual form fields.
@@ -31,11 +31,11 @@
 
 <table>
   <tr>
-    <td width="68%"><img src="docs/painel-origem.png" alt="Sources with value, campaigns, and landing pages"></td>
+    <td width="68%"><img src="docs/painel-origem.png" alt="Volume × conversion: each source by visits and conversion rate, with the site average"></td>
     <td rowspan="2"><img src="docs/painel-celular.png" alt="Mobile dashboard"></td>
   </tr>
   <tr>
-    <td><img src="docs/painel-funil.png" alt="Funnel showing the step with the biggest drop-off"></td>
+    <td><img src="docs/painel-funil.png" alt="Funnel with the drop between steps and the largest drop marked"></td>
   </tr>
 </table>
 

@@ -4,7 +4,7 @@
 
 > **Demonstração em 1 clique:** [https://zgroote.github.io/kit-telemetria/](https://zgroote.github.io/kit-telemetria/) — painel completo com dados fictícios, sem instalar nada *(offline: `painel/index.html?demo`)*.
 
-[![Aba Essencial do painel: visitas, visitantes, tempo, conversões, quem volta e principais fontes](docs/painel.png)](https://zgroote.github.io/kit-telemetria/)
+[![Aba Essencial do painel: resumo com a variação, gráfico das visitas por dia contra o período anterior e pontos de atenção](docs/painel.png)](https://zgroote.github.io/kit-telemetria/)
 
 - **Privacidade de verdade:** sem cookies, sem guardar IP e sem dado pessoal por padrão (ver [Privacidade](#7-privacidade-lgpd--gdpr)).
 - **Conversão e formulário:** mostra onde as pessoas desistem, tanto no funil quanto em cada campo do formulário.
@@ -38,11 +38,11 @@
 
 <table>
   <tr>
-    <td width="68%"><img src="docs/painel-origem.png" alt="Fontes com valor, campanhas e páginas de entrada"></td>
+    <td width="68%"><img src="docs/painel-origem.png" alt="Volume × conversão: cada fonte por visitas e taxa de conversão, com a média do site"></td>
     <td rowspan="2"><img src="docs/painel-celular.png" alt="Painel no celular"></td>
   </tr>
   <tr>
-    <td><img src="docs/painel-funil.png" alt="Funil mostrando a etapa de maior queda"></td>
+    <td><img src="docs/painel-funil.png" alt="Funil com a perda entre os passos e a maior queda marcada"></td>
   </tr>
 </table>
 
