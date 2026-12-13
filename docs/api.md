@@ -83,10 +83,10 @@ medições ficam nesse valor ou melhor. Tempos em segundos (`_s`) ou milissegund
 | `campanhas` | `campanha`, `fonte`, `sessoes`, `conversoes`. |
 | `entradas` | `entrada` (página por onde a visita entrou), `sessoes`, `conversoes`. |
 | `dispositivos` | `dispositivo`, `sistema`, `navegador`, `sessoes`. |
-| `por_aparelho` | `dispositivo`, `rede`, `sessoes`, `conversoes`, `lcp_p75_ms`, `inp_p75_ms`, `cls_p75`, `amostras`. |
+| `por_aparelho` | `dispositivo`, `rede`, `sessoes`, `conversoes`, `lcp_p75_ms`, `inp_p75_ms`, `cls_p75`, `amostras_lcp`, `amostras_inp`, `amostras_cls` (medições de cada indicador) e `amostras` (= `amostras_lcp`, para painéis antigos). |
 | `localidade` | `fuso`, `idioma`, `sessoes`, `conversoes`. |
-| `paginas` | `caminho`, `visualizacoes`, `sessoes`, `visitantes`, `tempo_medio_s`, `rolagem_media` (%), `saidas`, `taxa_saida` (%), `lcp_p75_ms`, `inp_p75_ms`, `cls_p75`, `carga_p75_ms`. |
-| `vitals` | `lcp_p75_ms`, `inp_p75_ms`, `cls_p75` do site todo e `amostras`. |
+| `paginas` | `caminho`, `visualizacoes`, `sessoes`, `visitantes`, `tempo_medio_s`, `rolagem_media` (%), `saidas`, `taxa_saida` (%), `lcp_p75_ms`, `inp_p75_ms`, `cls_p75`, `carga_p75_ms`, `amostras_lcp`, `amostras_inp`, `amostras_cls`. |
+| `vitals` | `lcp_p75_ms`, `inp_p75_ms`, `cls_p75` do site todo; `amostras_lcp`, `amostras_inp`, `amostras_cls` (o INP só existe com toque ou clique, então costuma ter menos) e `amostras` (= `amostras_lcp`). |
 | `secoes` | `caminho`, `secao`, `viram`, `aberturas`, `alcance` (%), `tempo_medio_s`. |
 | `cliques` | `caminho`, `alvo` (texto do botão ou link), `destino` (domínio, nos links), `cliques`, `sessoes`. Os 100 mais clicados. |
 | `nunca_clicados` | `caminho`, `alvo`: apareceram na tela e ninguém clicou. |

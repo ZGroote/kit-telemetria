@@ -681,6 +681,15 @@ assert.deepEqual(pe, { pessoas: 3, voltaram: 2, visitas_reconhecidas: 4 });
 await assert.rejects(db.query(`insert into eventos (projeto, sessao, tipo, caminho) values ('teste','x','inventado','/')`), 'tipo desconhecido recusado');
 assert.deepEqual((await um(`select config from projetos where id = 'teste'`)).config, {}, 'config começa vazia = padrão');
 assert.deepEqual((await um(`select origens from projetos where id = 'teste'`)).origens, ['https://teste.invalid'], 'projeto teste fechado');
+// Web Vitals: cada indicador conta as próprias medições (página sem toque/clique tem LCP e CLS, mas não INP)
+const am = (x) => [x.amostras_lcp, x.amostras_inp, x.amostras_cls].map(Number), antes = am((await rel()).vitals);
+await ins('v2sessao01', 'pv2a000002', 'tempo', '/precos', { ativo_s: 5, lcp: 900, cls: 0 });
+const rv = await rel();
+assert.deepEqual(am(rv.vitals), [antes[0] + 1, antes[1], antes[2] + 1], 'amostras de cada indicador');
+assert.equal(+rv.vitals.amostras, +rv.vitals.amostras_lcp, '"amostras" antigo continua = LCP');
+const pp = rv.paginas.find((p) => p.caminho === '/precos');
+assert.deepEqual(am(pp), [1, 0, 1], 'por página');
+assert.ok(rv.por_aparelho.every((x) => x.amostras_inp != null && +x.amostras_inp <= +x.amostras_lcp), 'por aparelho');
 // o IP nunca fica no banco: depois de tudo acima, nenhuma linha de nenhuma tabela contém os IPs usados
 const tabelas = (await db.query(`select tablename from pg_tables where schemaname = 'public'`)).rows.map((t) => t.tablename);
 for (const t of tabelas) for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4.4.4', '9.9.9.9'])

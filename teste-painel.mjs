@@ -578,12 +578,32 @@ for (const largura of [390, 1280]) {
   assert.match(await atr.nth(0).textContent(), /53,3%.*cartao.*n = 300.*Maior abandono/, 'pior primeiro');
   assert.match(await atr.nth(1).textContent(), /29,8%.*telefone.*antes: 22,1%.*▲ 7,7 p\.p\..*Piorou/, 'piorou 5 p.p. ou mais');
   assert.ok(!(await atr.nth(2).textContent()).includes('Piorou'), 'subir 2,6 p.p. não é "piorou"');
+  // outras ordens: mais pessoas perdidas e maior piora
+  const ordemAtr = t.pg.locator('.cv-ordem select');
+  await ordemAtr.selectOption('perda');
+  const maisPerdas = [...REL.campos].filter((c) => +c.chegaram >= 30).sort((x, y) => y.pararam - x.pararam)[0].campo;
+  assert.ok((await atr.nth(0).textContent()).includes(maisPerdas), 'mais pessoas perdidas primeiro');
+  assert.equal(await atr.count(), 4, 'mesmos campos');
+  await ordemAtr.selectOption('piora');
+  assert.match(await atr.nth(0).textContent(), /telefone.*Piorou/, 'maior piora primeiro');
+  await ordemAtr.selectOption('taxa');
   await aba(t.pg, 'Conteúdo');
   const ret = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Retenção de conteúdo$/ }) });
   assert.equal(await ret.locator('.cv-ret').count(), 2);
   assert.deepEqual(await ret.locator('.cv-ret').first().locator('.cv-parte > span').allTextContents(), ['topo', 'destaques', 'depoimentos'], 'da mais vista para a menos vista');
   assert.match(await ret.locator('.cv-ret').first().textContent(), /depoimentos33%7 s de permanência/);
   await t.c.close();
+  // 8 campos de 1 visita e 100% não escondem o campo com base (achado 07)
+  const salvoCampos = REL.campos;
+  REL.campos = [...Array.from({ length: 8 }, (_, i) => ({ caminho: '/f', campo: 'raro' + i, chegaram: 1, pararam: 1, erros: 0 })),
+    { caminho: '/f', campo: 'email', chegaram: 200, pararam: 40, erros: 0 }];
+  const t2 = await abrir(); await entrar(t2.pg); await aba(t2.pg, 'Conversão');
+  const atr2 = t2.pg.locator('.cv-atritos .card');
+  assert.equal(await atr2.count(), 8);
+  assert.match(await atr2.nth(0).textContent(), /20%.*email.*Maior abandono/, 'campo com base primeiro');
+  assert.match(await atr2.nth(1).textContent(), /~100%.*raro/);
+  await t2.c.close();
+  REL.campos = salvoCampos;
 }
 // 9) aviso do "direto": só com mais de 70% direto e nenhuma campanha; some com campanha ou com o filtro de fonte ligado
 {
@@ -751,7 +771,8 @@ for (const largura of [390, 1280]) {
   assert.deepEqual(await vitSec.locator('.card').nth(0).locator('.ql-limites i').allTextContents(), ['2,5 s', '4 s']);
   assert.deepEqual(await vitSec.locator('.card').nth(1).locator('.ql-limites i').allTextContents(), ['200 ms', '500 ms']);
   assert.deepEqual(await vitSec.locator('.card').nth(2).locator('.ql-limites i').allTextContents(), ['0,1', '0,25']);
-  assert.deepEqual(await vitSec.locator('.card > small').allTextContents(), ['◐ precisa melhorar', '◐ precisa melhorar', '✓ bom']);
+  assert.deepEqual(await vitSec.locator('.card > small').allTextContents(),
+    ['◐ precisa melhorar', '5.120 medições', '◐ precisa melhorar', '1.840 medições', '✓ bom', '5.010 medições'], 'cada indicador com a sua base');
   // Páginas que mais precisam de atenção: só fora do bom, pior primeiro, com colorir() (ícone + classe)
   const atSec = t.pg.locator('#relatorio section').nth(1);
   const caminhos = await atSec.locator('tbody tr td:first-child').allTextContents();
@@ -792,7 +813,48 @@ for (const largura of [390, 1280]) {
   assert.deepEqual(txtsOff, ['coleta desligada', 'coleta desligada', 'coleta desligada']);
   assert.ok(!(await t3.pg.locator('#relatorio section').nth(0).textContent()).includes('sem dados'));
   await t3.c.close();
-  REL.vitals = salvoV; REL.config = salvoC; REL.paginas = salvoP;
+  REL.config = salvoC;
+
+  // base de cada indicador (achado 05 do conselheiro): 500 LCP e 4 INP não é "base boa" para o INP; página com INP
+  // ruim de 3 medições vai para o fim, marcada "n=3", e não vira ponto de atenção; a de LCP com base vira
+  REL.vitals = { lcp_p75_ms: 2000, inp_p75_ms: 600, cls_p75: 0.05, amostras: 500, amostras_lcp: 500, amostras_inp: 4, amostras_cls: 490 };
+  REL.paginas = [
+    { caminho: '/so-toque', visualizacoes: 500, sessoes: 400, lcp_p75_ms: 1500, inp_p75_ms: 900, cls_p75: 0.02, amostras_lcp: 450, amostras_inp: 3, amostras_cls: 440 },
+    { caminho: '/lenta', visualizacoes: 300, sessoes: 250, lcp_p75_ms: 3000, inp_p75_ms: 150, cls_p75: 0.02, amostras_lcp: 200, amostras_inp: 90, amostras_cls: 200 }];
+  const t4 = await abrir(); await entrar(t4.pg); await aba(t4.pg, 'Qualidade');
+  const cards4 = t4.pg.locator('#relatorio section').nth(0).locator('.card');
+  assert.ok(!(await cards4.nth(0).textContent()).includes('pista'), 'LCP com 500 medições');
+  assert.match(await cards4.nth(1).textContent(), /✕ ruim.*4 medições.*pista: menos de 30 amostras/, 'INP com 4 medições é pista');
+  const at4 = t4.pg.locator('#relatorio section').nth(1);
+  assert.deepEqual(await at4.locator('tbody tr td:first-child').allTextContents(), ['/lenta', '/so-toque'], 'pouca base vai para o fim');
+  assert.match(await at4.locator('tbody tr').nth(1).textContent(), /✕ 900 ms · n=3/);
+  assert.match(await at4.textContent(), /menos de 30 medições e vai para o fim/);
+  await aba(t4.pg, 'Essencial');
+  const verTodos = t4.pg.locator('button', { hasText: /^Ver todos/ });
+  if (await verTodos.isVisible()) await verTodos.click();
+  const pontos4 = await t4.pg.locator('.atencao').textContent();
+  assert.match(pontos4, /Página lenta: \/lenta/);
+  assert.ok(!pontos4.includes('/so-toque'), 'INP de 3 medições não vira ponto de atenção');
+  await t4.c.close();
+  REL.vitals = salvoV; REL.paginas = salvoP;
+}
+// 11c) ordenação pelo valor original (achado 08): datas dd/mm/aaaa em ordem de calendário, % pela razão e não pelo texto
+{
+  const salvoD = REL.por_dia, salvoF = REL.fontes;
+  REL.por_dia = [{ dia: '2026-11-30', sessoes: 5, visitantes: 4 }, { dia: '2026-12-01', sessoes: 3, visitantes: 3 }, { dia: '2026-11-14', sessoes: 9, visitantes: 8 }];
+  REL.fontes = [{ fonte: 'a', meio: 'x', sessoes: 3000, conversoes: 1003 }, { fonte: 'b', meio: 'x', sessoes: 300, conversoes: 101 }, { fonte: 'c', meio: 'x', sessoes: 3, conversoes: 1 }];
+  const t = await abrir(); await entrar(t.pg); await aba(t.pg, 'Origem e público');
+  const dias = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Visitas por dia$/ }) });
+  await dias.locator('th button', { hasText: 'Dia' }).click();
+  assert.deepEqual(await dias.locator('tbody td:first-child').allTextContents(), ['14/11/2026', '30/11/2026', '01/12/2026'], 'crescente pelo calendário');
+  await dias.locator('th button', { hasText: 'Dia' }).click();
+  assert.deepEqual(await dias.locator('tbody td:first-child').allTextContents(), ['01/12/2026', '30/11/2026', '14/11/2026']);
+  // 33,4% (1003/3000), 33,7% (101/300) e ~33,3% (1/3): as três têm texto parecido, a ordem vem da razão
+  const fts = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Fontes$/ }) }).last();
+  await fts.locator('th button', { hasText: 'Taxa' }).click();
+  assert.deepEqual(await fts.locator('tbody td:first-child').allTextContents(), ['b', 'a', 'c'], 'maior razão primeiro');
+  await t.c.close();
+  REL.por_dia = salvoD; REL.fontes = salvoF;
 }
 
 // 12) atribuição e investimento (Contrato + EMENDA 1 itens 9, 10 e 11): dados em ?demo, configuração vazia

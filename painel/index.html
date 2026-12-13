@@ -32,7 +32,7 @@ main>*,.duas>*{min-width:0}
 .card span,.dica,small{color:var(--mut);font-size:13px}
 .card small{display:block}
 .card small.antes{color:var(--mut);font-variant-numeric:tabular-nums}
-small.bom{color:var(--bom)}small.ruim{color:var(--ruim)}small.med{color:var(--med)}
+small.bom{color:var(--bom)}small.ruim{color:var(--ruim)}small.med{color:var(--med)}small.pouca{color:var(--mut);white-space:nowrap}
 .topo{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 section h2{font-size:15px;margin:0 0 4px}
 .dica{margin:0 0 10px}
@@ -158,7 +158,7 @@ th button.ordem::after{content:'↕';opacity:.35;font-size:11px}th[aria-sort=asc
 .cv-funil{list-style:none;margin:12px 0 14px;padding:0;display:grid;gap:4px}.cv-passo>div:first-child{display:flex;justify-content:space-between;gap:8px;font-size:14px}.cv-passo span{color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
 .cv-trilho{height:10px;background:var(--grade);border-radius:0 4px 4px 0;margin-top:3px}.cv-trilho i{display:block;height:100%;background:var(--marca);border-radius:0 4px 4px 0}
 .cv-perda{font-size:12px;color:var(--mut);padding:2px 0 2px 10px;border-inline-start:2px solid var(--linha)}.cv-perda.cv-pior{border-inline-start-color:var(--z-ruim)}
-.cv-atritos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px;margin:0 0 12px}.cv-atritos .card>span{display:block}
+.cv-ordem{display:block;margin:0 0 8px}.cv-atritos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px;margin:0 0 12px}.cv-atritos .card>span{display:block}
 .cv-ret{border:1px solid var(--linha);border-radius:12px;padding:12px 14px}.cv-ret h3{font-size:14px;margin:0 0 8px}.cv-ret h3 small{font-weight:400}
 .cv-parte{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;margin:0 0 8px;font-size:14px}.cv-parte .cv-trilho{grid-column:1/-1;grid-row:2;margin:0}.cv-parte b{font-variant-numeric:tabular-nums}.cv-parte small{grid-column:1/-1}
 .cv-grupo{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:8px 0 -6px}
@@ -270,6 +270,7 @@ const N = (v) => v == null || v === '' || !Number.isFinite(+v) ? null : +v;
 const num = (v, d = 1) => N(v) == null ? '—' : N(v).toLocaleString(LOC, { maximumFractionDigits: d });
 // Porcentagem sempre com o n ao lado; "~" = menos de 30 na base (amostra pequena: pista, não conclusão).
 const pctCurto = (a, b) => N(b) ? num(100 * N(a) / N(b)) + '%' : '—';
+const razao = (a, b) => N(b) ? (N(a) ?? 0) / N(b) : null;   // chave de ordenação das colunas com pct()
 const pct = (a, b) => N(b) ? `${N(b) < 30 ? '~' : ''}${pctCurto(a, b)} (${num(a, 0)} ${T('de', 'of')} ${num(b, 0)})` : '—';
 const seg = (v) => { v = N(v); return v == null ? '—' : v < 60 ? `${Math.round(v)} s` : `${Math.floor(v / 60)} min ${Math.round(v % 60)} s`; };
 const ms = (v) => { v = N(v); return v == null ? '—' : v >= 1000 ? num(v / 1000) + ' s' : Math.round(v) + ' ms'; };
@@ -282,8 +283,16 @@ const FAIXA_TXT = { bom: T('bom', 'good'), med: T('precisa melhorar', 'needs imp
 const FAIXA_ICONE = { bom: '✓', med: '◐', ruim: '✕' };
 const colorir = (v, txt, bom, ruim) => { if (v == null) return '—'; const fx = faixa(v, bom, ruim);
   return h('span', { className: fx, title: FAIXA_TXT[fx] }, h('span', { 'aria-hidden': 'true' }, FAIXA_ICONE[fx] + ' '), txt); };
+// Web Vitals: cada indicador tem a sua base (INP só existe com toque/clique). Instalação antiga sem amostras_* usa "amostras".
+const VITAL = { lcp: ['lcp_p75_ms', 2500, 4000], inp: ['inp_p75_ms', 200, 500], cls: ['cls_p75', 0.1, 0.25] };
+const amostrasDe = (x, k) => N(x?.['amostras_' + k] ?? (k === 'lcp' ? x?.amostras : undefined));
+const poucaBase = (x, k) => { const a = amostrasDe(x, k); return a != null && a < BASE; };
+const celVital = (k) => [k.toUpperCase(), (x) => { const [c, bom, ruim] = VITAL[k], v = N(x[c]);
+  return v == null ? '—' : [colorir(v, k === 'cls' ? num(v, 3) : ms(v), bom, ruim), poucaBase(x, k) && h('small', { className: 'pouca',
+    title: T(`só ${num(amostrasDe(x, k), 0)} medições: pista, não conclusão`, `only ${num(amostrasDe(x, k), 0)} measurements: a hint, not a conclusion`) }, ` · n=${num(amostrasDe(x, k), 0)}`)]; }, 1, (x) => N(x[VITAL[k][0]])];
 
-// Tabela: colunas = [título, função(linha), numérica?]. Coluna com título vazio (barra) não vai para o CSV.
+// Tabela: colunas = [título, função(linha), numérica?, chave de ordenação(linha)?]. Coluna com título vazio (barra) não vai
+// para o CSV. A chave (número ou data ISO) ordena pelo valor original, não pelo texto formatado (datas dd/mm, % arredondado).
 function tabela(linhas, colunas, classe) {
   if (!linhas.length) return h('p', { className: 'vazio' }, T('Nada ainda.', 'Nothing yet.'));
   const el = h('div', { className: 'tabela' }, h('table', null,
@@ -298,7 +307,7 @@ function tabela(linhas, colunas, classe) {
       'Data': 'Date', 'Receita': 'Revenue', 'Códigos': 'Codes', 'Nome': 'Name', 'Canal': 'Channel', 'Proxy': 'Tracking method', 'Início': 'Start',
       'Fim': 'End', 'Contatos': 'Contacts', 'Situação': 'Status', 'Motivo': 'Reason', 'Lançado por': 'Entered by', 'Em': 'On'
     })[t] || t))))),
-    h('tbody', null, linhas.map((l) => h('tr', { className: classe ? classe(l) : '' }, colunas.map(([, f, n]) => h('td', { className: n ? 'n' : '' }, f(l))))))));
+    h('tbody', null, linhas.map((l) => h('tr', { className: classe ? classe(l) : '' }, colunas.map(([, f, n, o]) => { const td = h('td', { className: n ? 'n' : '' }, f(l)); if (o) td.dataset.ordem = o(l) ?? ''; return td; }))))));
   el._csv = { linhas, colunas };
   ordenavel(el.firstChild);
   return el;
@@ -324,8 +333,9 @@ function ordenavel(tab) {
       const desc = th.getAttribute('aria-sort') ? th.getAttribute('aria-sort') === 'ascending' : numerica;
       for (const o of ths) o.removeAttribute('aria-sort');
       th.setAttribute('aria-sort', desc ? 'descending' : 'ascending');
-      const corpo = tab.tBodies[0], chave = (tr) => tr.cells[i]?.textContent ?? '';
-      const linhas = [...corpo.rows].map((tr, k) => [tr, numerica ? valorCelula(chave(tr)) : chave(tr), k]);
+      const corpo = tab.tBodies[0], valor = (td) => { const o = td?.dataset.ordem, t = td?.textContent ?? '';
+        return o != null ? (o === '' ? null : numerica ? +o : o) : numerica ? valorCelula(t) : t; };
+      const linhas = [...corpo.rows].map((tr, k) => [tr, valor(tr.cells[i]), k]);
       linhas.sort(([, a, ka], [, b, kb]) => {
         const va = a == null || Number.isNaN(a) || a === '', vb = b == null || Number.isNaN(b) || b === '';
         if (va || vb) return va === vb ? ka - kb : va ? 1 : -1;   // vazio sempre no fim
@@ -734,7 +744,7 @@ async function carregar() {
   let pior = -1, menor = 1;   // maior queda entre etapas consecutivas
   funil.forEach((f, i) => { const p = i && N(funil[i - 1].sessoes); if (p > 0 && N(f.sessoes) / p < menor) { menor = N(f.sessoes) / p; pior = i; } });
   const v = r.vitals || {};
-  const vit = (titulo, val, txt, bom, ruim) => {
+  const vit = (titulo, val, txt, bom, ruim, k) => {
     const fx = faixa(val, bom, ruim), teto = ruim * 1.5, pBom = 100 * bom / teto, pRuim = 100 * ruim / teto;
     const fmtLim = (x) => ruim < 1 ? num(x, 2) : ms(x);
     const pos = fx && Math.max(0, Math.min(100, 100 * N(val) / teto));
@@ -749,8 +759,8 @@ async function carregar() {
         h('i', { style: `left:${pBom.toFixed(2)}%` }, fmtLim(bom)),
         h('i', { style: `left:${pRuim.toFixed(2)}%` }, fmtLim(ruim))));
     const rotulo = fx ? `${FAIXA_ICONE[fx]} ${FAIXA_TXT[fx]}` : cfg.velocidade === false ? T('coleta desligada', 'collection off') : T('sem dados', 'no data');
-    const poucas = fx && N(v.amostras) != null && N(v.amostras) < BASE;
-    return card(titulo, txt, regua, h('small', { className: fx }, rotulo),
+    const poucas = fx && poucaBase(v, k), am = amostrasDe(v, k);
+    return card(titulo, txt, regua, h('small', { className: fx }, rotulo), fx && am != null && h('small', null, T(`${num(am, 0)} medições`, `${num(am, 0)} measurements`)),
       fx && cfg.velocidade === false && h('small', null, T('coleta desligada', 'collection off')),
       poucas && h('small', { className: 'med' }, T(`pista: menos de ${BASE} amostras`, `hint: fewer than ${BASE} samples`)));
   };
@@ -839,14 +849,19 @@ async function carregar() {
     }));
     return [cards, passos];
   };
-  // Atritos no formulário: um cartão por campo, pior primeiro; "Piorou" com 5 p.p. ou mais a mais (as duas bases ≥ BASE)
+  // Atritos no formulário: um cartão por campo; "Piorou" com 5 p.p. ou mais a mais (as duas bases ≥ BASE). Campos com
+  // base (≥ BASE chegaram) vêm sempre antes, para 8 campos de 1 visita e 100% não esconderem os que importam.
   const atritos = () => {
-    const campos = [...L('campos')].filter((c) => N(c.chegaram) > 0).sort((x, y) => abandono(y) - abandono(x)).slice(0, 8);
-    if (!campos.length) return '';
-    const piorCampo = campos.find((c) => N(c.chegaram) >= BASE);
-    return h('div', { className: 'cv-atritos' }, campos.map((c) => {
-      const b = L('campos_anterior').find((x) => x.caminho === c.caminho && x.campo === c.campo);
-      const comp = N(c.chegaram) >= BASE && b && N(b.chegaram) >= BASE, d = comp ? abandono(c) - abandono(b) : null;
+    const todos = [...L('campos')].filter((c) => N(c.chegaram) > 0);
+    if (!todos.length) return '';
+    const anterior = (c) => L('campos_anterior').find((x) => x.caminho === c.caminho && x.campo === c.campo);
+    const piora = (c) => { const b = anterior(c); return N(c.chegaram) >= BASE && b && N(b.chegaram) >= BASE ? abandono(c) - abandono(b) : null; };
+    const ORDEM = { taxa: abandono, perda: (c) => N(c.pararam) || 0, piora: (c) => piora(c) ?? -1e9 };
+    const ordenar = (k) => [...todos].sort((x, y) => ((N(y.chegaram) >= BASE) - (N(x.chegaram) >= BASE)) || (ORDEM[k](y) - ORDEM[k](x)));
+    const piorCampo = ordenar('taxa').find((c) => N(c.chegaram) >= BASE);
+    const grade = h('div', { className: 'cv-atritos' });
+    const mostrar = (k) => grade.replaceChildren(...ordenar(k).slice(0, 8).map((c) => {
+      const d = piora(c), comp = d != null, b = anterior(c);
       return h('div', { className: 'card' },
         h('b', null, (N(c.chegaram) < BASE ? '~' : '') + num(abandono(c)) + '%'),
         h('span', null, h('strong', null, c.campo), ' · ', caminhoNome(c.caminho)),
@@ -857,6 +872,10 @@ async function carregar() {
         h('div', null, c === piorCampo && h('span', { className: 'selo ruim' }, T('✕ Maior abandono', '✕ Highest drop-off')),
           d >= 5 && h('span', { className: 'selo ruim' }, T('▲ Piorou', '▲ Got worse'))));
     }));
+    mostrar('taxa');
+    return [h('label', { className: 'cv-ordem' }, T('Ordenar:', 'Sort:') + ' ', h('select', { onchange: (e) => mostrar(e.target.value) },
+      [['taxa', T('maior taxa de abandono', 'highest drop-off rate')], ['perda', T('mais pessoas perdidas', 'most people lost')], ['piora', T('maior piora', 'biggest increase')]]
+        .map(([v, t]) => h('option', { value: v }, t)))), grade];
   };
   // Retenção de conteúdo: as partes das 3 páginas mais abertas, ordenadas por alcance (o banco não guarda a posição
   // da parte na página; a ordem não é a de cima para baixo)
@@ -900,9 +919,11 @@ async function carregar() {
     else if (campoPior && abandono(campoPior) >= 20) itens.push(['med', T(`Formulário: muita gente para em "${campoPior.campo}"`, `Form: many visitors stop at "${campoPior.campo}"`),
       T(`${pct(campoPior.pararam, campoPior.chegaram)} de quem chega nesse campo (${caminhoNome(campoPior.caminho)}).`, `${pct(campoPior.pararam, campoPior.chegaram)} of visitors who reach this field (${caminhoNome(campoPior.caminho)}).`), 'conversao',
       alvoCampo(campoPior), T('Ver o campo', 'See the field')]);
-    if (!L('paginas').some((x) => N(x.sessoes) >= BASE && (N(x.lcp_p75_ms) != null || N(x.inp_p75_ms) != null))) semBase.push(T('velocidade das páginas', 'page speed'));
-    for (const [k, nome, bom, ruim, fmt, ref] of [['lcp_p75_ms', 'LCP', 2500, 4000, ms, T('bom até 2,5 s', 'good up to 2.5 s')], ['inp_p75_ms', 'INP', 200, 500, ms, T('bom até 200 ms', 'good up to 200 ms')]]) {
-      const pg = L('paginas').filter((x) => N(x.sessoes) >= BASE && N(x[k]) > bom).sort((x, y) => N(y[k]) - N(x[k]))[0];
+    // base de cada indicador = medições dele (instalação antiga sem amostras_*: visitas da página)
+    const medeBem = (x, m) => (amostrasDe(x, m) ?? N(x.sessoes) ?? 0) >= BASE;
+    if (!L('paginas').some((x) => (medeBem(x, 'lcp') && N(x.lcp_p75_ms) != null) || (medeBem(x, 'inp') && N(x.inp_p75_ms) != null))) semBase.push(T('velocidade das páginas', 'page speed'));
+    for (const [k, nome, bom, ruim, fmt, ref, m] of [['lcp_p75_ms', 'LCP', 2500, 4000, ms, T('bom até 2,5 s', 'good up to 2.5 s'), 'lcp'], ['inp_p75_ms', 'INP', 200, 500, ms, T('bom até 200 ms', 'good up to 200 ms'), 'inp']]) {
+      const pg = L('paginas').filter((x) => medeBem(x, m) && N(x[k]) > bom).sort((x, y) => N(y[k]) - N(x[k]))[0];
       if (pg) itens.push([N(pg[k]) > ruim ? 'ruim' : 'med', T(`Página lenta: ${caminhoNome(pg.caminho)}`, `Slow page: ${caminhoNome(pg.caminho)}`),
         T(`${nome} de ${fmt(pg[k])} no p75 (${ref}).`, `${nome} of ${fmt(pg[k])} at p75 (${ref}).`), 'qualidade',
         { titulo: T('Páginas que mais precisam de atenção', 'Pages needing attention'), sel: 'tr', chave: caminhoNome(pg.caminho) }, T('Ver a página', 'See the page')]);
@@ -958,9 +979,9 @@ async function carregar() {
     ['saida', T('Saíram na 1ª página', 'Exited on first page'), () => card(T('Saíram na 1ª página', 'Exited on first page'), pctCurto(s.sairam_na_primeira_pagina, s.sessoes), h('small', null, `${num(s.sairam_na_primeira_pagina, 0)} ${T('de', 'of')} ${num(s.sessoes, 0)}`), variacao(sai(s), sai(a), true, (x) => num(x) + '%', true))],
     ['conversoes', T('Conversões', 'Conversions'), () => card(T('Conversões', 'Conversions'), num(s.conversoes, 0), h('small', null, `${T('taxa', 'rate')} ${pct(s.conversoes, s.sessoes)}`), variacao(s.conversoes, a.conversoes))],
     ['taxa', T('Taxa de conversão', 'Conversion rate'), () => card(T('Taxa de conversão', 'Conversion rate'), pctCurto(s.conversoes, s.sessoes), h('small', null, `${num(s.conversoes, 0)} ${T('de', 'of')} ${num(s.sessoes, 0)}`), variacao(taxaConv(s), taxaConv(a), false, (x) => num(x) + '%', true))],
-    ['lcp', 'LCP', () => vit(T('LCP (conteúdo principal aparece)', 'LCP (main content rendered)'), v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000)],
-    ['inp', 'INP', () => vit(T('INP (resposta ao toque/clique)', 'INP (interaction response)'), v.inp_p75_ms, ms(v.inp_p75_ms), 200, 500)],
-    ['cls', 'CLS', () => vit(T('CLS (a página "pula")', 'CLS (page shift)'), v.cls_p75, num(v.cls_p75, 3), 0.1, 0.25)],
+    ['lcp', 'LCP', () => vit(T('LCP (conteúdo principal aparece)', 'LCP (main content rendered)'), v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000, 'lcp')],
+    ['inp', 'INP', () => vit(T('INP (resposta ao toque/clique)', 'INP (interaction response)'), v.inp_p75_ms, ms(v.inp_p75_ms), 200, 500, 'inp')],
+    ['cls', 'CLS', () => vit(T('CLS (a página "pula")', 'CLS (page shift)'), v.cls_p75, num(v.cls_p75, 3), 0.1, 0.25, 'cls')],
     ['erros', T('Erros no site', 'Site errors'), () => card(T('Erros no site', 'Site errors'), num(L('erros').reduce((t, e) => t + (N(e.vezes) || 0), 0), 0), h('small', null, T('JavaScript e arquivos que não carregaram', 'JavaScript and files that failed to load')))],
     ...L('goals').map((g) => ['meta:' + g.nome, T(`Meta: ${g.nome}`, `Goal: ${g.nome}`), () => card(g.nome, num(g.sessoes, 0), h('small', null, T(`${pct(g.sessoes, s.sessoes)} das visitas`, `${pct(g.sessoes, s.sessoes)} of visits`)))])];
   // Coleta desligada não é zero: o cartão diz por que está vazio
@@ -1006,42 +1027,42 @@ async function carregar() {
           card(T('Visitas reconhecidas', 'Recognized visits'), num(r.pessoas.visitas_reconhecidas, 0), h('small', null, T(`${pct(r.pessoas.visitas_reconhecidas, s.sessoes)} das visitas`, `${pct(r.pessoas.visitas_reconhecidas, s.sessoes)} of visits`))))),
       bloco(T('Principais fontes', 'Top sources'), T('As 5 fontes com mais visitas. Clique numa fonte para filtrar o painel por ela. Valor = soma do valor das metas, inclusive as que o CRM informou.', 'The 5 sources with the most visits. Click a source to filter the dashboard. Value is the sum of goal values, including those reported by the CRM.'),
         avisoDireto(), tabela([...L('fontes')].sort((x, y) => N(y.sessoes) - N(x.sessoes)).slice(0, 5), [[T('Fonte', 'Source'), (f) => linkFiltro('fonte', f.fonte)], [T('Meio', 'Medium'), (f) => meioNome(f.meio)],
-          [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('Conversões', 'Conversions'), (f) => num(f.conversoes, 0), 1], [T('Taxa', 'Rate'), (f) => pct(f.conversoes, f.sessoes), 1],
+          [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('Conversões', 'Conversions'), (f) => num(f.conversoes, 0), 1], [T('Taxa', 'Rate'), (f) => pct(f.conversoes, f.sessoes), 1, (f) => razao(f.conversoes, f.sessoes)],
           [T('Valor', 'Value'), (f) => num(valorFonte(f), 2), 1]]),
         L('fontes').length > 5 && h('a', { className: 'mais', href: '#origem' }, T(`Todas as ${L('fontes').length} fontes e as campanhas →`, `All ${L('fontes').length} sources and campaigns →`))),
       metas()],
     origem: () => [
-      bloco(T('Visitas por dia', 'Visits by day'), null, tabela(L('por_dia'), [[T('Dia', 'Day'), (d) => diaBR(d.dia)], ['', (d) => barra(d.sessoes, maxDia)],
+      bloco(T('Visitas por dia', 'Visits by day'), null, tabela(L('por_dia'), [[T('Dia', 'Day'), (d) => diaBR(d.dia), 0, (d) => d.dia], ['', (d) => barra(d.sessoes, maxDia)],
         [T('Visitas', 'Visits'), (d) => num(d.sessoes, 0), 1], [T('Visitantes', 'Visitors'), (d) => num(d.visitantes, 0), 1]])),
       bloco(T('Fontes', 'Sources'), T('De onde vêm as visitas. Clique numa fonte para filtrar o painel por ela. Valor = soma do valor das metas, inclusive as que o CRM informou (proposta, contrato).', 'Where visits came from. Click a source to filter the dashboard. Value is the sum of goal values, including those reported by the CRM (proposal, contract).'),
         avisoDireto(), tabela(L('fontes'), [[T('Fonte', 'Source'), (f) => linkFiltro('fonte', f.fonte)], [T('Meio', 'Medium'), (f) => meioNome(f.meio)], ['', (f) => barra(f.sessoes, maxFonte)],
           [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('Visitantes', 'Visitors'), (f) => num(f.visitantes, 0), 1], [T('Conversões', 'Conversions'), (f) => num(f.conversoes, 0), 1],
-          [T('Taxa', 'Rate'), (f) => pct(f.conversoes, f.sessoes), 1], [T('Valor', 'Value'), (f) => num(valorFonte(f), 2), 1]])),
+          [T('Taxa', 'Rate'), (f) => pct(f.conversoes, f.sessoes), 1, (f) => razao(f.conversoes, f.sessoes)], [T('Valor', 'Value'), (f) => num(valorFonte(f), 2), 1]])),
       (() => { const g = graficoFontes(L('fontes'), taxaConv(s), BASE); return g && bloco(T('Volume × conversão', 'Volume × conversion'),
         T(`Cada ponto é uma fonte com ${BASE} visitas ou mais. Acima da linha tracejada, converte melhor que a média do site; mais à direita, traz mais visitas. Fonte pequena e acima da linha: vale testar mais verba ali.`,
           `Each point is a source with at least ${BASE} visits. Above the dashed line it converts better than the site average; further right, it brings more visits. A small source above the line may be worth more investment.`), g); })(),
       h('div', { className: 'duas' },
         bloco(T('Campanhas', 'Campaigns'), T('Links com utm_campaign.', 'Links with utm_campaign.'),
           tabela(L('campanhas'), [[T('Campanha', 'Campaign'), (c) => c.campanha], [T('Fonte', 'Source'), (c) => c.fonte], [T('Visitas', 'Visits'), (c) => num(c.sessoes, 0), 1],
-            [T('Conversões', 'Conversions'), (c) => num(c.conversoes, 0), 1], [T('Taxa', 'Rate'), (c) => pct(c.conversoes, c.sessoes), 1]])),
+            [T('Conversões', 'Conversions'), (c) => num(c.conversoes, 0), 1], [T('Taxa', 'Rate'), (c) => pct(c.conversoes, c.sessoes), 1, (c) => razao(c.conversoes, c.sessoes)]])),
       bloco(T('Páginas de entrada', 'Landing pages'), T('Por qual página as visitas entraram no site e quantas converteram.', 'Which pages visitors landed on and how many converted.'),
           tabela(L('entradas'), [[T('Entrou por', 'Landed on'), (x) => caminhoNome(x.entrada)], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1],
-            [T('Conversões', 'Conversions'), (x) => num(x.conversoes, 0), 1], [T('Taxa', 'Rate'), (x) => pct(x.conversoes, x.sessoes), 1]]))),
+            [T('Conversões', 'Conversions'), (x) => num(x.conversoes, 0), 1], [T('Taxa', 'Rate'), (x) => pct(x.conversoes, x.sessoes), 1, (x) => razao(x.conversoes, x.sessoes)]]))),
       h('div', { className: 'duas' },
         bloco(T('Aparelhos', 'Devices'), null,
           tabela(L('dispositivos'), [[T('Tipo', 'Type'), (d) => dispositivoNome(d.dispositivo)], [T('Sistema', 'Operating system'), (d) => d.sistema], [T('Navegador', 'Browser'), (d) => d.navegador], [T('Visitas', 'Visits'), (d) => num(d.sessoes, 0), 1]])),
         bloco(T('Fuso e idioma', 'Time zone and language'), T('Do navegador, sem IP: dá a região aproximada (um fuso do Brasil cobre vários estados).', 'From the browser, without IP: gives an approximate region (one Brazilian time zone spans several states).'),
-          tabela(L('localidade'), [[T('Fuso', 'Time zone'), (x) => x.fuso], [T('Idioma', 'Language'), (x) => x.idioma], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1], [T('Conversões', 'Conversions'), (x) => pct(x.conversoes, x.sessoes), 1]]))),
+          tabela(L('localidade'), [[T('Fuso', 'Time zone'), (x) => x.fuso], [T('Idioma', 'Language'), (x) => x.idioma], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1], [T('Conversões', 'Conversions'), (x) => pct(x.conversoes, x.sessoes), 1, (x) => razao(x.conversoes, x.sessoes)]]))),
       linksCurtos(r.site, L('paginas').map((p) => p.caminho))],
     conteudo: () => [
       h('h3', { className: 'cv-grupo' }, T('Desempenho das páginas', 'Page performance')),
       bloco(T('Páginas', 'Pages'), T('Aberturas = vezes que a página abriu (recarregar conta de novo); Visitas = visitas diferentes que a abriram (é o que o funil conta). Saída = foi a última página da visita. Velocidade em p75 (75% das visitas ficam no valor ou melhor): LCP bom até 2,5 s, INP bom até 200 ms, CLS bom até 0,1.', 'Page views count every load, including reloads; visits count distinct visits that opened the page (used in the funnel). Exit means it was the last page in a visit. Speed is p75 (75% of visits are at or below this value): LCP good up to 2.5 s, INP up to 200 ms, CLS up to 0.1.'),
         tabela(L('paginas'), [
           [T('Página', 'Page'), (p) => linkFiltro('caminho', p.caminho)], [T('Aberturas', 'Page views'), (p) => num(p.visualizacoes, 0), 1], [T('Visitas', 'Visits'), (p) => num(p.sessoes, 0), 1], [T('Tempo médio', 'Average time'), (p) => seg(p.tempo_medio_s), 1],
-          [T('Rolou até', 'Scrolled to'), (p) => N(p.rolagem_media) == null ? '—' : num(p.rolagem_media, 0) + '%', 1], [T('Saídas', 'Exits'), (p) => pct(p.saidas, p.visualizacoes), 1],
-          ['LCP', (p) => colorir(N(p.lcp_p75_ms), ms(p.lcp_p75_ms), 2500, 4000), 1],
-          ['INP', (p) => colorir(N(p.inp_p75_ms), ms(p.inp_p75_ms), 200, 500), 1],
-          ['CLS', (p) => colorir(N(p.cls_p75), num(p.cls_p75, 3), 0.1, 0.25), 1],
+          [T('Rolou até', 'Scrolled to'), (p) => N(p.rolagem_media) == null ? '—' : num(p.rolagem_media, 0) + '%', 1], [T('Saídas', 'Exits'), (p) => pct(p.saidas, p.visualizacoes), 1, (p) => razao(p.saidas, p.visualizacoes)],
+          celVital('lcp'),
+          celVital('inp'),
+          celVital('cls'),
           [T('Carregou em', 'Load time'), (p) => ms(p.carga_p75_ms), 1]])),
       h('h3', { className: 'cv-grupo' }, T('Engajamento com o conteúdo', 'Content engagement')),
       (() => { const ret = retencao(); return ret && bloco(T('Retenção de conteúdo', 'Content retention'), T('As partes das 3 páginas mais abertas: % das aberturas em que a pessoa chegou a ver a parte. A ordem é por alcance, da mais vista para a menos vista, e não a posição na página. Alcance baixo nem sempre quer dizer parte ruim: pode ser só que ela fica mais abaixo.', 'Sections of the 3 most viewed pages: the share of page views where the visitor reached the section. They are ordered by reach, most seen first, not by position on the page. Low reach does not always mean a weak section: it may just sit further down.'), ret); })(),
@@ -1062,7 +1083,7 @@ async function carregar() {
       bloco(T('Funil', 'Funnel'), T('Das visitas ao site, quantas chegaram em cada passo. A maior queda (em vermelho) é onde as pessoas desistem.', 'How many site visits reached each step. The largest drop (in red) is where people leave.'),
         funilVisual(),
         tabela(funil, [[T('Passo', 'Step'), (f) => funil.indexOf(f) === pior ? T(`${f.etapa} (maior queda)`, `${f.etapa} (largest drop)`) : f.etapa], ['', (f) => barra(f.sessoes, topoFunil)],
-          [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('% do início', '% of start'), (f) => pct(f.sessoes, topoFunil), 1],
+          [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('% do início', '% of start'), (f) => pct(f.sessoes, topoFunil), 1, (f) => razao(f.sessoes, topoFunil)],
           [T('% da etapa anterior', '% of previous step'), (f) => funil.indexOf(f) ? pct(f.sessoes, funil[funil.indexOf(f) - 1].sessoes) : '—', 1],
           [T('Tempo desde o passo anterior', 'Time from previous step'), (f) => { const t = L('tempo_etapas').find((x) => x.etapa === f.etapa);
             return t ? T(`${seg(t.mediana_s)} (n ${num(t.n, 0)})`, `${seg(t.mediana_s)} (n ${num(t.n, 0)})`) : '—'; }, 1]],
@@ -1075,44 +1096,44 @@ async function carregar() {
           : L('campos').length ? h('p', { className: 'vazio' }, T(`Sem sugestão ainda: elas aparecem quando ${BASE} visitas chegam a um campo e 10% ou mais param nele.`, `No suggestions yet: they appear when ${BASE} visits reach a field and at least 10% stop there.`)) : '',
         atritos(),
         tabela(L('campos'), [[T('Página', 'Page'), (c) => caminhoNome(c.caminho)], [T('Campo', 'Field'), (c) => c.campo], [T('Chegaram', 'Reached'), (c) => num(c.chegaram, 0), 1],
-          [T('Pararam aqui', 'Stopped here'), (c) => pct(c.pararam, c.chegaram), 1], [T('Antes', 'Previous'), comparar, 1], [T('Erros', 'Errors'), (c) => num(c.erros, 0), 1],
+          [T('Pararam aqui', 'Stopped here'), (c) => pct(c.pararam, c.chegaram), 1, (c) => razao(c.pararam, c.chegaram)], [T('Antes', 'Previous'), comparar, 1], [T('Erros', 'Errors'), (c) => num(c.erros, 0), 1],
           [T('Recusa mais comum', 'Most common error'), (c) => { const e = recusa(c); return e ? `${recusaNome(e.erro)} (${pct(e.n, c.erros)})` : '—'; }]])),
       bloco(T('Como chegaram ao funil', 'Funnel entry points'), T('Visitas que entraram no funil: por qual página entraram no site, de onde vieram e quantas foram até o último passo.', 'Visits entering the funnel: landing page, source, and how many reached the final step.'),
         tabela(L('entradas_funil'), [[T('Entrou por', 'Landed on'), (x) => caminhoNome(x.entrada)], [T('Veio de', 'Source'), (x) => meioNome(x.origem)], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1],
-          [T('Chegaram ao fim', 'Reached the end'), (x) => pct(x.chegaram_ao_fim, x.sessoes), 1]]))],
+          [T('Chegaram ao fim', 'Reached the end'), (x) => pct(x.chegaram_ao_fim, x.sessoes), 1, (x) => razao(x.chegaram_ao_fim, x.sessoes)]]))],
     campanhas: () => [abaCampanhas(projeto, per, n, feitas)],
     qualidade: () => {
       const nota = (val, bom, ruim) => { val = N(val); return val == null || val <= bom ? 0 : val <= ruim ? 1 + (val - bom) / (ruim - bom) : 2 + (val - ruim) / ruim; };
-      const gravidade = (p) => { const ns = [nota(p.lcp_p75_ms, 2500, 4000), nota(p.inp_p75_ms, 200, 500), nota(p.cls_p75, 0.1, 0.25)];
-        return [Math.max(...ns), ns[0] + ns[1] + ns[2]]; };
-      const atencao = L('paginas').filter((p) => gravidade(p)[0] > 0).sort((x, y) => {
-        const [mx, sx] = gravidade(x), [my, sy] = gravidade(y);
-        return (my - mx) || (sy - sx) || ((N(y.sessoes) || 0) - (N(x.sessoes) || 0));
+      const notas = (p, comBase) => Object.entries(VITAL).map(([k, [c, bom, ruim]]) => comBase && poucaBase(p, k) ? 0 : nota(p[c], bom, ruim));
+      const gravidade = (p) => { const b = notas(p, true), t = notas(p, false); return [Math.max(...b), b[0] + b[1] + b[2], Math.max(...t)]; };
+      const atencao = L('paginas').filter((p) => gravidade(p)[2] > 0).sort((x, y) => {
+        const [mx, sx, tx] = gravidade(x), [my, sy, ty] = gravidade(y);
+        return (my - mx) || (sy - sx) || (ty - tx) || ((N(y.sessoes) || 0) - (N(x.sessoes) || 0));
       });
       const temMedida = L('paginas').some((p) => [p.lcp_p75_ms, p.inp_p75_ms, p.cls_p75].some((x) => N(x) != null));
       return [
-        bloco(T('Velocidade (Web Vitals)', 'Performance (Web Vitals)'), T(`p75: 75% das visitas ficam neste valor ou melhor${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} amostras` : ''}. LCP: bom até 2,5 s. INP: bom até 200 ms. CLS: bom até 0,1.`, `p75: 75% of visits are at or below this value${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} samples` : ''}. LCP: good up to 2.5 s. INP: good up to 200 ms. CLS: good up to 0.1.`),
+        bloco(T('Velocidade (Web Vitals)', 'Performance (Web Vitals)'), T(`p75: 75% das visitas medidas ficam neste valor ou melhor. Cada indicador tem a sua base (o INP só existe quando a pessoa toca ou clica); com menos de ${BASE} medições é pista. LCP: bom até 2,5 s. INP: bom até 200 ms. CLS: bom até 0,1.`, `p75: 75% of measured visits are at or below this value. Each metric has its own base (INP only exists when the visitor taps or clicks); under ${BASE} measurements it is a hint. LCP: good up to 2.5 s. INP: good up to 200 ms. CLS: good up to 0.1.`),
           h('div', { className: 'cards' },
-            vit(T('LCP (conteúdo principal aparece)', 'LCP (main content rendered)'), v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000),
-            vit(T('INP (resposta ao toque/clique)', 'INP (interaction response)'), v.inp_p75_ms, ms(v.inp_p75_ms), 200, 500),
-            vit(T('CLS (a página "pula")', 'CLS (page shift)'), v.cls_p75, num(v.cls_p75, 3), 0.1, 0.25))),
+            vit(T('LCP (conteúdo principal aparece)', 'LCP (main content rendered)'), v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000, 'lcp'),
+            vit(T('INP (resposta ao toque/clique)', 'INP (interaction response)'), v.inp_p75_ms, ms(v.inp_p75_ms), 200, 500, 'inp'),
+            vit(T('CLS (a página "pula")', 'CLS (page shift)'), v.cls_p75, num(v.cls_p75, 3), 0.1, 0.25, 'cls'))),
         bloco(T('Páginas que mais precisam de atenção', 'Pages needing attention'),
-          T('Páginas com LCP, INP ou CLS fora do bom, a pior primeiro. Clique numa página para filtrar.', 'Pages where LCP, INP, or CLS is outside the good range, worst first. Click a page to filter.'),
+          T(`Páginas com LCP, INP ou CLS fora do bom, a pior primeiro. Valor com "n=" tem menos de ${BASE} medições e vai para o fim. Clique numa página para filtrar.`, `Pages where LCP, INP, or CLS is outside the good range, worst first. Values marked "n=" have fewer than ${BASE} measurements and go last. Click a page to filter.`),
           atencao.length ? tabela(atencao, [
             [T('Página', 'Page'), (p) => linkFiltro('caminho', p.caminho)],
             [T('Visitas', 'Visits'), (p) => num(p.sessoes, 0), 1],
-            ['LCP', (p) => colorir(N(p.lcp_p75_ms), ms(p.lcp_p75_ms), 2500, 4000), 1],
-            ['INP', (p) => colorir(N(p.inp_p75_ms), ms(p.inp_p75_ms), 200, 500), 1],
-            ['CLS', (p) => colorir(N(p.cls_p75), num(p.cls_p75, 3), 0.1, 0.25), 1]])
+            celVital('lcp'),
+            celVital('inp'),
+            celVital('cls')])
             : h('p', { className: 'vazio' }, temMedida ? T('Todas as páginas medidas estão na faixa boa.', 'All measured pages are in the good range.') : T('Nada ainda.', 'Nothing yet.'))),
         bloco(T('Aparelho e rede', 'Device and network'), T('Rede = qualidade estimada da conexão (4g = boa, mesmo no wi-fi); "—" = navegador que não informa (Safari, Firefox). Velocidade em p75.', 'Network is estimated connection quality (4G is considered good, including on Wi-Fi); "—" means the browser did not report it (Safari, Firefox). Speed is p75.'),
           tabela(L('por_aparelho'), [[T('Aparelho', 'Device'), (x) => dispositivoNome(x.dispositivo)], [T('Rede', 'Network'), (x) => x.rede], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1],
-            [T('Conversões', 'Conversions'), (x) => pct(x.conversoes, x.sessoes), 1], ['LCP', (x) => colorir(N(x.lcp_p75_ms), ms(x.lcp_p75_ms), 2500, 4000), 1],
-            ['INP', (x) => colorir(N(x.inp_p75_ms), ms(x.inp_p75_ms), 200, 500), 1], ['CLS', (x) => colorir(N(x.cls_p75), num(x.cls_p75, 3), 0.1, 0.25), 1]])),
+            [T('Conversões', 'Conversions'), (x) => pct(x.conversoes, x.sessoes), 1, (x) => razao(x.conversoes, x.sessoes)], celVital('lcp'),
+            celVital('inp'), celVital('cls')])),
         // largura total: 5 colunas e mensagens longas não cabem em meia tela
         bloco(T('Erros no site', 'Site errors'), T('Erros de JavaScript e arquivos que não carregaram.', 'JavaScript errors and files that failed to load.'),
           tabela(L('erros'), [[T('Página', 'Page'), (e) => caminhoNome(e.caminho)], [T('Erro', 'Error'), (e) => e.mensagem], [T('Onde', 'Where'), (e) => e.fonte], [T('Vezes', 'Times'), (e) => num(e.vezes, 0), 1],
-            [T('Último', 'Last seen'), (e) => e.ultimo && !isNaN(new Date(e.ultimo)) ? new Date(e.ultimo).toLocaleString(LOC, { dateStyle: 'short', timeStyle: 'short' }) : '—']]))];
+            [T('Último', 'Last seen'), (e) => e.ultimo && !isNaN(new Date(e.ultimo)) ? new Date(e.ultimo).toLocaleString(LOC, { dateStyle: 'short', timeStyle: 'short' }) : '—', 0, (e) => e.ultimo]]))];
     },
     mapa: () => [
       bloco(T('Mapa de calor', 'Heatmap'), T('Onde as pessoas clicam (inclusive fora de botões). Mais vermelho = mais cliques. Role o mapa para ver a página toda. O fundo é a página como está hoje: se ela mudou, os pontos podem não bater; se o fundo não rolar junto, atualize o telemetria.js do site.', 'Where people click, including outside buttons. Redder areas have more clicks. Scroll the map to see the full page. The background shows the current page; if it changed, the points may no longer line up. If the background does not scroll with the map, update the site telemetry.js.'),
@@ -1437,12 +1458,12 @@ function gerarDemo() {
       { dispositivo: 'computador', sistema: 'Windows', navegador: 'Chrome', sessoes: 1700 }, { dispositivo: 'computador', sistema: 'macOS', navegador: 'Safari', sessoes: 540 },
       { dispositivo: 'computador', sistema: 'Windows', navegador: 'Edge', sessoes: 330 }, { dispositivo: 'tablet', sistema: 'iOS', navegador: 'Safari', sessoes: 130 }],
     paginas: [
-      { caminho: '/', visualizacoes: 7200, sessoes: 6100, visitantes: 5200, tempo_medio_s: 38, rolagem_media: 54, saidas: 1900, taxa_saida: 26.4, lcp_p75_ms: 2100, inp_p75_ms: 150, cls_p75: 0.04, carga_p75_ms: 2600 },
-      { caminho: T('/produtos', '/products'), visualizacoes: 5400, sessoes: 3900, visitantes: 3300, tempo_medio_s: 71, rolagem_media: 68, saidas: 1100, taxa_saida: 20.4, lcp_p75_ms: 3300, inp_p75_ms: 260, cls_p75: 0.12, carga_p75_ms: 3900 },
-      { caminho: T('/produtos/camiseta-basica', '/products/basic-shirt'), visualizacoes: 3100, sessoes: 2400, visitantes: 2100, tempo_medio_s: 92, rolagem_media: 77, saidas: 800, taxa_saida: 25.8, lcp_p75_ms: 4300, inp_p75_ms: 540, cls_p75: 0.31, carga_p75_ms: 5000 },
-      { caminho: T('/carrinho', '/cart'), visualizacoes: 1500, sessoes: 1300, visitantes: 1150, tempo_medio_s: 64, rolagem_media: 49, saidas: 640, taxa_saida: 42.7, lcp_p75_ms: 1900, inp_p75_ms: 120, cls_p75: 0.02, carga_p75_ms: 2200 },
+      { caminho: '/', visualizacoes: 7200, sessoes: 6100, visitantes: 5200, tempo_medio_s: 38, rolagem_media: 54, saidas: 1900, taxa_saida: 26.4, lcp_p75_ms: 2100, inp_p75_ms: 150, cls_p75: 0.04, amostras_lcp: 6192, amostras_inp: 2232, amostras_cls: 6048, carga_p75_ms: 2600 },
+      { caminho: T('/produtos', '/products'), visualizacoes: 5400, sessoes: 3900, visitantes: 3300, tempo_medio_s: 71, rolagem_media: 68, saidas: 1100, taxa_saida: 20.4, lcp_p75_ms: 3300, inp_p75_ms: 260, cls_p75: 0.12, amostras_lcp: 4644, amostras_inp: 1674, amostras_cls: 4536, carga_p75_ms: 3900 },
+      { caminho: T('/produtos/camiseta-basica', '/products/basic-shirt'), visualizacoes: 3100, sessoes: 2400, visitantes: 2100, tempo_medio_s: 92, rolagem_media: 77, saidas: 800, taxa_saida: 25.8, lcp_p75_ms: 4300, inp_p75_ms: 540, cls_p75: 0.31, amostras_lcp: 2666, amostras_inp: 961, amostras_cls: 2604, carga_p75_ms: 5000 },
+      { caminho: T('/carrinho', '/cart'), visualizacoes: 1500, sessoes: 1300, visitantes: 1150, tempo_medio_s: 64, rolagem_media: 49, saidas: 640, taxa_saida: 42.7, lcp_p75_ms: 1900, inp_p75_ms: 120, cls_p75: 0.02, amostras_lcp: 1290, amostras_inp: 465, amostras_cls: 1260, carga_p75_ms: 2200 },
       { caminho: T('/contato', '/contact'), visualizacoes: 900, sessoes: 820, visitantes: 760, tempo_medio_s: 45, rolagem_media: null, saidas: 600, taxa_saida: 66.7, lcp_p75_ms: null, inp_p75_ms: null, cls_p75: null, carga_p75_ms: null }],
-    vitals: { lcp_p75_ms: 2900, inp_p75_ms: 230, cls_p75: 0.08, amostras: 5120 },
+    vitals: { lcp_p75_ms: 2900, inp_p75_ms: 230, cls_p75: 0.08, amostras: 5120, amostras_lcp: 5120, amostras_inp: 1840, amostras_cls: 5010 },
     secoes: [['/', T('topo', 'top'), 100, 9], ['/', T('destaques', 'highlights'), 71, 14], ['/', T('depoimentos', 'testimonials'), 33, 7], [T('/produtos/camiseta-basica', '/products/basic-shirt'), T('fotos', 'photos'), 96, 22],
       [T('/produtos/camiseta-basica', '/products/basic-shirt'), T('tabela de medidas', 'size chart'), 41, 18]].map(([caminho, secao, alcance, tempo_medio_s]) => {
       const aberturas = caminho === '/' ? 7200 : 3100;
@@ -1451,11 +1472,11 @@ function gerarDemo() {
     entradas: [{ entrada: '/', sessoes: 4100, conversoes: 61 }, { entrada: T('/produtos/camiseta-basica', '/products/basic-shirt'), sessoes: 2300, conversoes: 88 },
       { entrada: T('/produtos', '/products'), sessoes: 1700, conversoes: 39 }, { entrada: T('/contato', '/contact'), sessoes: 600, conversoes: 8 }],
     por_aparelho: [
-      { dispositivo: 'celular', rede: '4g', sessoes: 3400, conversoes: 70, lcp_p75_ms: 2700, inp_p75_ms: 210, cls_p75: 0.09, amostras: 2900 },
-      { dispositivo: 'computador', rede: '4g', sessoes: 2570, conversoes: 74, lcp_p75_ms: 1800, inp_p75_ms: 110, cls_p75: 0.03, amostras: 2100 },
-      { dispositivo: 'celular', rede: '—', sessoes: 1900, conversoes: 41, lcp_p75_ms: 2400, inp_p75_ms: 180, cls_p75: 0.06, amostras: 1500 },
-      { dispositivo: 'celular', rede: '3g', sessoes: 420, conversoes: 3, lcp_p75_ms: 5200, inp_p75_ms: 380, cls_p75: 0.11, amostras: 380 },
-      { dispositivo: 'tablet', rede: '4g', sessoes: 25, conversoes: 1, lcp_p75_ms: 2200, inp_p75_ms: 150, cls_p75: 0.04, amostras: 20 }],
+      { dispositivo: 'celular', rede: '4g', sessoes: 3400, conversoes: 70, lcp_p75_ms: 2700, inp_p75_ms: 210, cls_p75: 0.09, amostras: 2900, amostras_lcp: 2900, amostras_inp: 1044, amostras_cls: 2813 },
+      { dispositivo: 'computador', rede: '4g', sessoes: 2570, conversoes: 74, lcp_p75_ms: 1800, inp_p75_ms: 110, cls_p75: 0.03, amostras: 2100, amostras_lcp: 2100, amostras_inp: 756, amostras_cls: 2037 },
+      { dispositivo: 'celular', rede: '—', sessoes: 1900, conversoes: 41, lcp_p75_ms: 2400, inp_p75_ms: 180, cls_p75: 0.06, amostras: 1500, amostras_lcp: 1500, amostras_inp: 540, amostras_cls: 1455 },
+      { dispositivo: 'celular', rede: '3g', sessoes: 420, conversoes: 3, lcp_p75_ms: 5200, inp_p75_ms: 380, cls_p75: 0.11, amostras: 380, amostras_lcp: 380, amostras_inp: 136, amostras_cls: 368 },
+      { dispositivo: 'tablet', rede: '4g', sessoes: 25, conversoes: 1, lcp_p75_ms: 2200, inp_p75_ms: 150, cls_p75: 0.04, amostras: 20, amostras_lcp: 20, amostras_inp: 7, amostras_cls: 19 }],
     funil_por_entrada: [['/', 4100, [0.45, 0.12, 0.05, 0.012]], [T('/produtos/camiseta-basica', '/products/basic-shirt'), 2300, [0.9, 0.3, 0.15, 0.035]], [T('/produtos', '/products'), 1700, [0.8, 0.22, 0.1, 0.02]]]
       .flatMap(([entrada, n, t]) => [{ entrada, etapa: T('visitou o site', 'visited the site'), ordem: 0, sessoes: n },
         ...[T('viu um produto', 'viewed a product'), T('adicionou ao carrinho', 'added to cart'), T('iniciou o pagamento', 'started checkout'), T('comprou', 'purchased')].map((etapa, i) => ({ entrada, etapa, ordem: i + 1, sessoes: Math.round(n * t[i]) }))]),
@@ -1620,7 +1641,7 @@ const MANUAL = [
     ['O painel mostra o que acontece no seu site sem cookies e sem guardar IP. No topo, escolha o site, o período e, se quiser, filtre por página, fonte ou aparelho: o filtro vale para todas as abas, menos Campanhas, que mostra o projeto inteiro. No celular, os filtros ficam no botão Filtros (com quantos estão ligados), e Atualizar, Configurações, idioma e este manual ficam no ⋮.',
       'The dashboard shows what happens on your site without cookies and without storing IP addresses. At the top, pick the site and the period and, if you like, filter by page, source, or device: the filter applies to every tab except Campaigns, which always shows the whole project. On a phone, the filters sit behind the Filters button (showing how many are on), and Refresh, Settings, language, and this manual sit behind ⋮.'],
     [['Comparação: os números principais vêm comparados ao período anterior de mesma duração (▲ subiu, ▼ caiu). Taxas (como a de conversão) comparam em pontos percentuais (p.p.): de 2% para 3% é +1 p.p., não +50%.', 'Comparison: the main numbers are compared with the previous period of the same length (▲ up, ▼ down). Rates (such as conversion rate) are compared in percentage points (pp): from 2% to 3% is +1 pp, not +50%.'],
-      ['Ordenar: clique no título de uma coluna para ordenar a tabela; clique de novo para inverter. O total fica no fim e o CSV sai na ordem original.', 'Sort: click a column heading to sort the table; click again to reverse. Totals stay at the bottom and the CSV keeps the original order.'],
+      ['Ordenar: clique no título de uma coluna para ordenar a tabela; clique de novo para inverter. Datas e porcentagens ordenam pelo valor original, não pelo texto. O total fica no fim e o CSV sai na ordem original.', 'Sort: click a column heading to sort the table; click again to reverse. Dates and percentages sort by the underlying value, not the text. Totals stay at the bottom and the CSV keeps the original order.'],
       ['Cores com forma: ✓ bom, ◐ precisa melhorar, ✕ ruim. O símbolo diz o mesmo que a cor, para quem não distingue cores ou imprime em preto e branco.', 'Colors with shapes: ✓ good, ◐ needs improvement, ✕ poor. The symbol says the same as the color, for people who cannot tell colors apart or print in black and white.'],
       ['Porcentagem com "~": a base tem menos de 30 visitas. É uma pista, não uma conclusão.', 'Percentage with "~": fewer than 30 visits behind it. Treat it as a hint, not a conclusion.'],
       ['Filtrar clicando: clicar numa fonte ou página de uma tabela filtra o painel por ela.', 'Click to filter: clicking a source or page in a table filters the dashboard by it.'],
@@ -1655,8 +1676,8 @@ const MANUAL = [
       'Goals are what you want visitors to do (request a quote, message you on WhatsApp, buy) and are marked in the site code. The funnel shows how many visits reached each step; the largest drop is in red: that is where people give up.'],
     ['Acima do funil, três números: a maior perda proporcional (onde mais gente desiste, em %), a maior perda em visitas (onde mais gente se perde, em número) e quanto vai do início ao fim. Entre os passos aparecem a perda e o tempo mediano desde o passo anterior.',
       'Above the funnel are three numbers: the largest proportional drop (where the most people give up, in %), the largest drop in visits (where the most people are lost, in number), and how many go from start to finish. Between the steps are the drop and the median time from the previous step.'],
-    ['Atritos no formulário: um cartão por campo, o pior primeiro, com quantos pararam ali, o período anterior e a diferença em pontos percentuais. "Piorou" marca o campo que subiu 5 p.p. ou mais: um problema novo, mesmo que outro campo ainda tenha mais abandono.',
-      'Form friction: one card per field, worst first, with how many stopped there, the previous period, and the difference in percentage points. "Got worse" marks a field that rose 5 pp or more: a new problem, even if another field still has more drop-off.'],
+    ['Atritos no formulário: um cartão por campo, com quantos pararam ali, o período anterior e a diferença em pontos percentuais. Campos com 30 visitas ou mais vêm sempre antes; "Ordenar" troca entre maior taxa de abandono, mais pessoas perdidas e maior piora. "Piorou" marca o campo que subiu 5 p.p. ou mais: um problema novo, mesmo que outro campo ainda tenha mais abandono.',
+      'Form friction: one card per field, with how many stopped there, the previous period, and the difference in percentage points. Fields with 30 or more visits always come first; "Sort" switches between highest drop-off rate, most people lost, and biggest increase. "Got worse" marks a field that rose 5 pp or more: a new problem, even if another field still has more drop-off.'],
     ['Formulário mostra até qual campo as pessoas chegaram e onde pararam, com o motivo da recusa mais comum (só o nome do campo, nunca o que foi digitado). Quando 30 visitas ou mais chegam a um campo e 10% ou mais param nele, aparece uma sugestão.',
       'Forms shows how far people got and where they stopped, with the most common validation error (only the field name, never what was typed). When 30 or more visits reach a field and 10% or more stop there, a suggestion appears.']]],
   ['campanhas', ['Aba Campanhas', 'Campaigns tab'], [
@@ -1678,8 +1699,8 @@ const MANUAL = [
     [['LCP: tempo até o conteúdo principal aparecer. Bom até 2,5 s; ruim acima de 4 s.', 'LCP: time until the main content appears. Good up to 2.5 s; poor above 4 s.'],
       ['INP: quanto a página demora para reagir a um toque ou clique. Bom até 200 ms; ruim acima de 500 ms.', 'INP: how long the page takes to respond to a tap or click. Good up to 200 ms; poor above 500 ms.'],
       ['CLS: quanto a página "pula" enquanto carrega. Bom até 0,1; ruim acima de 0,25.', 'CLS: how much the page "jumps" while loading. Good up to 0.1; poor above 0.25.']],
-    ['Cada indicador tem uma régua com as três faixas (bom, precisa melhorar, ruim) e um marcador no valor. Páginas que mais precisam de atenção lista as páginas fora do bom, a pior primeiro.',
-      'Each metric has a scale with the three ranges (good, needs improvement, poor) and a marker at the value. Pages needing attention lists the pages outside the good range, worst first.'],
+    ['Cada indicador tem uma régua com as três faixas (bom, precisa melhorar, ruim), um marcador no valor e quantas medições teve: o INP só existe quando a pessoa toca ou clica, então costuma ter menos que o LCP. Com menos de 30 medições o valor é pista. Páginas que mais precisam de atenção lista as páginas fora do bom, a pior primeiro; valor marcado "n=" tem menos de 30 medições e vai para o fim.',
+      'Each metric has a scale with the three ranges (good, needs improvement, poor), a marker at the value, and how many measurements it had: INP only exists when the visitor taps or clicks, so it usually has fewer than LCP. Under 30 measurements the value is a hint. Pages needing attention lists the pages outside the good range, worst first; values marked "n=" have fewer than 30 measurements and go last.'],
     ['Aparelho e rede mostra se a lentidão é de quem está no celular com rede fraca. Erros no site lista erros de JavaScript e arquivos que não carregaram: um erro novo que se repete costuma quebrar algum botão.',
       'Device and network shows whether slowness comes from phones on weak connections. Site errors lists JavaScript errors and files that failed to load: a new, repeating error often breaks a button.']]],
   ['mapa', ['Aba Mapa de calor', 'Heatmap tab'], [
@@ -2499,8 +2520,8 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     ['Canal', (c) => canalNome(c.canal)],
     ['utm_campaign', (c) => c.utm_campaign || '—'],
     ['Proxy', (c) => c.proxy || '—'],
-    ['Início', (c) => diaBR(String(c.inicio).slice(0, 10))],
-    ['Fim', (c) => c.fim ? diaBR(String(c.fim).slice(0, 10)) : '—'],
+    ['Início', (c) => diaBR(String(c.inicio).slice(0, 10)), 0, (c) => c.inicio],
+    ['Fim', (c) => c.fim ? diaBR(String(c.fim).slice(0, 10)) : '—', 0, (c) => c.fim],
     ...(mostrarContatos ? [['Contatos', (c) => num(c.contatos, 0), 1]] : []),
     ['Situação', (c) => c.fim && String(c.fim).slice(0, 10) < hoje ? h('span', { className: 'med' }, T('encerrada', 'ended')) : h('span', { className: 'bom' }, T('ativa', 'active'))],
     ['', (c) => h('button', { type: 'button', className: 'mini', onclick: () => editarCamp(c) }, T('Editar', 'Edit'))]
@@ -2623,11 +2644,11 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
   };
   const tabInvestimentos = tabela(estado.investimentos, [
     ['Campanha', (i) => nomeCampanha(i.campanha)],
-    ['Início', (i) => diaBR(String(i.inicio).slice(0, 10))],
-    ['Fim', (i) => diaBR(String(i.fim).slice(0, 10))],
+    ['Início', (i) => diaBR(String(i.inicio).slice(0, 10)), 0, (i) => i.inicio],
+    ['Fim', (i) => diaBR(String(i.fim).slice(0, 10)), 0, (i) => i.fim],
     ['Valor', (i) => moeda(i.valor), 1],
     ['Lançado por', (i) => i.lancado_por || '—'],
-    [T('Em', 'On'), (i) => i.lancado_em && !isNaN(new Date(i.lancado_em)) ? new Date(i.lancado_em).toLocaleDateString(LOC) : '—'],
+    [T('Em', 'On'), (i) => i.lancado_em && !isNaN(new Date(i.lancado_em)) ? new Date(i.lancado_em).toLocaleDateString(LOC) : '—', 0, (i) => i.lancado_em],
     ['Motivo', (i) => i.motivo || '—'],
     ['Situação', (i) => i.substituido_por != null ? T('substituído', 'replaced') : T('vigente', 'current')],
     ['', (i) => i.substituido_por != null ? '' : h('button', { type: 'button', className: 'mini', onclick: () => corrigirInv(i) }, T('Corrigir', 'Correct'))]
@@ -2686,7 +2707,7 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
   const carregarNeg = () => pedir(qs + '&negocios=1').then((d) => {
     if (n !== seqConfig) return;
     listaNeg.replaceChildren(tabela(d.negocios || [], [[T('ID no CRM', 'CRM ID'), (x) => x.id], [T('Estágio', 'Stage'), (x) => estagioNome(x.estagio)],
-      ['Data', (x) => x.data ? diaBR(x.data) : '—'], ['Receita', (x) => moeda(x.receita), true], ['Códigos', (x) => num(x.codigos?.length ?? 0, 0), true]]));
+      ['Data', (x) => x.data ? diaBR(x.data) : '—', 0, (x) => x.data], ['Receita', (x) => moeda(x.receita), true], ['Códigos', (x) => num(x.codigos?.length ?? 0, 0), true]]));
   }).catch((e) => { if (n === seqConfig && e.message !== 'chave') listaNeg.replaceChildren(h('p', { className: 'ruim' }, T('Não consegui buscar os negócios: ', 'Could not load deals: ') + e.message)); });
   const detNeg = h('details', { className: 'negocios-ultimos', ontoggle: () => detNeg.open && carregarNeg() },
     h('summary', null, T('Últimos negócios recebidos', 'Recent CRM deals')), listaNeg);
