@@ -153,6 +153,13 @@ th button.ordem::after{content:'↕';opacity:.35;font-size:11px}th[aria-sort=asc
 .ql-controle output{min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
 .ql-nota-mapa{margin:8px 0 0}
 @media print{.ql-controle{display:none!important}.ql-faixas,.ql-pino{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.cv-funil{list-style:none;margin:12px 0 14px;padding:0;display:grid;gap:4px}.cv-passo>div:first-child{display:flex;justify-content:space-between;gap:8px;font-size:14px}.cv-passo span{color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
+.cv-trilho{height:10px;background:var(--grade);border-radius:0 4px 4px 0;margin-top:3px}.cv-trilho i{display:block;height:100%;background:var(--marca);border-radius:0 4px 4px 0}
+.cv-perda{font-size:12px;color:var(--mut);padding:2px 0 2px 10px;border-inline-start:2px solid var(--linha)}.cv-perda.cv-pior{border-inline-start-color:var(--z-ruim)}
+.cv-atritos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px;margin:0 0 12px}.cv-atritos .card>span{display:block}
+.cv-ret{border:1px solid var(--linha);border-radius:12px;padding:12px 14px}.cv-ret h3{font-size:14px;margin:0 0 8px}.cv-ret h3 small{font-weight:400}
+.cv-parte{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;margin:0 0 8px;font-size:14px}.cv-parte .cv-trilho{grid-column:1/-1;grid-row:2;margin:0}.cv-parte b{font-variant-numeric:tabular-nums}.cv-parte small{grid-column:1/-1}
+.cv-grupo{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:8px 0 -6px}
 button:disabled{opacity:.65;cursor:default}
 [hidden]{display:none!important}
 header summary{list-style:none;cursor:pointer;background:var(--card);border:1px solid var(--linha);border-radius:8px;padding:6px 10px;white-space:nowrap;user-select:none}
@@ -757,6 +764,62 @@ async function carregar() {
       h('button', { type: 'button', className: 'link', onclick: () => { gravar('tel-passos', '1'); caixa.remove(); } }, T('Dispensar', 'Dismiss')));
     return caixa;
   };
+  // Funil visual: barra por passo (largura = % do início), e entre os passos a perda e o tempo mediano. A maior queda
+  // proporcional leva ✕ e o texto, não só a cor. A tabela continua embaixo para conferir e exportar.
+  const funilVisual = () => {
+    if (funil.length < 2 || !topoFunil) return '';
+    const ultimo = funil.at(-1);
+    let maiorAbs = 1, nAbs = -1;
+    funil.forEach((f, i) => { if (i) { const d = (N(funil[i - 1].sessoes) || 0) - (N(f.sessoes) || 0); if (d > nAbs) { nAbs = d; maiorAbs = i; } } });
+    const perda = (i) => (N(funil[i - 1].sessoes) || 0) - (N(funil[i].sessoes) || 0);
+    const cards = h('div', { className: 'cards' },
+      pior > 0 && card(T('Maior perda proporcional', 'Largest proportional drop'), pctCurto(perda(pior), funil[pior - 1].sessoes), h('small', null, `${funil[pior - 1].etapa} → ${funil[pior].etapa}`)),
+      card(T('Maior perda em visitas', 'Largest drop in visits'), num(perda(maiorAbs), 0), h('small', null, T(`não avançaram de ${funil[maiorAbs - 1].etapa} para ${funil[maiorAbs].etapa}`, `did not go from ${funil[maiorAbs - 1].etapa} to ${funil[maiorAbs].etapa}`))),
+      card(T('Do início ao fim', 'Start to finish'), pctCurto(ultimo.sessoes, topoFunil), h('small', null, T(`${num(ultimo.sessoes, 0)} de ${num(topoFunil, 0)} visitas`, `${num(ultimo.sessoes, 0)} of ${num(topoFunil, 0)} visits`))));
+    const passos = h('ol', { className: 'cv-funil' }, funil.map((f, i) => {
+      const t = L('tempo_etapas').find((x) => x.etapa === f.etapa);
+      return [i > 0 && h('li', { className: 'cv-perda' + (i === pior ? ' cv-pior' : ''), 'aria-hidden': 'true' },
+          i === pior && h('strong', { className: 'ruim' }, '✕ ' + T('maior queda', 'largest drop') + ' · '),
+          T(`−${num(perda(i), 0)} · −${pctCurto(perda(i), funil[i - 1].sessoes)} da etapa`, `−${num(perda(i), 0)} · −${pctCurto(perda(i), funil[i - 1].sessoes)} of the step`),
+          t && T(` · ${seg(t.mediana_s)} desde o passo anterior`, ` · ${seg(t.mediana_s)} from the previous step`)),
+        h('li', { className: 'cv-passo' },
+          h('div', null, h('strong', null, f.etapa), h('span', null, `${num(f.sessoes, 0)} · ${pctCurto(f.sessoes, topoFunil)}`)),
+          h('div', { className: 'cv-trilho' }, h('i', { style: `width:${Math.max(N(f.sessoes) ? 0.5 : 0, 100 * (N(f.sessoes) || 0) / topoFunil)}%` })))];
+    }));
+    return [cards, passos];
+  };
+  // Atritos no formulário: um cartão por campo, pior primeiro; "Piorou" com 5 p.p. ou mais a mais (as duas bases ≥ BASE)
+  const atritos = () => {
+    const campos = [...L('campos')].filter((c) => N(c.chegaram) > 0).sort((x, y) => abandono(y) - abandono(x)).slice(0, 8);
+    if (!campos.length) return '';
+    const piorCampo = campos.find((c) => N(c.chegaram) >= BASE);
+    return h('div', { className: 'cv-atritos' }, campos.map((c) => {
+      const b = L('campos_anterior').find((x) => x.caminho === c.caminho && x.campo === c.campo);
+      const comp = N(c.chegaram) >= BASE && b && N(b.chegaram) >= BASE, d = comp ? abandono(c) - abandono(b) : null;
+      return h('div', { className: 'card' },
+        h('b', null, (N(c.chegaram) < BASE ? '~' : '') + num(abandono(c)) + '%'),
+        h('span', null, h('strong', null, c.campo), ' · ', caminhoNome(c.caminho)),
+        h('small', null, T(`pararam aqui · n = ${num(c.chegaram, 0)}`, `stopped here · n = ${num(c.chegaram, 0)}`)),
+        comp ? h('small', null, T(`antes: ${pctCurto(b.pararam, b.chegaram)} · `, `previous: ${pctCurto(b.pararam, b.chegaram)} · `),
+          h('span', { className: Math.abs(d) < 0.5 ? '' : d > 0 ? 'ruim' : 'bom' }, Math.abs(d) < 0.5 ? '=' : `${d > 0 ? '▲' : '▼'} ${num(Math.abs(d))} ${T('p.p.', 'pp')}`))
+          : h('small', null, T('sem comparação (base pequena)', 'no comparison (small base)')),
+        h('div', null, c === piorCampo && h('span', { className: 'selo ruim' }, T('✕ Maior abandono', '✕ Highest drop-off')),
+          d >= 5 && h('span', { className: 'selo ruim' }, T('▲ Piorou', '▲ Got worse'))));
+    }));
+  };
+  // Retenção de conteúdo: as partes das 3 páginas mais abertas, na ordem em que aparecem (o alcance cai ao descer)
+  const retencao = () => {
+    const porPagina = new Map();
+    for (const x of L('secoes')) { if (!porPagina.has(x.caminho)) porPagina.set(x.caminho, []); porPagina.get(x.caminho).push(x); }
+    const paginas = [...porPagina.entries()].sort(([, a], [, b]) => Math.max(...b.map((x) => N(x.aberturas) || 0)) - Math.max(...a.map((x) => N(x.aberturas) || 0))).slice(0, 3);
+    if (!paginas.length) return '';
+    const alc = (x) => N(x.aberturas) ? 100 * (N(x.viram) || 0) / N(x.aberturas) : N(x.alcance) || 0;
+    return h('div', { className: 'duas' }, paginas.map(([caminho, partes]) => h('div', { className: 'cv-ret' },
+      h('h3', null, caminhoNome(caminho), h('small', null, T(` · ${num(Math.max(...partes.map((x) => N(x.aberturas) || 0)), 0)} aberturas`, ` · ${num(Math.max(...partes.map((x) => N(x.aberturas) || 0)), 0)} page views`))),
+      [...partes].sort((a, b) => alc(b) - alc(a)).map((x) => h('div', { className: 'cv-parte' },
+        h('span', null, x.secao), h('div', { className: 'cv-trilho' }, h('i', { style: `width:${alc(x)}%` })), h('b', null, num(alc(x), 0) + '%'),
+        h('small', null, T(`${seg(x.tempo_medio_s)} de permanência`, `${seg(x.tempo_medio_s)} spent`)))))));
+  };
   // Pontos de atenção: o que o próprio relatório já aponta, com o caminho para investigar. Só com base mínima (BASE),
   // para não alarmar com 3 visitas. Campanha com investimento e nenhum contato chega depois (outra consulta, a mesma da aba).
   const pontosAtencao = () => {
@@ -890,6 +953,7 @@ async function carregar() {
           tabela(L('localidade'), [[T('Fuso', 'Time zone'), (x) => x.fuso], [T('Idioma', 'Language'), (x) => x.idioma], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1], [T('Conversões', 'Conversions'), (x) => pct(x.conversoes, x.sessoes), 1]]))),
       linksCurtos(r.site, L('paginas').map((p) => p.caminho))],
     conteudo: () => [
+      h('h3', { className: 'cv-grupo' }, T('Desempenho das páginas', 'Page performance')),
       bloco(T('Páginas', 'Pages'), T('Aberturas = vezes que a página abriu (recarregar conta de novo); Visitas = visitas diferentes que a abriram (é o que o funil conta). Saída = foi a última página da visita. Velocidade em p75 (75% das visitas ficam no valor ou melhor): LCP bom até 2,5 s, INP bom até 200 ms, CLS bom até 0,1.', 'Page views count every load, including reloads; visits count distinct visits that opened the page (used in the funnel). Exit means it was the last page in a visit. Speed is p75 (75% of visits are at or below this value): LCP good up to 2.5 s, INP up to 200 ms, CLS up to 0.1.'),
         tabela(L('paginas'), [
           [T('Página', 'Page'), (p) => linkFiltro('caminho', p.caminho)], [T('Aberturas', 'Page views'), (p) => num(p.visualizacoes, 0), 1], [T('Visitas', 'Visits'), (p) => num(p.sessoes, 0), 1], [T('Tempo médio', 'Average time'), (p) => seg(p.tempo_medio_s), 1],
@@ -898,9 +962,12 @@ async function carregar() {
           ['INP', (p) => colorir(N(p.inp_p75_ms), ms(p.inp_p75_ms), 200, 500), 1],
           ['CLS', (p) => colorir(N(p.cls_p75), num(p.cls_p75, 3), 0.1, 0.25), 1],
           [T('Carregou em', 'Load time'), (p) => ms(p.carga_p75_ms), 1]])),
+      h('h3', { className: 'cv-grupo' }, T('Engajamento com o conteúdo', 'Content engagement')),
+      (() => { const ret = retencao(); return ret && bloco(T('Retenção de conteúdo', 'Content retention'), T('As partes das 3 páginas mais abertas, da mais vista para a menos vista: % das aberturas em que a pessoa chegou a ver a parte. Alcance baixo nem sempre quer dizer parte ruim: pode ser só a posição, mais abaixo na página.', 'Sections of the 3 most viewed pages, most seen first: the share of page views where the visitor reached the section. Low reach does not always mean a weak section: it may just sit further down the page.'), ret); })(),
       bloco(T('Partes da página', 'Page sections'), T('Alcance = em quantas aberturas a pessoa chegou a ver essa parte. Tempo = quanto ficou nela, entre quem chegou.', 'Reach is the share of page views where this section appeared. Time is how long visitors spent there.'),
         tabela(L('secoes'), [[T('Página', 'Page'), (x) => caminhoNome(x.caminho)], [T('Parte', 'Section'), (x) => x.secao], ['', (x) => barra(x.alcance, 100)],
           [T('Alcance', 'Reach'), (x) => N(x.aberturas) ? pct(x.viram, x.aberturas) : num(x.alcance, 0) + '%', 1], [T('Tempo', 'Time'), (x) => seg(x.tempo_medio_s), 1]])),
+      h('h3', { className: 'cv-grupo' }, T('Interações', 'Interactions')),
       h('div', { className: 'duas' },
         bloco(T('Mais clicados', 'Most clicked'), null, tabela(L('cliques'), [[T('Página', 'Page'), (c) => caminhoNome(c.caminho)], [T('Botão/link', 'Button/link'), (c) => c.alvo], [T('Vai para', 'Destination'), (c) => c.destino || '—'], [T('Cliques', 'Clicks'), (c) => num(c.cliques, 0), 1], [T('Visitas', 'Visits'), (c) => num(c.sessoes, 0), 1]])),
         bloco(T('Ninguém clicou', 'No clicks'), T('Botões e links que apareceram na tela e não tiveram nenhum clique no período.', 'Buttons and links that appeared on screen but received no clicks during this period.'),
@@ -912,6 +979,7 @@ async function carregar() {
     conversao: () => [
       metas(),
       bloco(T('Funil', 'Funnel'), T('Das visitas ao site, quantas chegaram em cada passo. A maior queda (em vermelho) é onde as pessoas desistem.', 'How many site visits reached each step. The largest drop (in red) is where people leave.'),
+        funilVisual(),
         tabela(funil, [[T('Passo', 'Step'), (f) => funil.indexOf(f) === pior ? T(`${f.etapa} (maior queda)`, `${f.etapa} (largest drop)`) : f.etapa], ['', (f) => barra(f.sessoes, topoFunil)],
           [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('% do início', '% of start'), (f) => pct(f.sessoes, topoFunil), 1],
           [T('% da etapa anterior', '% of previous step'), (f) => funil.indexOf(f) ? pct(f.sessoes, funil[funil.indexOf(f) - 1].sessoes) : '—', 1],
@@ -924,6 +992,7 @@ async function carregar() {
       bloco(T('Formulário', 'Forms'), T(`Até qual campo as visitas chegaram (só o nome do campo, nunca o que foi digitado). Pararam aqui = último campo de quem não converteu. Recusa = motivo da validação do navegador. Antes = "pararam aqui" no período anterior, só com ${BASE} ou mais em cada período (p.p. = pontos percentuais).`, `How far visitors got in the form (field names only; typed values are never collected). Stopped here is the last field reached by visitors who did not convert. Error is the browser validation reason. Previous is the stopped-here rate in the previous period, only when both periods have at least ${BASE} observations (pp = percentage points).`),
         sugestoes.length ? h('ul', { className: 'sugestoes' }, sugestoes.map((t) => h('li', null, t)))
           : L('campos').length ? h('p', { className: 'vazio' }, T(`Sem sugestão ainda: elas aparecem quando ${BASE} visitas chegam a um campo e 10% ou mais param nele.`, `No suggestions yet: they appear when ${BASE} visits reach a field and at least 10% stop there.`)) : '',
+        atritos(),
         tabela(L('campos'), [[T('Página', 'Page'), (c) => caminhoNome(c.caminho)], [T('Campo', 'Field'), (c) => c.campo], [T('Chegaram', 'Reached'), (c) => num(c.chegaram, 0), 1],
           [T('Pararam aqui', 'Stopped here'), (c) => pct(c.pararam, c.chegaram), 1], [T('Antes', 'Previous'), comparar, 1], [T('Erros', 'Errors'), (c) => num(c.erros, 0), 1],
           [T('Recusa mais comum', 'Most common error'), (c) => { const e = recusa(c); return e ? `${recusaNome(e.erro)} (${pct(e.n, c.erros)})` : '—'; }]])),
@@ -1491,11 +1560,17 @@ const MANUAL = [
   ['conteudo', ['Aba Conteúdo', 'Content tab'], [
     ['Como as pessoas usam cada página: aberturas, visitas, tempo, até onde rolaram, saídas e velocidade; quanto de cada parte da página foi visto; o que mais recebe clique; os botões e links que apareceram e ninguém clicou; e os acontecimentos que o site registra.',
       'How people use each page: views, visits, time, scroll depth, exits, and speed; how much of each section was seen; what gets clicked most; buttons and links that were shown but never clicked; and the events your site records.'],
+    ['A aba vem em três grupos: desempenho das páginas, engajamento com o conteúdo e interações. Retenção de conteúdo mostra as partes das 3 páginas mais abertas, da mais vista para a menos vista: alcance baixo pode ser só a posição da parte, mais abaixo na página.',
+      'The tab has three groups: page performance, content engagement, and interactions. Content retention shows the sections of the 3 most viewed pages, most seen first: low reach may just mean the section sits further down the page.'],
     ['Use para decidir o que subir ou cortar: uma parte importante com pouco alcance está longe demais do topo; um botão em "Ninguém clicou" talvez não pareça clicável.',
       'Use it to decide what to move up or cut: an important section with low reach is too far down; a button under "No clicks" may not look clickable.']]],
   ['conversao', ['Aba Conversão', 'Conversion tab'], [
     ['Metas são os objetivos do site (pedir orçamento, chamar no WhatsApp, comprar) e são marcadas no código do site. O funil mostra quantas visitas chegaram a cada passo; a maior queda fica em vermelho: é ali que as pessoas desistem.',
       'Goals are what you want visitors to do (request a quote, message you on WhatsApp, buy) and are marked in the site code. The funnel shows how many visits reached each step; the largest drop is in red: that is where people give up.'],
+    ['Acima do funil, três números: a maior perda proporcional (onde mais gente desiste, em %), a maior perda em visitas (onde mais gente se perde, em número) e quanto vai do início ao fim. Entre os passos aparecem a perda e o tempo mediano desde o passo anterior.',
+      'Above the funnel are three numbers: the largest proportional drop (where the most people give up, in %), the largest drop in visits (where the most people are lost, in number), and how many go from start to finish. Between the steps are the drop and the median time from the previous step.'],
+    ['Atritos no formulário: um cartão por campo, o pior primeiro, com quantos pararam ali, o período anterior e a diferença em pontos percentuais. "Piorou" marca o campo que subiu 5 p.p. ou mais: um problema novo, mesmo que outro campo ainda tenha mais abandono.',
+      'Form friction: one card per field, worst first, with how many stopped there, the previous period, and the difference in percentage points. "Got worse" marks a field that rose 5 pp or more: a new problem, even if another field still has more drop-off.'],
     ['Formulário mostra até qual campo as pessoas chegaram e onde pararam, com o motivo da recusa mais comum (só o nome do campo, nunca o que foi digitado). Quando 30 visitas ou mais chegam a um campo e 10% ou mais param nele, aparece uma sugestão.',
       'Forms shows how far people got and where they stopped, with the most common validation error (only the field name, never what was typed). When 30 or more visits reach a field and 10% or more stop there, a suggestion appears.']]],
   ['campanhas', ['Aba Campanhas', 'Campaigns tab'], [

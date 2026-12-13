@@ -469,6 +469,27 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await t2.c.close();
 }
 
+// 8b) Conversão e Conteúdo: funil visual com a maior queda marcada por texto, atritos do formulário com "Piorou" e
+//     retenção das partes das páginas mais abertas
+{
+  const t = await abrir(); await entrar(t.pg); await aba(t.pg, 'Conversão');
+  const funilSec = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Funil$/ }) });
+  assert.deepEqual(await funilSec.locator('.cards .card span').allTextContents(), ['Maior perda proporcional', 'Maior perda em visitas', 'Do início ao fim']);
+  assert.equal(await funilSec.locator('.cv-passo').count(), 5);
+  assert.equal(await funilSec.locator('.cv-perda.cv-pior').count(), 1);
+  assert.match(await funilSec.locator('.cv-perda.cv-pior').textContent(), /✕ maior queda.*−502.*−81% da etapa.*3 min 30 s desde o passo anterior/);
+  const atr = t.pg.locator('.cv-atritos .card');
+  assert.equal(await atr.count(), 4);
+  assert.match(await atr.nth(0).textContent(), /53,3%.*cartao.*n = 300.*Maior abandono/, 'pior primeiro');
+  assert.match(await atr.nth(1).textContent(), /29,8%.*telefone.*antes: 22,1%.*▲ 7,7 p\.p\..*Piorou/, 'piorou 5 p.p. ou mais');
+  assert.ok(!(await atr.nth(2).textContent()).includes('Piorou'), 'subir 2,6 p.p. não é "piorou"');
+  await aba(t.pg, 'Conteúdo');
+  const ret = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Retenção de conteúdo$/ }) });
+  assert.equal(await ret.locator('.cv-ret').count(), 2);
+  assert.deepEqual(await ret.locator('.cv-ret').first().locator('.cv-parte > span').allTextContents(), ['topo', 'destaques', 'depoimentos'], 'da mais vista para a menos vista');
+  assert.match(await ret.locator('.cv-ret').first().textContent(), /depoimentos33%7 s de permanência/);
+  await t.c.close();
+}
 // 9) aviso do "direto": só com mais de 70% direto e nenhuma campanha; some com campanha ou com o filtro de fonte ligado
 {
   const salvo = { fontes: REL.fontes, campanhas: REL.campanhas, resumo: REL.resumo, filtros: REL.filtros };
