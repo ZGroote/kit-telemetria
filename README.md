@@ -57,7 +57,7 @@
 | **Qualidade** | LCP, INP e CLS em p75 por página e por aparelho × rede, tempo de carga, erros de JavaScript e arquivos que não carregaram |
 | **Mapa de calor** | Onde as pessoas clicam em cada página, por aparelho, inclusive fora de botões, sobre a página do site, que rola junto com o mapa |
 | **CRM** | O CRM avisa o que a visita virou (proposta, contrato) e com que valor; entra como meta da visita, por fonte e campanha |
-| **Campanhas** | Investimento → contatos → negócios do CRM → receita e retorno por R$ 1 (ROAS) de cada campanha, com um resumo para ler em 10 segundos e **Imprimir / PDF** para levar a quem decide |
+| **Campanhas** | Investimento (digitado ou puxado todo dia do Meta Ads e do Google Ads) → contatos → negócios do CRM → receita e retorno por R$ 1 (ROAS) de cada campanha, com um resumo para ler em 10 segundos e **Imprimir / PDF** para levar a quem decide |
 | **Alertas** | Aviso no Slack, Discord, Google Chat, n8n, Make ou Zapier quando a conversão cai, uma página fica lenta, aparece erro novo ou uma campanha com investimento não traz visita, contato ou receita |
 | **Modo à vista** | O painel diz em que modo o site está (anônimo, privacidade máxima ou reconhecendo quem consentiu) e o que está desligado; cada opção das Configurações tem etiqueta de risco |
 | **Transparência** | Texto para a página de privacidade do site, montado da configuração real: o que é medido, por quantos dias fica, o modo atual e botões para não ser medido e para revogar |
@@ -650,6 +650,31 @@ novembro e custou R$ 3.000, lançados para o mês inteiro.
 Voltar ao site no dia seguinte (ou depois de 30 minutos parada) é outra visita, sem campanha, a não ser que chegue
 pelo QR de novo. O que acontece semanas depois, como o negócio fechado, chega pelo CRM com o código da visita: isso é
 receita, não contato, e entra pelos negócios do CRM, com custo por negócio ganho e retorno por campanha.
+
+### Investimento do Meta Ads e do Google Ads
+
+Em vez de digitar o investimento, o kit puxa quanto cada campanha gastou por dia, direto da conta de anúncios, e lança
+como investimento (o mesmo das Configurações, com "Meta Ads (automático)" ou "Google Ads (automático)" como autor). Só
+**lê** o gasto: nada sai do kit para a Meta ou o Google.
+
+- **Quando:** a cada 6 horas, enquanto o site recebe visitas (`ANUNCIOS_HORAS` muda), olhando os últimos 7 dias completos;
+  e na hora, com **Puxar agora** em Configurações → Atribuição e investimento, que também mostra o resultado da última vez.
+- **Par:** a campanha do anúncio casa com a campanha do kit cujo `utm_campaign` é o nome dela, sem diferença de maiúscula,
+  acento nem entre espaço, `-` e `_` ("Black Friday" casa com `black-friday`). Na Meta, use `utm_campaign={{campaign.name}}`
+  nos parâmetros de URL e cadastre a campanha no kit com esse nome. Campanha com gasto e sem par aparece no painel.
+- **Correções:** a Meta e o Google ajustam o gasto dos últimos dias; quando o valor muda, o kit lança uma correção (o
+  histórico fica). Dia que já tem investimento digitado à mão para a campanha não recebe o automático (contaria duas vezes).
+- **Moeda:** a conta de anúncios precisa estar na moeda do projeto; se não estiver, o kit não lança e avisa.
+
+As chaves ficam nos segredos das funções, nunca no banco nem no painel (`npx supabase secrets set ...` ou o `.env` da VPS):
+
+| Segredo | O que é |
+|---|---|
+| `META_ANUNCIOS` | `projeto:act_ID_DA_CONTA:TOKEN`, vários separados por vírgula. O token é de um usuário do sistema do Gerenciador de Negócios com permissão `ads_read` na conta. |
+| `GOOGLE_ANUNCIOS` | `projeto:ID_DA_CONTA` (com ou sem traços), vários separados por vírgula. |
+| `GOOGLE_ADS_DEV_TOKEN` | Token de desenvolvedor da API do Google Ads (Central de API da conta de administrador). Com acesso só de teste, ele lê apenas contas de teste: peça o acesso básico ao Google. |
+| `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET`, `GOOGLE_ADS_REFRESH_TOKEN` | Cliente OAuth do Google Cloud e o refresh token de quem tem acesso às contas (escopo `https://www.googleapis.com/auth/adwords`). |
+| `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | Opcional: o ID da conta de administrador (MCC), quando o acesso às contas vem por ela. |
 
 ### Negócios do CRM (receita)
 

@@ -7,6 +7,7 @@ import {
   TIPOS, alertasCampanhas, datasPeriodoCampanhas, de, eRobo, enviarAlertas, lerConfig, limpar, mensagemAlertas, montarCampanhas, origemDaVisita,
   permitidoPelaConfig, texto, type Config,
 } from '../_shared/regras.ts';
+import { contasDoProjeto, importarAnuncios } from '../_shared/anuncios.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -16,6 +17,7 @@ const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SE
 const LIMITE_VISITANTE = Number(Deno.env.get('LIMITE_VISITANTE') ?? 200);
 const LIMITE_IP = Number(Deno.env.get('LIMITE_IP') ?? 1000);
 const ALERTAS_MINUTOS = Number(Deno.env.get('ALERTAS_MINUTOS') ?? 60);
+const ANUNCIOS_HORAS = Number(Deno.env.get('ANUNCIOS_HORAS') ?? 6);
 
 const ID = /^[a-z0-9]{8,40}$/;
 
@@ -72,9 +74,17 @@ async function alertasDeCampanha(projeto: string) {
   if (e) throw e;
   return novos ?? [];
 }
+// Investimento do Meta Ads e do Google Ads (_shared/anuncios.ts): só com as chaves nos segredos; o banco diz se é a vez.
+// ponytail: puxa dentro de uma coleta, no máximo 1x a cada 6 h por projeto (como os alertas); "Puxar agora" no painel não espera.
+const ambiente = (k: string) => Deno.env.get(k);
+async function puxarAnuncios(projeto: string) {
+  const { data: vez, error } = await db.rpc('anuncios_vez', { p_projeto: projeto, p_intervalo: `${ANUNCIOS_HORAS} hours` });
+  if (error) throw error;
+  if (vez) await importarAnuncios(db, projeto, datasPeriodoCampanhas(null, null, '1').ate, ambiente);
+}
 // Depois da resposta: quem visita não espera. No Supabase, o EdgeRuntime.waitUntil mantém a função viva até acabar.
-const depois = (p: Promise<unknown>) => {
-  const q = p.catch((err) => console.error('alertas:', (err as Error).message));
+const depois = (p: Promise<unknown>, nome = 'alertas') => {
+  const q = p.catch((err) => console.error(nome + ':', (err as Error).message));
   (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime?.waitUntil(q);
 };
 const aceita = (lista: string[], origem: string) =>
@@ -160,6 +170,8 @@ Deno.serve(async (req) => {
       if (erroInsert) throw erroInsert;
     }
     if (proj.alertas) depois(verificarAlertas(projeto));
+    const contas = contasDoProjeto(projeto, ambiente);
+    if (contas.meta || contas.google) depois(puxarAnuncios(projeto), 'anúncios');
     return resp(204);
   } catch (err) {
     console.error('coletar:', (err as Error).message);

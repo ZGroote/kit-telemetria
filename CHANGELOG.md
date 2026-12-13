@@ -11,14 +11,15 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 
 ## Não lançado
 
-**Para atualizar a partir da 2.2:** [migração] `20261213000000_alertas_campanhas.sql` · [funções] `coletar` · [JS] `painel/index.html`.
+**Para atualizar a partir da 2.2:** [migração] `20261213000000_alertas_campanhas.sql` e `20261214000000_anuncios.sql` · [funções] `coletar` e `relatorio` · [JS] `painel/index.html`.
 
 ### Adicionado
+- [migração] [funções] [JS: `painel/index.html`] Investimento puxado do Meta Ads e do Google Ads: com as contas nos segredos (`META_ANUNCIOS`, `GOOGLE_ANUNCIOS` e as credenciais do Google), o kit lê o gasto diário de cada campanha (últimos 7 dias, a cada 6 h e no "Puxar agora" das Configurações) e lança como investimento, casando pelo `utm_campaign`. Corrige quando a plataforma ajusta o valor, não lança por cima de investimento digitado à mão e recusa conta em outra moeda. Só lê: nada sai do kit.
 - [migração] [funções] Alertas de campanha, no mesmo webhook dos outros: campanha com investimento e nenhuma visita (link sem etiqueta), campanha com visitas e nenhum contato quando o resto do site torna zero improvável (5% ou menos), e receita atribuída menor que o investimento numa safra madura com 30 negócios ganhos ou mais. Usam a mesma conta da aba Campanhas. Sem dado para julgar (origem parcial, CRM sem confirmação), não avisam e não dão o problema por resolvido.
 - [JS: `painel/index.html`] Topo do painel no celular em 2 linhas: site e ⋮ (Atualizar, Configurações, Como funciona, idioma), período e Filtros (página, fonte, aparelho), que mostra quantos estão ligados. As gavetas fecham ao tocar fora ou com Esc. No computador o topo fica como estava.
 - [JS: `painel/index.html`] Resumo personalizável na aba Essencial: Personalizar escolhe os números que aparecem (os 6 de sempre, taxa de conversão, LCP, INP, CLS, erros no site e cada meta). Fica salvo por site, neste navegador; Voltar ao padrão desfaz.
 - [JS: `painel/index.html`] Manual da aba Campanhas explica o resumo e o Imprimir / PDF.
-- Documentação conferida com o que o kit faz hoje: README (aba Campanhas, alertas, aplicativo e `.rpm`, primeiros passos, chave de leitura por projeto e como revogar), `docs/api.md` (chave de leitura, `campanhas=1`, 403), ROADMAP e SECURITY (aplicativo no escopo). ROADMAP ganhou investimento puxado do Meta Ads e do Google Ads, conversões para a Meta e o Google (opcional) e guia de instalação em vídeo.
+- Documentação conferida com o que o kit faz hoje: README (aba Campanhas, alertas, aplicativo e `.rpm`, primeiros passos, chave de leitura por projeto e como revogar), `docs/api.md` (chave de leitura, `campanhas=1`, 403), ROADMAP e SECURITY (aplicativo no escopo). ROADMAP ganhou conversões para a Meta e o Google (opcional) e guia de instalação em vídeo.
 
 ## 2.2 — 2026-12-12
 

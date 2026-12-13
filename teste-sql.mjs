@@ -243,6 +243,28 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   assert.deepEqual(await novos(julgado7, [a7]), [a7], 'voltou: avisa de novo');
 }
 
+// anúncios: no máximo 1 tentativa por intervalo, mesmo com coletas ao mesmo tempo; o estado some com o projeto
+{
+  const vez = async (i = '6 hours') => (await um('select anuncios_vez($1, $2::interval) r', ['teste', i])).r;
+  assert.deepEqual(await Promise.all([vez(), vez(), vez()]).then((r) => r.filter(Boolean).length), 1, 'só uma coleta puxa');
+  assert.equal(await vez(), false, 'dentro do intervalo: não é a vez');
+  await db.exec("update anuncios_estado set tentativa = now() - interval '7 hours' where projeto = 'teste'");
+  assert.equal(await vez(), true, 'passou o intervalo: é a vez');
+  await db.exec("insert into projetos(id,nome) values ('anuncio','Anúncio')");
+  // dados para a importação: moeda, campanhas e só os lançamentos ativos que tocam a janela
+  const c1 = (await um(`select campanha_salvar('anuncio',null,'social','Anúncio','anuncio-x',null,current_date-30,null) x`)).x.id;
+  const lanca = (ini, fim, valor, chave, substitui = null) => um(`select investimento_lancar('anuncio',$1,current_date-${ini},current_date-${fim},$2,'Meta Ads (automático)',$3,$4,$5) x`, [c1, valor, substitui, substitui ? 'valor atualizado' : null, chave]);
+  const velho = (await lanca(3, 3, 10, 'an-1')).x;
+  await lanca(3, 3, 12, 'an-2', velho.id);
+  await lanca(20, 20, 5, 'an-3');
+  const dd = (await um(`select anuncios_dados('anuncio', current_date-7, current_date-1) x`)).x;
+  assert.equal(dd.moeda, 'BRL');
+  assert.ok(dd.campanhas.some((c) => c.id === c1 && c.utm_campaign === 'anuncio-x'));
+  assert.deepEqual(dd.lancamentos.filter((l) => l.campanha === c1).map((l) => Number(l.valor)), [12], 'só o ativo e dentro da janela');
+  await db.query('select anuncios_salvar($1, $2)', ['anuncio', JSON.stringify({ meta: { lancados: 1 } })]);
+  assert.deepEqual((await um("select resultado from anuncios_estado where projeto = 'anuncio'")).resultado, { meta: { lancados: 1 } });
+}
+
 // atribuição: identidade imutável, escopo por projeto, idempotência e correção concorrente.
 {
   await db.exec("insert into projetos(id,nome) values ('outro-projeto','Outro')");
@@ -624,7 +646,7 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
 }
 
 for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado', 'campos_erros',
-  'alertas_verificar', 'alertas_confirmar', 'alertas_novos', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'investimento_lancar_em', 'campanha_salvar', 'campanhas_tabela', 'negocio_salvar', 'negocios_lista', 'negocios_completo_salvar']) {
+  'alertas_verificar', 'alertas_confirmar', 'alertas_novos', 'anuncios_vez', 'anuncios_dados', 'anuncios_salvar', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'investimento_lancar_em', 'campanha_salvar', 'campanhas_tabela', 'negocio_salvar', 'negocios_lista', 'negocios_completo_salvar']) {
   const { rows } = await db.query(`select has_function_privilege('anon', p.oid, 'execute') ok from pg_proc p where proname = $1`, [f]);
   assert.equal(rows[0].ok, false, `anon não pode executar ${f}`);
 }

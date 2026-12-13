@@ -13,7 +13,14 @@
 //                                                  versão corrige negócio da API)
 //   GET  /relatorio?projeto=meu-site&negocios=1                -> últimos 200 negócios (só a chave do relatório)
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
+import { contasDoProjeto, importarAnuncios } from '../_shared/anuncios.ts';
 import { ORIGEM_VALIDA, datasPeriodoCampanhas, enviarAlertas, erroEmIngles, lerConfig, lerNegocio, lerUtmCampanha, lerVisita, montarCampanhas, texto, urlValida, validarAtribuicao } from '../_shared/regras.ts';
+const ambiente = (k: string) => Deno.env.get(k);
+// O painel vê só se cada plataforma está ligada e o resumo da última vez: a conta e o token ficam nos segredos.
+const anunciosEstado = (projeto: string, e: Record<string, unknown> | null) => {
+  const c = contasDoProjeto(projeto, ambiente);
+  return { meta: !!c.meta, google: !!c.google, tentativa: e?.tentativa ?? null, resultado: e?.resultado ?? null };
+};
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -216,18 +223,33 @@ Deno.serve(async (req) => {
         db.from('campanhas').select('*').eq('projeto', id), db.from('investimentos').select('*').eq('projeto', id),
         db.from('negocios_estado').select('recebido_em, completo_desde, completo_ate').eq('projeto', id).maybeSingle(),
       ]);
-      if (ep || ec || ei || eb) return json({ erro: 'falha ao consultar atribuição' }, 500);
+      const { data: anuncio, error: ea } = await db.from('anuncios_estado').select('tentativa, resultado').eq('projeto', id).maybeSingle();
+      if (ep || ec || ei || eb || ea) return json({ erro: 'falha ao consultar atribuição' }, 500);
       if (!projeto) return json({ erro: 'projeto não existe' }, 404);
       const a = projeto.atribuicao, comMoeda = a?.receita ? { ...a, receita: { ...a.receita, moeda: projeto.moeda ?? 'BRL' } } : a;
       return json({ atribuicao: comMoeda, guardar_atribuicao_dias: projeto.guardar_atribuicao_dias, moeda: projeto.moeda ?? 'BRL', campanhas, investimentos,
-        negocios: { recebido_em: base?.recebido_em ?? null, completo_desde: base?.completo_desde ?? null, completo_ate: base?.completo_ate ?? null } });
+        negocios: { recebido_em: base?.recebido_em ?? null, completo_desde: base?.completo_desde ?? null, completo_ate: base?.completo_ate ?? null },
+        anuncios: anunciosEstado(id, anuncio) });
     }
     if (req.method !== 'POST') return json({ erro: 'use GET ou POST' }, 405);
     let b: Record<string, any>;
     try { b = await lerJson(); } catch (e) { return json({ erro: (e as Error).message === 'grande' ? 'corpo maior que 1 MB' : 'JSON inválido' }, 400); }
     // uma operação por POST: nada de salvar o prazo e depois falhar na campanha
-    const ops = ['atribuicao', 'guardar_atribuicao_dias', 'campanha', 'investimento', 'negocios_completo'].filter((k) => b && typeof b === 'object' && Object.hasOwn(b, k));
-    if (ops.length !== 1) return json({ erro: 'envie exatamente um de: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo' }, 400);
+    const ops = ['atribuicao', 'guardar_atribuicao_dias', 'campanha', 'investimento', 'negocios_completo', 'anuncios_puxar'].filter((k) => b && typeof b === 'object' && Object.hasOwn(b, k));
+    if (ops.length !== 1) return json({ erro: 'envie exatamente um de: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo, anuncios_puxar' }, 400);
+    // "Puxar agora": não espera a vez da coleta; com as chaves nos segredos (META_ANUNCIOS / GOOGLE_ANUNCIOS)
+    if (ops[0] === 'anuncios_puxar') {
+      const contas = contasDoProjeto(id, ambiente);
+      if (!contas.meta && !contas.google) return json({ erro: 'nenhuma conta de anúncios configurada para este projeto (segredos META_ANUNCIOS ou GOOGLE_ANUNCIOS)' }, 409);
+      try {
+        await importarAnuncios(db, id, datasPeriodoCampanhas(null, null, '1').ate, ambiente);
+      } catch (e) {
+        console.error('anúncios:', (e as Error).message);
+        return json({ erro: 'falha ao puxar os anúncios' }, 500);
+      }
+      const { data: anuncio } = await db.from('anuncios_estado').select('tentativa, resultado').eq('projeto', id).maybeSingle();
+      return json({ anuncios: anunciosEstado(id, anuncio) });
+    }
     // período confirmado em que o CRM mandou todos os negócios ({ desde, ate } ou null para apagar). Sempre com data
     // final: quem confirma "até hoje" precisa confirmar de novo amanhã (o webhook pode parar sem ninguém ver)
     if (ops[0] === 'negocios_completo') {

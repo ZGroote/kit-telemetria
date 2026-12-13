@@ -444,4 +444,72 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   assert.equal(R.erroEmIngles('receita: valores diferentes em receita e amount'), 'receita: different values in receita and amount');
   assert.equal(R.erroEmIngles('mensagem desconhecida'), 'mensagem desconhecida', 'sem tradução, fica como está');
 }
+// Anúncios: segredos por projeto, par pelo nome (utm_campaign), soma por dia, correção e lançamento manual
+{
+  const A = await import(new URL('./supabase/functions/_shared/anuncios.ts', import.meta.url));
+  const env = (o) => (k) => o[k];
+  const google = { GOOGLE_ADS_DEV_TOKEN: 'd', GOOGLE_ADS_CLIENT_ID: 'c', GOOGLE_ADS_CLIENT_SECRET: 's', GOOGLE_ADS_REFRESH_TOKEN: 'r' };
+  assert.deepEqual(A.contasDoProjeto('loja', env({ META_ANUNCIOS: 'outra:act_1:T1, loja:act_22:EAAbc', GOOGLE_ANUNCIOS: 'loja:123-456-7890', ...google })),
+    { meta: { conta: 'act_22', token: 'EAAbc' }, google: { cliente: '1234567890' } });
+  assert.deepEqual(A.contasDoProjeto('loja', env({ META_ANUNCIOS: 'loja:22:T', GOOGLE_ANUNCIOS: 'loja:1234567890' })), {}, 'conta sem act_ e Google sem credenciais: ignorados');
+  assert.deepEqual(A.contasDoProjeto('loj', env({ META_ANUNCIOS: 'loja:act_22:T' })), {}, 'prefixo de outro projeto não vale');
+  assert.deepEqual(A.janelaAnuncios('2026-12-12'), { desde: '2026-12-05', ate: '2026-12-11' });
+
+  const g = (nome, dia, valor, id = nome, moeda = 'BRL') => ({ plataforma: 'meta', id, nome, dia, valor, moeda });
+  const camps = [{ id: 1, utm_campaign: 'black-friday' }, { id: 2, utm_campaign: 'vitrine qr' }, { id: 3, utm_campaign: null }];
+  const meu = A.LANCADO_POR.meta;
+  const lanc = [{ id: 50, campanha: 1, inicio: '2026-12-06', fim: '2026-12-06', valor: 40, lancado_por: meu },
+    { id: 51, campanha: 1, inicio: '2026-12-07', fim: '2026-12-07', valor: 30, lancado_por: meu },
+    { id: 52, campanha: 2, inicio: '2026-12-01', fim: '2026-12-31', valor: 500, lancado_por: 'Ana' }];
+  const plano = A.planoAnuncios('meta', [g('Black Friday', '2026-12-05', 10.5), g('BLACK_FRIDAY', '2026-12-05', 4.25, 'x2'), g('Black Friday', '2026-12-06', 40),
+    g('Black Friday', '2026-12-07', 35), g('Vitrine QR', '2026-12-07', 9), g('Remarketing Natal', '2026-12-07', 12), g('Pausada', '2026-12-07', 0)], camps, lanc, 'BRL');
+  assert.deepEqual(plano.lancar, [
+    { campanha: 1, dia: '2026-12-05', valor: 14.75, chave: 'meta:1:2026-12-05:14.75:0', substitui: null },
+    { campanha: 1, dia: '2026-12-07', valor: 35, chave: 'meta:1:2026-12-07:35.00:51', substitui: 51 }], 'soma por dia; igual não relança; diferente corrige');
+  assert.deepEqual(plano.sem_par, ['Remarketing Natal'], 'sem par e com gasto: avisa; gasto zero: ignora');
+  assert.deepEqual(plano.manuais, ['2026-12-07'], 'dia com lançamento manual não lança (contaria duas vezes)');
+  assert.match(A.planoAnuncios('meta', [g('Black Friday', '2026-12-05', 1, 'b', 'USD')], camps, [], 'BRL').erro, /USD.*BRL/, 'moeda diferente: não lança');
+
+  // Meta: token no cabeçalho (não na URL), segue a paginação
+  const urls = [];
+  const fMeta = async (url, op) => { urls.push(url); assert.equal(op.headers.Authorization, 'Bearer EAAbc');
+    return new Response(JSON.stringify(urls.length === 1
+      ? { data: [{ campaign_id: '9', campaign_name: 'Black Friday', spend: '12.30', account_currency: 'BRL', date_start: '2026-12-05' }], paging: { next: 'https://graph.facebook.com/p2' } }
+      : { data: [{ campaign_id: '9', campaign_name: 'Black Friday', spend: '1', account_currency: 'BRL', date_start: '2026-12-06' }] })); };
+  const gm = await A.gastoMeta('act_22', 'EAAbc', '2026-12-05', '2026-12-11', fMeta);
+  assert.deepEqual(gm.map((x) => [x.dia, x.valor]), [['2026-12-05', 12.3], ['2026-12-06', 1]]);
+  assert.ok(urls[0].startsWith(`https://graph.facebook.com/${A.META_VERSAO}/act_22/insights?`) && urls[0].includes('time_increment=1') && !urls.join().includes('EAAbc'));
+  await assert.rejects(A.gastoMeta('act_22', 'EAAbc', '2026-12-05', '2026-12-11', async () => new Response(JSON.stringify({ error: { message: 'Invalid OAuth access token.' } }), { status: 400 })),
+    /Meta: 400 Invalid OAuth access token\./);
+
+  // Google: troca o refresh token, manda developer-token e login-customer-id, converte micros, segue nextPageToken
+  const chamadas = [];
+  const fGoogle = async (url, op) => { chamadas.push({ url, op });
+    if (url.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'ya29' }));
+    const corpo = JSON.parse(op.body);
+    return new Response(JSON.stringify(corpo.pageToken ? { results: [{ campaign: { id: '7', name: 'Busca Marca' }, segments: { date: '2026-12-06' }, metrics: { costMicros: '990000' }, customer: { currencyCode: 'BRL' } }] }
+      : { results: [{ campaign: { id: '7', name: 'Busca Marca' }, segments: { date: '2026-12-05' }, metrics: { costMicros: '25125000' }, customer: { currencyCode: 'BRL' } }], nextPageToken: 'p2' })); };
+  const gg = await A.gastoGoogle('1234567890', env({ ...google, GOOGLE_ADS_LOGIN_CUSTOMER_ID: '111-222-3333' }), '2026-12-05', '2026-12-11', fGoogle);
+  assert.deepEqual(gg.map((x) => [x.plataforma, x.nome, x.dia, x.valor]), [['google', 'Busca Marca', '2026-12-05', 25.13], ['google', 'Busca Marca', '2026-12-06', 0.99]]);
+  const busca = chamadas[1];
+  assert.equal(busca.url, `https://googleads.googleapis.com/${A.GOOGLE_VERSAO}/customers/1234567890/googleAds:search`);
+  assert.deepEqual([busca.op.headers.authorization, busca.op.headers['developer-token'], busca.op.headers['login-customer-id']], ['Bearer ya29', 'd', '1112223333']);
+  assert.match(JSON.parse(busca.op.body).query, /segments\.date BETWEEN '2026-12-05' AND '2026-12-11'/);
+
+  // de ponta a ponta com banco falso (só rpc, como o servidor da VPS): lança, corrige e guarda o resultado; o Google
+  // com erro não impede a Meta
+  const rpcs = [];
+  const dbFalso = { rpc: async (f, a) => { rpcs.push([f, a]);
+    if (f === 'anuncios_dados') return { data: { moeda: 'BRL', campanhas: [{ id: 1, utm_campaign: 'Black Friday' }], lancamentos: [{ id: 9, campanha: 1, inicio: '2026-12-05', fim: '2026-12-05', valor: '1.00', lancado_por: A.LANCADO_POR.meta }] } };
+    return { data: {}, error: null }; } };
+  urls.length = 0;
+  const fTudo = async (url, op) => url.includes('graph.facebook') ? fMeta(url, op) : new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
+  const res = await A.importarAnuncios(dbFalso, 'loja', '2026-12-12', env({ META_ANUNCIOS: 'loja:act_22:EAAbc', GOOGLE_ANUNCIOS: 'loja:1234567890', ...google }), fTudo);
+  const lancou = rpcs.filter(([f]) => f === 'investimento_lancar_em').map(([, a]) => [a.p_inicio, a.p_valor, a.p_substitui, a.p_lancado_por]);
+  assert.deepEqual(lancou, [['2026-12-05', 12.3, 9, A.LANCADO_POR.meta], ['2026-12-06', 1, null, A.LANCADO_POR.meta]], 'corrige o dia 5 (1 → 12,30) e lança o 6');
+  assert.deepEqual(res.meta, { campanhas: 1, lancados: 2, sem_par: [], dias_com_manual: [] });
+  assert.match(res.google.erro, /Google \(login\): 400 invalid_grant/);
+  assert.deepEqual(rpcs.at(-1)[0], 'anuncios_salvar');
+  assert.ok(!JSON.stringify(rpcs).includes('EAAbc'), 'token nunca vai ao banco');
+}
 console.log('ok — regras conferem');

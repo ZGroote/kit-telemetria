@@ -23,8 +23,6 @@ Estes ficam de fora de propósito. Pedido para incluir será recusado, mesmo com
 
 - **Levar os dados do Supabase para a VPS (e de volta)**, com passo a passo testado no CI. Hoje cada instalação
   começa vazia: o backup da VPS (README, seção 3D) restaura só na própria VPS.
-- **Investimento puxado do Meta Ads e do Google Ads**, sem digitar: o kit só lê quanto cada campanha gastou por dia
-  (com uma chave de leitura da conta de anúncios, guardada como segredo). Nada sai do kit para a Meta ou o Google.
 - **Conversões para a Meta e o Google (opcional, desligado por padrão)**: quando a pessoa preenche os dados de uma
   compra ou de um contato e o site tem base legal para isso (aviso de privacidade e consentimento), o kit repassa o
   evento à Conversions API da Meta e às conversões otimizadas do Google, com e-mail e telefone em hash. Serve para os

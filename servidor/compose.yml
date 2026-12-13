@@ -30,6 +30,14 @@ services:
       CONFIAR_PROXY: "1"   # o IP vem do X-Real-IP que o Caddy escreve
       LIMITE_VISITANTE: ${LIMITE_VISITANTE:-200}
       LIMITE_IP: ${LIMITE_IP:-1000}
+      # Gasto do Meta Ads e do Google Ads (README, "Investimento do Meta Ads e do Google Ads"); vazio = desligado
+      META_ANUNCIOS: ${META_ANUNCIOS:-}
+      GOOGLE_ANUNCIOS: ${GOOGLE_ANUNCIOS:-}
+      GOOGLE_ADS_DEV_TOKEN: ${GOOGLE_ADS_DEV_TOKEN:-}
+      GOOGLE_ADS_CLIENT_ID: ${GOOGLE_ADS_CLIENT_ID:-}
+      GOOGLE_ADS_CLIENT_SECRET: ${GOOGLE_ADS_CLIENT_SECRET:-}
+      GOOGLE_ADS_REFRESH_TOKEN: ${GOOGLE_ADS_REFRESH_TOKEN:-}
+      GOOGLE_ADS_LOGIN_CUSTOMER_ID: ${GOOGLE_ADS_LOGIN_CUSTOMER_ID:-}
 
   # Backup diário do banco em servidor/backups (formato do pg_dump -Fc), apagando os com mais de BACKUP_DIAS dias.
   # Eventos se refazem com o tempo; negócios, campanhas e investimentos, não. Copie a pasta para fora da VPS.

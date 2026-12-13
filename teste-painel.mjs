@@ -35,7 +35,7 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt
   const c = await navegador.newContext({ locale, acceptDownloads: true });
   const pedidos = [];
   let config = { origens: ['https://exemplo.com.br'], guardar_dias: 400, config: { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off' } };
-  let atrib = { atribuicao: {}, guardar_atribuicao_dias: null, campanhas: [], investimentos: [], negocios: { recebido_em: null, completo_desde: null, completo_ate: null }, moedaTravada: false };
+  let atrib = { atribuicao: {}, guardar_atribuicao_dias: null, campanhas: [], investimentos: [], negocios: { recebido_em: null, completo_desde: null, completo_ate: null }, moedaTravada: false, anuncios: null };
   let campanhasRoi = {
     cobertura: { estado: 'completa', desde: '2026-01-01', metas: true },
     contatos_configurados: true,
@@ -98,9 +98,13 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt
         return { ...cp, contatos: conf ? (cp._contatos ?? 5) : null };
       };
       if (q.method() === 'GET') {
-        return json({ atribuicao: atrib.atribuicao, guardar_atribuicao_dias: atrib.guardar_atribuicao_dias, campanhas: atrib.campanhas.map(campComContatos), investimentos: atrib.investimentos, negocios: atrib.negocios });
+        return json({ atribuicao: atrib.atribuicao, guardar_atribuicao_dias: atrib.guardar_atribuicao_dias, campanhas: atrib.campanhas.map(campComContatos), investimentos: atrib.investimentos, negocios: atrib.negocios, anuncios: atrib.anuncios });
       }
       if (q.method() !== 'POST' || !corpo || typeof corpo !== 'object') return json({ erro: 'pedido inválido' }, 400);
+      if (corpo.anuncios_puxar) {
+        atrib.anuncios = { ...atrib.anuncios, tentativa: '2026-12-12T15:00:00Z', resultado: { meta: { campanhas: 3, lancados: 1, sem_par: [], dias_com_manual: [] } } };
+        return json({ anuncios: atrib.anuncios });
+      }
       const chaves = ['atribuicao', 'guardar_atribuicao_dias', 'campanha', 'investimento', 'negocios_completo'].filter((k) => corpo[k] !== undefined);
       if (chaves.length !== 1) return json({ erro: 'envie apenas um de: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo' }, 400);
       if (corpo.negocios_completo !== undefined) {
@@ -594,6 +598,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.equal(await sec.locator('.atrib-sem-prazo').count(), 0, 'sem aviso de prazo enquanto atribuição não está configurada');
   assert.equal(await sec.locator('input[name=guardar_atribuicao_dias]').getAttribute('placeholder'), '730', 'sugestão 730');
   assert.ok(await sec.locator('button:text-is("Lançar investimento")').isDisabled(), 'sem campanha não lança investimento');
+  assert.match(await sec.locator('.atrib-investimentos').textContent(), /configure as contas nos segredos das funções/, 'sem conta de anúncios: diz como ligar');
 
   // cria uma campanha enquanto ainda não configurado: contatos continuam ocultos
   await sec.locator('select[name=campanha_canal]').selectOption('social');
@@ -1378,5 +1383,22 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await en.close();
 }
 
+// Anúncios: com a Meta ligada, mostra o resultado da última vez (sem par, erro do Google) e "Puxar agora" pede ao servidor
+{
+  const t = await abrir();
+  t.atrib().anuncios = { meta: true, google: true, tentativa: '2026-12-12T09:00:00Z',
+    resultado: { meta: { campanhas: 2, lancados: 3, sem_par: ['Remarketing Natal'], dias_com_manual: ['2026-12-07'] }, google: { erro: 'Google Ads: 401 Request had invalid authentication credentials.' } } };
+  await entrar(t.pg);
+  await t.pg.click('text=Configurações'); await t.pg.waitForTimeout(300);
+  const inv = t.pg.locator('#atribuicao .atrib-investimentos');
+  const txt = await inv.textContent();
+  assert.match(txt, /Meta Ads: 2 campanhas com gasto, 3 lançamentos novos ou corrigidos\. Sem campanha no kit com esse nome em utm_campaign: Remarketing Natal\. Não lançou em 07\/12\/2026/);
+  assert.match(txt, /Google Ads: erro na última vez: Google Ads: 401/);
+  assert.ok(!/EAA|act_/.test(txt), 'conta e token nunca chegam ao painel');
+  await inv.locator('button:text-is("Puxar agora")').click(); await t.pg.waitForTimeout(300);
+  assert.ok(t.pedidos.some((p) => p.metodo === 'POST' && p.corpo?.anuncios_puxar === true), 'pediu ao servidor');
+  assert.match(await t.pg.locator('#atribuicao .atrib-investimentos').textContent(), /Gasto puxado\..*|Meta Ads: 3 campanhas com gasto, 1 lançamentos/s);
+  await t.c.close();
+}
 await navegador.close();
 console.log('ok — painel confere');

@@ -110,6 +110,10 @@ const pedir = async (qs) => (await fetch(`${BASE}/relatorio?projeto=teste&${qs}`
     assert.equal((await fetch(atribuicaoUrl, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' }, body: JSON.stringify({ guardar_atribuicao_dias: 730 }) })).status, 200);
   }
   let resp = await postNegocio(negocio); assert.equal(resp.status, 200); assert.equal((await resp.json()).mudou, true);
+  // anúncios: sem conta nos segredos, o estado diz desligado e "Puxar agora" responde 409 sem chamar ninguém
+  const anuncios = (await (await fetch(atribuicaoUrl, { headers: { 'x-chave': CHAVE } })).json()).anuncios;
+  assert.deepEqual([anuncios.meta, anuncios.google], [false, false], 'anúncios desligados sem segredo');
+  assert.equal((await fetch(atribuicaoUrl, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' }, body: JSON.stringify({ anuncios_puxar: true }) })).status, 409);
   resp = await postNegocio(negocio); assert.equal(resp.status, 200); assert.equal((await resp.json()).mudou, false, 'reenvio idêntico não muda');
   assert.equal((await postNegocio({ ...negocio, id: 'cliente@exemplo.com' })).status, 400);
   // CRM em inglês: nomes de campo e estágio "won" são aceitos

@@ -1789,7 +1789,8 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     guardar_atribuicao_dias: dados?.guardar_atribuicao_dias ?? null,
     campanhas: Array.isArray(dados?.campanhas) ? [...dados.campanhas] : [],
     investimentos: Array.isArray(dados?.investimentos) ? [...dados.investimentos] : [],
-    negocios: dados?.negocios || {}
+    negocios: dados?.negocios || {},
+    anuncios: dados?.anuncios || null
   };
   const atrib = estado.atribuicao, rec = atrib.receita || {}, hoje = dataIso();
   const configurada = Array.isArray(atrib.conversoes) && atrib.conversoes.length > 0;
@@ -2008,6 +2009,37 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
   const invMotivo = h('input', { type: 'text', name: 'investimento_motivo', maxLength: 200, placeholder: T('Por que este lançamento está sendo corrigido', 'Why this entry is being corrected') });
   const rotuloMotivo = h('label', { hidden: true }, T('Motivo da correção', 'Reason for correction'), invMotivo);
   const avisoInv = h('p', { className: 'config-aviso', hidden: true });
+  // Gasto do Meta Ads e do Google Ads: as contas ficam nos segredos das funções; aqui só o estado e o "Puxar agora"
+  const an = estado.anuncios || {}, resAn = an.resultado || {};
+  const linhaAnuncio = (id, nome) => {
+    if (!an[id]) return null;
+    const r = resAn[id];
+    return h('li', null, h('strong', null, nome + ': '),
+      !r ? T('ligado; ainda não puxou (puxa sozinho a cada 6 h quando o site recebe visitas).', 'on; not pulled yet (pulls by itself every 6 h while the site gets visits).')
+        : r.erro ? h('span', { className: 'ruim' }, T('erro na última vez: ', 'error last time: ') + r.erro)
+        : [T(`${num(r.campanhas, 0)} campanhas com gasto, ${num(r.lancados, 0)} lançamentos novos ou corrigidos`, `${num(r.campanhas, 0)} campaigns with spend, ${num(r.lancados, 0)} new or corrected entries`),
+          r.sem_par?.length ? h('span', { className: 'med' }, T(`. Sem campanha no kit com esse nome em utm_campaign: ${r.sem_par.join(', ')}`, `. No kit campaign with this name as utm_campaign: ${r.sem_par.join(', ')}`)) : '',
+          r.dias_com_manual?.length ? h('span', { className: 'med' }, T(`. Não lançou em ${r.dias_com_manual.map(diaBR).join(', ')}: já há lançamento manual da campanha nesses dias.`, `. Skipped ${r.dias_com_manual.map(diaBR).join(', ')}: there is already a manual entry for the campaign on those days.`)) : '', '.']);
+  };
+  const estadoAn = h('span', { className: 'dica', role: 'status' });
+  const puxar = h('button', { type: 'button', className: 'mini', onclick: async () => {
+    if (DEMO) { estadoAn.textContent = T('Modo demonstração: nada é salvo.', 'Demo mode: nothing is saved.'); return; }
+    puxar.disabled = true; estadoAn.className = 'dica'; estadoAn.textContent = T('Puxando…', 'Pulling…');
+    try {
+      await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ anuncios_puxar: true }) }); invalidarCampanhas?.();
+      const novo = await pedir(qs + '&atribuicao=1');
+      if (n === seqConfig) montarAtribuicao(caixa, novo, qs, n, { anuncios: T('Gasto puxado.', 'Spend pulled.') });
+    } catch (err) {
+      if (n !== seqConfig || err.message === 'chave') return;
+      estadoAn.className = 'ruim'; estadoAn.textContent = err.message; puxar.disabled = false;
+    }
+  } }, T('Puxar agora', 'Pull now'));
+  const blocoAnuncios = an.meta || an.google
+    ? h('div', { className: 'atrib-anuncios' }, h('p', { className: 'dica' }, T('Gasto puxado das contas de anúncio (um lançamento por campanha e dia, os últimos 7 dias): ', 'Spend pulled from the ad accounts (one entry per campaign and day, last 7 days): '),
+        an.tentativa ? T('última vez em ', 'last run ') + new Date(an.tentativa).toLocaleString(LOC, { dateStyle: 'short', timeStyle: 'short' }) + '.' : ''),
+      h('ul', null, linhaAnuncio('meta', 'Meta Ads'), linhaAnuncio('google', 'Google Ads')), h('div', { className: 'config-acoes' }, puxar, estadoAn, avisos.anuncios ? h('span', { className: 'bom' }, avisos.anuncios) : ''))
+    : h('p', { className: 'dica' }, T('Para puxar o gasto do Meta Ads e do Google Ads sem digitar, configure as contas nos segredos das funções ', 'To pull Meta Ads and Google Ads spend without typing it, set up the accounts in the function secrets '),
+      h('a', { href: 'https://github.com/ZGroote/kit-telemetria#investimento-do-meta-ads-e-do-google-ads', target: '_blank', rel: 'noopener' }, T('(como)', '(how)')), '.');
   const btnInv = h('button', { type: 'submit', disabled: !temCampanhas }, T('Lançar investimento', 'Add investment'));
   const estadoInv = h('span', { className: 'dica', role: 'status' }, avisos.investimento || '');
   const cancelarInv = h('button', { type: 'button', hidden: true, onclick: () => {
@@ -2236,7 +2268,7 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     h('fieldset', { className: 'atrib-regras' }, h('legend', null, T('Configuração de atribuição', 'Attribution setup')), formRegra),
     h('fieldset', { className: 'atrib-retencao' }, h('legend', null, T('Retenção da atribuição', 'Attribution retention')), avisoSemPrazo, formPrazo),
     h('fieldset', { className: 'atrib-campanhas' }, h('legend', null, T('Campanhas', 'Campaigns')), tabCampanhas, avisoCamp, formCamp),
-    h('fieldset', { className: 'atrib-investimentos' }, h('legend', null, T('Investimentos', 'Investments')), tabInvestimentos, avisoInv, formInv),
+    h('fieldset', { className: 'atrib-investimentos' }, h('legend', null, T('Investimentos', 'Investments')), blocoAnuncios, tabInvestimentos, avisoInv, formInv),
     h('fieldset', { className: 'atrib-negocios' }, h('legend', null, T('Negócios do CRM', 'CRM deals')),
       h('p', { className: 'dica' }, T('O CRM manda cada negócio (ID, códigos das visitas, estágio, data, receita) para ', 'The CRM sends each deal (ID, visit codes, stage, date, revenue) to '), h('code', null, 'POST ?projeto=…&negocio=1'),
         T(', com a chave de resultados (RESULTADO_CHAVE, só grava) ou a do painel; reenviar o mesmo ID corrige, não duplica. Sem API, importe a planilha exportada do CRM: colunas ', ', using the results key (RESULTADO_CHAVE, write-only) or the dashboard key; resending an ID updates it instead of duplicating it. Without the API, import the CRM spreadsheet with columns '),
