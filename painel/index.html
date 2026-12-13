@@ -10,8 +10,11 @@
 <link rel="apple-touch-icon" href="icone-192.png">
 <meta name="theme-color" content="#3d6ee8">
 <style>
-:root{--bg:#f6f6f4;--card:#fff;--tx:#1c1c1a;--mut:#6b6b66;--linha:#e4e4df;--cor:#3d6ee8;--ruim:#c8452c;--bom:#2f8a57;--med:#b7791f}
-@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--tx:#ecece8;--mut:#9a9a94;--linha:#2e2e2b;--cor:#7da0ff;--ruim:#ff7b61;--bom:#5fc48a;--med:#e0b04a}}
+/* Cores: --cor/--bom/--med/--ruim são de texto (contraste ≥ 4,5 no cartão); --marca*, --neutro e --z-* são de marcas (barras, linhas, faixas). */
+:root{--bg:#f6f6f4;--card:#fff;--tx:#1c1c1a;--mut:#6b6b66;--linha:#e4e4df;--grade:#ecece8;--cor:#2f62d0;--ruim:#b2452f;--bom:#237a5c;--med:#8f6414;
+  --marca:#5284e8;--neutro:#8993a5;--z-bom:#319b77;--z-med:#d6a04b;--z-ruim:#d16b57}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--tx:#ecece8;--mut:#9a9a94;--linha:#2e2e2b;--grade:#292927;--cor:#6f97ee;--ruim:#d16b57;--bom:#319b77;--med:#d6a04b;
+  --marca:#5284e8;--neutro:#8993a5}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:hidden}
 header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:16px;border-bottom:1px solid var(--linha);position:sticky;top:0;background:var(--bg);z-index:2}
@@ -21,7 +24,7 @@ select,button,input,textarea{font:inherit;color:inherit;background:var(--card);b
 button{cursor:pointer}
 button.mini{font-size:12px;padding:2px 8px;flex:none}
 button.link{border:0;padding:0;background:none;color:var(--cor);text-align:left;text-decoration:underline dotted}
-main{max-width:1100px;margin:0 auto;padding:16px;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+main{max-width:1440px;margin:0 auto;padding:16px;display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 main>*,.duas>*{min-width:0}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
 .card,section{background:var(--card);border:1px solid var(--linha);border-radius:12px;padding:14px 16px}
@@ -39,7 +42,7 @@ th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--linha);white
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 th{color:var(--mut);font-weight:500;font-size:12px;position:sticky;top:0;background:var(--card)}
 td:has(>.barra){width:40%;min-width:80px}
-.barra{height:8px;border-radius:4px;background:var(--cor);min-width:2px}
+.barra{height:8px;border-radius:0 4px 4px 0;background:var(--marca);min-width:2px}
 tr.queda td{color:var(--ruim);font-weight:600}
 .ruim{color:var(--ruim)}.bom{color:var(--bom)}.med{color:var(--med)}
 .duas{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px}
@@ -56,7 +59,7 @@ tr.queda td{color:var(--ruim);font-weight:600}
 .mapa canvas{position:absolute;top:0;left:0}
 #demo{background:var(--cor);color:var(--bg);padding:6px 16px;font-size:13px;text-align:center}
 #demo a{color:inherit;font-weight:600}
-#abas{display:flex;gap:6px;overflow-x:auto;max-width:1100px;margin:0 auto;padding:12px 16px 0}
+#abas{display:flex;gap:6px;overflow-x:auto;max-width:1440px;margin:0 auto;padding:12px 16px 0}
 #abas a{padding:6px 12px;border:1px solid var(--linha);border-radius:8px;background:var(--card);color:var(--tx);text-decoration:none;white-space:nowrap}
 #abas a[aria-current=page]{background:var(--cor);border-color:var(--cor);color:var(--bg);font-weight:600}
 .sugestoes{margin:0 0 12px;padding-inline-start:20px}
@@ -116,6 +119,15 @@ tfoot tr.total td,.camp-simples tr.total td{font-weight:600;border-top:2px solid
 .corpo-manual ul{margin:0 0 8px;padding-inline-start:20px}
 .corpo-manual li{margin-bottom:6px}
 .aviso-manual{margin:0;padding:8px 12px;border-radius:8px;border-inline-start:3px solid var(--cor);background:var(--card);font-size:14px}
+/* tabelas ordenáveis: o cabeçalho vira botão */
+th button.ordem{all:unset;cursor:pointer;display:inline-flex;gap:4px;align-items:center}th button.ordem:focus-visible{outline:2px solid var(--cor);outline-offset:2px}
+th button.ordem::after{content:'↕';opacity:.35;font-size:11px}th[aria-sort=ascending] button.ordem::after{content:'▲';opacity:.8}th[aria-sort=descending] button.ordem::after{content:'▼';opacity:.8}
+/* gráficos em SVG: marcas finas, grade discreta, dica ao passar o mouse */
+.grafico{position:relative}.grafico svg{display:block;width:100%;height:auto;overflow:visible}
+.grafico .eixo{fill:var(--mut);font-size:11px}.grafico .grade{stroke:var(--grade);stroke-width:1}
+.grafico .dica-graf{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--linha);border-radius:8px;padding:6px 10px;font-size:13px;box-shadow:0 4px 16px #0002;white-space:nowrap;z-index:1}
+.legenda{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mut);margin:0 0 6px}.legenda i{display:inline-block;width:14px;height:0;border-top:2px solid;vertical-align:middle;margin-inline-end:6px}
+.selo{display:inline-block;margin:2px 6px 0 0;padding:0 6px;border-radius:6px;font-size:11px;font-weight:600;border:1px solid currentColor}
 button:disabled{opacity:.65;cursor:default}
 [hidden]{display:none!important}
 header summary{list-style:none;cursor:pointer;background:var(--card);border:1px solid var(--linha);border-radius:8px;padding:6px 10px;white-space:nowrap;user-select:none}
@@ -231,7 +243,11 @@ const diaBR = (d) => { if (EN) { const [a, m, dia] = String(d).split('-'); retur
 const dataIso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const moeda = (v) => N(v) == null ? '—' : new Intl.NumberFormat(LOC, { style: 'currency', currency: MOEDA }).format(N(v));
 const faixa = (v, bom, ruim) => { v = N(v); return v == null ? '' : v <= bom ? 'bom' : v <= ruim ? 'med' : 'ruim'; };
-const colorir = (v, txt, bom, ruim) => v == null ? '—' : h('span', { className: faixa(v, bom, ruim) }, txt);
+// Faixa com forma além da cor (✓ bom, ◐ precisa melhorar, ✕ ruim): não depende só de enxergar cores.
+const FAIXA_TXT = { bom: T('bom', 'good'), med: T('precisa melhorar', 'needs improvement'), ruim: T('ruim', 'poor') };
+const FAIXA_ICONE = { bom: '✓', med: '◐', ruim: '✕' };
+const colorir = (v, txt, bom, ruim) => { if (v == null) return '—'; const fx = faixa(v, bom, ruim);
+  return h('span', { className: fx, title: FAIXA_TXT[fx] }, h('span', { 'aria-hidden': 'true' }, FAIXA_ICONE[fx] + ' '), txt); };
 
 // Tabela: colunas = [título, função(linha), numérica?]. Coluna com título vazio (barra) não vai para o CSV.
 function tabela(linhas, colunas, classe) {
@@ -250,7 +266,42 @@ function tabela(linhas, colunas, classe) {
     })[t] || t))))),
     h('tbody', null, linhas.map((l) => h('tr', { className: classe ? classe(l) : '' }, colunas.map(([, f, n]) => h('td', { className: n ? 'n' : '' }, f(l))))))));
   el._csv = { linhas, colunas };
+  ordenavel(el.firstChild);
   return el;
+}
+// Clicar no cabeçalho ordena a tabela (números do maior para o menor, texto de A a Z; de novo inverte). O rodapé (total)
+// fica onde está, e o CSV continua na ordem original. Lê o número do texto da célula: "—" vai para o fim.
+const valorCelula = (txt) => {
+  txt = txt.replace(/\s+/g, ' ').trim();
+  if (!txt || txt === '—') return null;
+  const min = /(\d+) min (\d+) s/.exec(txt); if (min) return 60 * +min[1] + +min[2];
+  const m = /-?[\d.,]*\d/.exec(txt.replace(/^[^\d-]*/, ''));
+  if (!m) return NaN;
+  let v = +(EN ? m[0].replace(/,/g, '') : m[0].replace(/\./g, '').replace(',', '.'));
+  if (/\d\s*ms\b/.test(txt)) v /= 1000;
+  return v;
+};
+function ordenavel(tab) {
+  const ths = [...tab.querySelectorAll('thead th')];
+  ths.forEach((th, i) => {
+    if (!th.textContent.trim()) return;
+    const numerica = th.classList.contains('n');
+    th.replaceChildren(h('button', { type: 'button', className: 'ordem', onclick: () => {
+      const desc = th.getAttribute('aria-sort') ? th.getAttribute('aria-sort') === 'ascending' : numerica;
+      for (const o of ths) o.removeAttribute('aria-sort');
+      th.setAttribute('aria-sort', desc ? 'descending' : 'ascending');
+      const corpo = tab.tBodies[0], chave = (tr) => tr.cells[i]?.textContent ?? '';
+      const linhas = [...corpo.rows].map((tr, k) => [tr, numerica ? valorCelula(chave(tr)) : chave(tr), k]);
+      linhas.sort(([, a, ka], [, b, kb]) => {
+        const va = a == null || Number.isNaN(a) || a === '', vb = b == null || Number.isNaN(b) || b === '';
+        if (va || vb) return va === vb ? ka - kb : va ? 1 : -1;   // vazio sempre no fim
+        const c = numerica ? a - b : String(a).localeCompare(String(b), LOC, { numeric: true });
+        return (desc ? -c : c) || ka - kb;
+      });
+      corpo.append(...linhas.map(([tr]) => tr));
+    } }, ...th.childNodes));
+  });
+  return tab;
 }
 const barra = (v, max) => h('div', { className: 'barra', style: `width:${N(max) ? Math.round(100 * N(v) / N(max)) : 0}%` });
 const bloco = (titulo, dica, ...c) => {
@@ -278,16 +329,51 @@ function exportar(nome, { linhas, colunas }, cabeca) {
 
 // Variação vs período anterior. inv = subir é ruim.
 // Variação contra o período anterior de mesma duração, com o número de antes ao lado (inv: subir é ruim).
-function variacao(atual, antes, inv, fmt = (x) => num(x, 0)) {
+// pp: os dois números já são porcentagens (taxas): a diferença vai em pontos percentuais, não em % da taxa.
+function variacao(atual, antes, inv, fmt = (x) => num(x, 0), pp = false) {
   atual = N(atual); antes = N(antes);
   if (atual == null || antes == null) return h('small', null, T('sem comparação', 'no comparison'));
   const anterior = h('small', { className: 'antes' }, T('antes: ', 'previous: ') + fmt(antes));
+  if (pp) {
+    const d = atual - antes;
+    if (Math.abs(d) < 0.05) return [h('small', null, T('= igual ao anterior', '= unchanged')), anterior];
+    return [h('small', { className: (d > 0) !== !!inv ? 'bom' : 'ruim', title: T('diferença em pontos percentuais', 'difference in percentage points') }, `${d > 0 ? '▲' : '▼'} ${num(Math.abs(d))} ${T('p.p.', 'pp')}`), anterior];
+  }
   if (!antes) return [h('small', null, T('novo no período', 'new in this period')), anterior];
   const p = 100 * (atual - antes) / antes;
   if (Math.abs(p) < 0.05) return [h('small', null, T('= igual ao anterior', '= unchanged')), anterior];
   return [h('small', { className: (p > 0) !== !!inv ? 'bom' : 'ruim' }, `${p > 0 ? '▲' : '▼'} ${num(Math.abs(p))}%`), anterior];
 }
 const card = (titulo, valor, ...extra) => h('div', { className: 'card' }, h('b', null, valor), h('span', null, titulo), extra);
+
+// SVG montado como o h(): atributos por setAttribute, texto sempre como nó de texto.
+const SVGNS = 'http://www.w3.org/2000/svg';
+function sv(tag, attrs, ...filhos) {
+  const el = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (v != null && v !== false) el.setAttribute(k, v);
+  for (const f of filhos.flat(Infinity)) if (f != null && f !== false) el.append(f instanceof Node ? f : String(f));
+  return el;
+}
+// Caixa de gráfico com a dica (tooltip) que segue o ponteiro. mostrar(x, y, ...linhas) em px dentro da caixa.
+function caixaGrafico(rotulo, svg) {
+  svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', rotulo);
+  const dica = h('div', { className: 'dica-graf', hidden: true }), caixa = h('div', { className: 'grafico' }, svg, dica);
+  caixa.mostrar = (x, y, ...linhas) => {
+    dica.replaceChildren(...linhas.map((l, i) => i ? h('div', null, l) : h('strong', { style: 'display:block' }, l)));
+    dica.hidden = false;
+    const w = caixa.clientWidth, dw = dica.offsetWidth;
+    dica.style.left = Math.max(0, Math.min(w - dw, x + 12 > w - dw ? x - dw - 12 : x + 12)) + 'px';
+    dica.style.top = Math.max(0, y - dica.offsetHeight - 8) + 'px';
+  };
+  caixa.esconder = () => { dica.hidden = true; };
+  return caixa;
+}
+// Escala "bonita" para o eixo: até n marcas em passos de 1, 2 ou 5 × 10^k.
+function marcasEixo(max, n = 4) {
+  if (!(max > 0)) return [0, 1];
+  const bruto = max / n, pot = 10 ** Math.floor(Math.log10(bruto)), passo = [1, 2, 5, 10].map((m) => m * pot).find((p) => p >= bruto);
+  return Array.from({ length: Math.ceil(max / passo) + 1 }, (_, i) => i * passo);
+}
 
 async function pedir(qs, opcoes = {}) {
   if (DEMO) {
@@ -533,12 +619,12 @@ async function carregar() {
   // Resumo: a pessoa escolhe os números que acompanha (salvo por site, só neste navegador). Padrão: os 6 de sempre.
   const numerosResumo = [
     ['visitas', T('Visitas (sessões)', 'Visits (sessions)'), () => card(T('Visitas (sessões)', 'Visits (sessions)'), num(s.sessoes, 0), variacao(s.sessoes, a.sessoes))],
-    ['visitantes', T('Visitantes únicos', 'Unique visitors'), () => card(T('Visitantes únicos', 'Unique visitors'), num(s.visitantes, 0), variacao(s.visitantes, a.visitantes))],
+    ['visitantes', T('Visitantes únicos', 'Unique visitors'), () => card(T('Visitantes únicos', 'Unique visitors'), num(s.visitantes, 0), h('small', null, T('soma de cada dia', 'sum of daily counts')), variacao(s.visitantes, a.visitantes))],
     ['paginas', T('Páginas abertas', 'Page views'), () => card(T('Páginas abertas', 'Page views'), num(s.visualizacoes, 0), variacao(s.visualizacoes, a.visualizacoes))],
     ['tempo', T('Tempo por visita', 'Time per visit'), () => card(T('Tempo por visita', 'Time per visit'), seg(s.tempo_medio_sessao_s), variacao(s.tempo_medio_sessao_s, a.tempo_medio_sessao_s, false, seg))],
-    ['saida', T('Saíram na 1ª página', 'Exited on first page'), () => card(T('Saíram na 1ª página', 'Exited on first page'), pctCurto(s.sairam_na_primeira_pagina, s.sessoes), h('small', null, `${num(s.sairam_na_primeira_pagina, 0)} ${T('de', 'of')} ${num(s.sessoes, 0)}`), variacao(sai(s), sai(a), true, (x) => num(x) + '%'))],
+    ['saida', T('Saíram na 1ª página', 'Exited on first page'), () => card(T('Saíram na 1ª página', 'Exited on first page'), pctCurto(s.sairam_na_primeira_pagina, s.sessoes), h('small', null, `${num(s.sairam_na_primeira_pagina, 0)} ${T('de', 'of')} ${num(s.sessoes, 0)}`), variacao(sai(s), sai(a), true, (x) => num(x) + '%', true))],
     ['conversoes', T('Conversões', 'Conversions'), () => card(T('Conversões', 'Conversions'), num(s.conversoes, 0), h('small', null, `${T('taxa', 'rate')} ${pct(s.conversoes, s.sessoes)}`), variacao(s.conversoes, a.conversoes))],
-    ['taxa', T('Taxa de conversão', 'Conversion rate'), () => card(T('Taxa de conversão', 'Conversion rate'), pctCurto(s.conversoes, s.sessoes), h('small', null, `${num(s.conversoes, 0)} ${T('de', 'of')} ${num(s.sessoes, 0)}`), variacao(taxaConv(s), taxaConv(a), false, (x) => num(x) + '%'))],
+    ['taxa', T('Taxa de conversão', 'Conversion rate'), () => card(T('Taxa de conversão', 'Conversion rate'), pctCurto(s.conversoes, s.sessoes), h('small', null, `${num(s.conversoes, 0)} ${T('de', 'of')} ${num(s.sessoes, 0)}`), variacao(taxaConv(s), taxaConv(a), false, (x) => num(x) + '%', true))],
     ['lcp', 'LCP', () => vit(T('LCP (conteúdo principal aparece)', 'LCP (main content rendered)'), v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000)],
     ['inp', 'INP', () => vit(T('INP (resposta ao toque/clique)', 'INP (interaction response)'), v.inp_p75_ms, ms(v.inp_p75_ms), 200, 500)],
     ['cls', 'CLS', () => vit(T('CLS (a página "pula")', 'CLS (page shift)'), v.cls_p75, num(v.cls_p75, 3), 0.1, 0.25)],
