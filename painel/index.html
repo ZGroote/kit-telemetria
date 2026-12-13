@@ -130,7 +130,8 @@ th button.ordem::after{content:'↕';opacity:.35;font-size:11px}th[aria-sort=asc
 .selo{display:inline-block;margin:2px 6px 0 0;padding:0 6px;border-radius:6px;font-size:11px;font-weight:600;border:1px solid currentColor}
 .atencao{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px}
 .atencao li{display:grid;gap:4px;align-content:start;padding:10px 12px;border:1px solid var(--linha);border-inline-start:4px solid var(--z-med);border-radius:8px;font-size:14px}
-.atencao li.atencao-ruim{border-inline-start-color:var(--z-ruim)}.atencao li.vazio{border-inline-start-color:var(--z-bom)}.atencao a{color:var(--cor);font-size:13px}
+.atencao li.atencao-ruim{border-inline-start-color:var(--z-ruim)}.atencao li.vazio{border-inline-start-color:var(--z-bom)}.atencao li.sem-base{border-inline-start-color:var(--neutro)}
+.alvo{outline:3px solid var(--cor);outline-offset:2px;border-radius:6px}tr.alvo td{background:color-mix(in srgb,var(--cor) 12%,transparent)}.atencao a{color:var(--cor);font-size:13px}
 .cp-ir,.cp-ret,.cp-cob{border:1px solid var(--linha);border-radius:12px;padding:12px 14px}.cp-ir h3,.cp-ret h3,.cp-cob h3{font-size:14px;margin:0 0 8px}
 .cp-linha{display:grid;gap:3px;margin:0 0 10px;font-size:13px}.cp-barra{display:flex;align-items:center;gap:8px}.cp-barra i{height:8px;border-radius:0 4px 4px 0;min-width:0}.cp-barra span{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--mut)}
 .cp-ret ul{list-style:none;margin:0;padding:0}.cp-ret li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:6px 0;border-bottom:1px solid var(--linha);font-size:14px}.cp-ret li>span:last-child{grid-column:1/-1}.cp-ret li>span:last-child:empty{display:none}
@@ -417,6 +418,7 @@ function graficoFontes(fontes, taxaSite, base) {
   const tx = marcasEixo(Math.max(...pts.map((p) => p.x))), ty = marcasEixo(Math.max(taxaSite || 0, ...pts.map((p) => p.y)));
   const X = (v) => m.e + v * pw / tx.at(-1), Y = (v) => m.t + ph - v * ph / ty.at(-1);
   const nome = (p) => p.f.fonte === 'direto' ? T('direto', 'direct') : String(p.f.fonte);
+  let rotMedia = null;
   const caixa = caixaGrafico(T('Fontes por volume de visitas e taxa de conversão', 'Sources by visit volume and conversion rate'), sv('svg', { viewBox: `0 0 ${W} ${H}` }));
   const svg = caixa.firstChild;
   svg.append(
@@ -424,12 +426,34 @@ function graficoFontes(fontes, taxaSite, base) {
     ...tx.map((t, i) => sv('text', { class: 'eixo', x: X(t), y: m.t + ph + 16, 'text-anchor': i ? i === tx.length - 1 ? 'end' : 'middle' : 'start' }, num(t, 0))),
     sv('text', { class: 'eixo', x: W - m.d, y: H - 2, 'text-anchor': 'end' }, T('visitas →', 'visits →')),
     taxaSite != null && sv('line', { x1: m.e, x2: W - m.d, y1: Y(taxaSite), y2: Y(taxaSite), stroke: 'var(--neutro)', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }),
-    taxaSite != null && sv('text', { class: 'eixo', x: W - m.d, y: Y(taxaSite) - 5, 'text-anchor': 'end' }, T(`média do site ${num(taxaSite)}%`, `site average ${num(taxaSite)}%`)),
+    taxaSite != null && (() => {
+      // rótulo da média: direita ou esquerda, acima ou abaixo da linha, onde não cair em cima de um ponto
+      const txt = T(`média do site ${num(taxaSite)}%`, `site average ${num(taxaSite)}%`), w = txt.length * 6.2, y0 = Y(taxaSite);
+      const ok = [[W - m.d, y0 - 5, 'end', W - m.d - w], [W - m.d, y0 + 14, 'end', W - m.d - w], [m.e + 4, y0 - 5, 'start', m.e + 4], [m.e + 4, y0 + 14, 'start', m.e + 4]]
+        .find(([, ty, , x0]) => !pts.some((p) => X(p.x) > x0 - 8 && X(p.x) < x0 + w + 8 && Y(p.y) > ty - 17 && Y(p.y) < ty + 6)) || [W - m.d, y0 - 5, 'end', W - m.d - w];
+      rotMedia = [ok[3], ok[1] - 12, ok[3] + w, ok[1] + 2];
+      return sv('text', { class: 'eixo', x: ok[0], y: ok[1], 'text-anchor': ok[2] }, txt);
+    })(),
+    ...(() => {
+      // nome do ponto: direita, esquerda, acima ou abaixo, o 1º lugar que não bate em outro nome, ponto ou na média
+      // (~6,2 px por letra a 11 px). Sem lugar, o nome fica só na dica (passar o mouse, tocar ou focar).
+      const ocupado = rotMedia ? [rotMedia] : [];
+      const bate = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+      for (const p of pts) ocupado.push([X(p.x) - 6, Y(p.y) - 6, X(p.x) + 6, Y(p.y) + 6]);
+      for (const p of pts) {
+        const w = nome(p).length * 6.2 + 2, cx = X(p.x), cy = Y(p.y);
+        const ok = [[cx + 9, cy + 4, 'start', [cx + 9, cy - 7, cx + 9 + w, cy + 6]], [cx - 9, cy + 4, 'end', [cx - 9 - w, cy - 7, cx - 9, cy + 6]],
+          [cx, cy - 10, 'middle', [cx - w / 2, cy - 21, cx + w / 2, cy - 8]], [cx, cy + 19, 'middle', [cx - w / 2, cy + 8, cx + w / 2, cy + 21]]]
+          .find(([, , , r]) => r[0] >= m.e && r[2] <= W - m.d && r[1] >= 0 && r[3] <= m.t + ph && !ocupado.some((o) => bate(r, o)));
+        if (ok) { ocupado.push(ok[3]); p.rot = ok; }
+      }
+      return [];
+    })(),
     ...pts.map((p) => {
       const g = sv('g', { tabindex: 0, role: 'img', 'aria-label': T(`${nome(p)}: ${num(p.x, 0)} visitas, ${num(p.y)}% de conversão`, `${nome(p)}: ${num(p.x, 0)} visits, ${num(p.y)}% conversion`) },
         sv('circle', { cx: X(p.x), cy: Y(p.y), r: 12, fill: 'transparent' }),   // alvo maior que o ponto
         sv('circle', { cx: X(p.x), cy: Y(p.y), r: 5, fill: 'var(--marca)', stroke: 'var(--card)', 'stroke-width': 2 }),
-        sv('text', { class: 'eixo', x: X(p.x) + (X(p.x) > W - 90 ? -9 : 9), y: Y(p.y) + 4, 'text-anchor': X(p.x) > W - 90 ? 'end' : 'start', style: 'fill:var(--tx)' }, nome(p)));
+        p.rot && sv('text', { class: 'eixo', x: p.rot[0], y: p.rot[1], 'text-anchor': p.rot[2], style: 'fill:var(--tx)' }, nome(p)));
       const ver = () => { const esc = svg.getBoundingClientRect().width / W;
         caixa.mostrar(X(p.x) * esc, Y(p.y) * esc, nome(p), T(`${num(p.x, 0)} visitas`, `${num(p.x, 0)} visits`), T(`${num(p.f.conversoes, 0)} conversões (${num(p.y)}%)`, `${num(p.f.conversoes, 0)} conversions (${num(p.y)}%)`)); };
       g.addEventListener('pointerenter', ver); g.addEventListener('focus', ver);
@@ -439,8 +463,9 @@ function graficoFontes(fontes, taxaSite, base) {
   return caixa;
 }
 // Visitas por dia: período atual (linha cheia) contra o anterior de mesma duração (tracejada), alinhados pelo dia do
-// período (1º dia com 1º dia). Dia sem visita não vem do banco: vira 0. O dia de hoje fica de fora (ainda incompleto,
-// pareceria uma queda). Menos de 3 dias não dá curva: nada.
+// período (1º dia com 1º dia). Dia sem visita não vem do banco: vira 0, mas só depois do 1º dia com dado de cada série;
+// antes dele a coleta pode nem ter começado, então fica sem linha (null), e não zero. Série anterior vazia = sem linha.
+// O dia de hoje fica de fora (ainda incompleto, pareceria uma queda). Menos de 3 dias não dá curva: nada.
 const DIA_MS = 864e5;
 const diaLocal = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(t));
 const somarDias = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -448,17 +473,24 @@ function graficoVisitas(r) {
   const desde = Date.parse(r.desde), ate = Date.parse(r.ate);
   if (!(ate > desde)) return '';
   const hoje = diaLocal(Date.now()), ultimo = diaLocal(ate - 1);
-  const ini = diaLocal(desde), fim = ultimo === hoje ? somarDias(hoje, -1) : ultimo, dur = Math.round((ate - desde) / DIA_MS);
+  // o período relativo começa na hora da consulta (agora − N dias): o 1º dia é parcial, como hoje, e fica de fora
+  const meiaNoite = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(desde)) === '00:00';
+  const ini = meiaNoite ? diaLocal(desde) : somarDias(diaLocal(desde), 1), fim = ultimo === hoje ? somarDias(hoje, -1) : ultimo, dur = Math.round((ate - desde) / DIA_MS);
   const n = Math.round((Date.parse(fim) - Date.parse(ini)) / DIA_MS) + 1;
   if (n < 3) return '';
   const ant0 = somarDias(ini, -dur), mapa = (lista) => new Map((lista || []).map((d) => [d.dia, N(d.sessoes) || 0]));
-  const mA = mapa(r.por_dia), mP = mapa(r.por_dia_anterior), temAnt = Array.isArray(r.por_dia_anterior);
-  const pts = Array.from({ length: n }, (_, i) => { const d = somarDias(ini, i), da = somarDias(ant0, i); return { d, da, v: mA.get(d) ?? 0, va: temAnt ? mP.get(da) ?? 0 : null }; });
+  const mA = mapa(r.por_dia), mP = mapa(r.por_dia_anterior), temAnt = mP.size > 0, semAnt = Array.isArray(r.por_dia_anterior) && !temAnt;
+  const iniA = [...mA.keys()].sort()[0], iniP = [...mP.keys()].sort()[0];
+  const pts = Array.from({ length: n }, (_, i) => { const d = somarDias(ini, i), da = somarDias(ant0, i);
+    return { d, da, v: iniA && d >= iniA ? mA.get(d) ?? 0 : null, va: temAnt && da >= iniP ? mP.get(da) ?? 0 : null }; });
+  if (!pts.some((p) => p.v != null)) return '';
   // largura da caixa (main até 1440 px, menos as margens): 1 unidade do SVG = 1 px, e o texto fica no tamanho certo
   const W = Math.max(300, Math.min(innerWidth, 1440) - 68), H = innerWidth < 600 ? 170 : 210, m = { e: 40, d: 10, t: 10, b: 24 }, pw = W - m.e - m.d, ph = H - m.t - m.b;
-  const ticks = marcasEixo(Math.max(1, ...pts.map((p) => Math.max(p.v, p.va || 0)))), top = ticks.at(-1);
+  const ticks = marcasEixo(Math.max(1, ...pts.map((p) => Math.max(p.v || 0, p.va || 0)))), top = ticks.at(-1);
   const x = (i) => m.e + (n === 1 ? 0 : i * pw / (n - 1)), y = (v) => m.t + ph - v * ph / top;
-  const linha = (k) => pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join('');
+  // dia sem dado (null) interrompe a linha: o próximo ponto recomeça com M
+  const linha = (k) => pts.map((p, i) => p[k] == null ? '' : `${i && pts[i - 1][k] != null ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[k]).toFixed(1)}`).join('');
+  const i0 = pts.findIndex((p) => p.v != null);
   const rotX = [0, Math.floor((n - 1) / 2), n - 1].map((i) => sv('text', { class: 'eixo', x: x(i), y: H - 6, 'text-anchor': i ? i === n - 1 ? 'end' : 'middle' : 'start' }, diaBR(pts[i].d).slice(0, 5)));
   const mira = sv('line', { y1: m.t, y2: m.t + ph, stroke: 'var(--mut)', 'stroke-width': 1, visibility: 'hidden' });
   const ponto = (cor) => sv('circle', { r: 4, fill: cor, stroke: 'var(--card)', 'stroke-width': 2, visibility: 'hidden' });
@@ -466,28 +498,31 @@ function graficoVisitas(r) {
   const svg = sv('svg', { viewBox: `0 0 ${W} ${H}` },
     ticks.map((t) => [sv('line', { class: 'grade', x1: m.e, x2: W - m.d, y1: y(t), y2: y(t) }), sv('text', { class: 'eixo', x: m.e - 6, y: y(t) + 4, 'text-anchor': 'end' }, num(t, 0))]),
     rotX,
-    sv('path', { d: `${linha('v')}L${x(n - 1)},${y(0)}L${x(0)},${y(0)}Z`, fill: 'var(--marca)', 'fill-opacity': 0.1 }),
+    sv('path', { d: `${linha('v')}L${x(n - 1)},${y(0)}L${x(i0)},${y(0)}Z`, fill: 'var(--marca)', 'fill-opacity': 0.1 }),
     temAnt && sv('path', { d: linha('va'), fill: 'none', stroke: 'var(--neutro)', 'stroke-width': 2, 'stroke-dasharray': '5 4', 'stroke-linejoin': 'round' }),
     sv('path', { d: linha('v'), fill: 'none', stroke: 'var(--marca)', 'stroke-width': 2, 'stroke-linejoin': 'round' }),
     mira, pP, pA);
-  const total = pts.reduce((t, p) => t + p.v, 0), totalAnt = temAnt ? pts.reduce((t, p) => t + p.va, 0) : null;
+  const total = pts.reduce((t, p) => t + (p.v || 0), 0), totalAnt = temAnt ? pts.reduce((t, p) => t + (p.va || 0), 0) : null;
   const caixa = caixaGrafico(T(`Visitas por dia de ${diaBR(ini)} a ${diaBR(fim)}: ${num(total, 0)} no total`, `Visits by day from ${diaBR(ini)} to ${diaBR(fim)}: ${num(total, 0)} in total`) +
     (totalAnt != null ? T(`; ${num(totalAnt, 0)} no período anterior.`, `; ${num(totalAnt, 0)} in the previous period.`) : '.'), svg);
   const mostrar = (ev) => {
     const caixaSvg = svg.getBoundingClientRect(), esc = W / caixaSvg.width;
     const i = Math.max(0, Math.min(n - 1, Math.round(((ev.clientX - caixaSvg.left) * esc - m.e) / (pw / (n - 1)))));
     const p = pts[i];
-    for (const [el, cx, cy] of [[mira, x(i), null], [pA, x(i), y(p.v)], [pP, x(i), temAnt ? y(p.va) : null]]) {
+    for (const [el, cx, cy] of [[mira, x(i), null], [pA, x(i), p.v != null ? y(p.v) : null], [pP, x(i), p.va != null ? y(p.va) : null]]) {
       if (el === mira) { el.setAttribute('x1', cx); el.setAttribute('x2', cx); el.setAttribute('visibility', 'visible'); continue; }
-      el.setAttribute('cx', cx); if (cy != null) { el.setAttribute('cy', cy); el.setAttribute('visibility', 'visible'); }
+      el.setAttribute('cx', cx); el.setAttribute('visibility', cy != null ? 'visible' : 'hidden'); if (cy != null) el.setAttribute('cy', cy);
     }
-    caixa.mostrar(x(i) / esc, y(p.v) / esc, diaBR(p.d), T(`${num(p.v, 0)} visitas`, `${num(p.v, 0)} visits`),
-      ...(temAnt ? [T(`anterior (${diaBR(p.da).slice(0, 5)}): ${num(p.va, 0)}`, `previous (${diaBR(p.da).slice(0, 5)}): ${num(p.va, 0)}`)] : []));
+    const semDado = T('sem dado', 'no data');
+    caixa.mostrar(x(i) / esc, y(p.v ?? p.va ?? 0) / esc, diaBR(p.d), p.v != null ? T(`${num(p.v, 0)} visitas`, `${num(p.v, 0)} visits`) : semDado,
+      ...(temAnt ? [T(`anterior (${diaBR(p.da).slice(0, 5)}): `, `previous (${diaBR(p.da).slice(0, 5)}): `) + (p.va != null ? num(p.va, 0) : semDado)] : []));
   };
   svg.addEventListener('pointermove', mostrar);
   svg.addEventListener('pointerleave', () => { caixa.esconder(); for (const el of [mira, pA, pP]) el.setAttribute('visibility', 'hidden'); });
   return [h('div', { className: 'legenda' }, h('span', null, h('i', { style: 'border-color:var(--marca)' }), T('Período atual', 'Current period')),
-    temAnt && h('span', null, h('i', { style: 'border-top-style:dashed;border-color:var(--neutro)' }), T('Período anterior', 'Previous period'))), caixa];
+    temAnt && h('span', null, h('i', { style: 'border-top-style:dashed;border-color:var(--neutro)' }), T('Período anterior', 'Previous period')),
+    semAnt && h('span', null, T('Período anterior: sem dado (a coleta começou depois)', 'Previous period: no data (collection started later)')),
+    (i0 > 0 || (temAnt && pts[0].va == null)) && h('span', null, T('Sem linha = sem dado ainda, não zero', 'No line = no data yet, not zero'))), caixa];
 }
 
 async function pedir(qs, opcoes = {}) {
@@ -647,6 +682,21 @@ const nomeAba = (pt, en) => T(pt, en);
 const abaAtual = () => ABAS.some(([id]) => '#' + id === location.hash) ? location.hash.slice(1) : 'essencial';
 $('abas').append(...ABAS.map(([id, pt, en]) => h('a', { href: '#' + id }, nomeAba(pt, en))));
 let desenhar = null;   // redesenha a aba atual com o último relatório, sem buscar de novo
+// Link de um ponto de atenção: depois que a aba desenha, rola até a seção (título do h2) e destaca a linha com a chave.
+// Seção que chega depois (Campanhas busca à parte) ou linha que ainda não está lá: tenta de novo por ~3 s.
+let alvo = null;
+function irAoAlvo() {
+  if (!alvo) return;
+  const sec = [...relatorio.querySelectorAll('section')].find((x) => x.querySelector('h2')?.textContent === alvo.titulo);
+  const el = sec && (!alvo.sel ? sec : [...sec.querySelectorAll(alvo.sel)].find((x) => !alvo.chave || x.textContent.includes(alvo.chave)));
+  if (!el && alvo.tentativas++ < 20) return setTimeout(irAoAlvo, 150);
+  const foco = el || sec;
+  alvo = null;
+  if (!foco) return;
+  sec.tabIndex = -1; sec.focus({ preventScroll: true });
+  foco.classList.add('alvo'); setTimeout(() => foco.classList.remove('alvo'), 2500);
+  foco.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
 let invalidarCampanhas = null;   // depois de salvar campanha/investimento/metas: a aba Campanhas busca de novo
 let visaoCamp = 'safra', toqueCamp = 'ultimo';   // aba Campanhas: safra|calendario, ultimo|primeiro toque
 addEventListener('hashchange', () => desenhar?.());
@@ -808,7 +858,8 @@ async function carregar() {
           d >= 5 && h('span', { className: 'selo ruim' }, T('▲ Piorou', '▲ Got worse'))));
     }));
   };
-  // Retenção de conteúdo: as partes das 3 páginas mais abertas, na ordem em que aparecem (o alcance cai ao descer)
+  // Retenção de conteúdo: as partes das 3 páginas mais abertas, ordenadas por alcance (o banco não guarda a posição
+  // da parte na página; a ordem não é a de cima para baixo)
   const retencao = () => {
     const porPagina = new Map();
     for (const x of L('secoes')) { if (!porPagina.has(x.caminho)) porPagina.set(x.caminho, []); porPagina.get(x.caminho).push(x); }
@@ -824,50 +875,79 @@ async function carregar() {
   // Pontos de atenção: o que o próprio relatório já aponta, com o caminho para investigar. Só com base mínima (BASE),
   // para não alarmar com 3 visitas. Campanha com investimento e nenhum contato chega depois (outra consulta, a mesma da aba).
   const pontosAtencao = () => {
-    const itens = [];   // [nível: ruim|med, título, texto, aba]
+    const itens = [];   // [nível: ruim|med, título, texto, aba, alvo na aba ({ titulo da seção, sel, chave }), texto do link]
+    const semBase = [];   // o que não deu para avaliar: sem isso, "nada fora do normal" pareceria "está tudo bem"
+    const pocos = N(s.sessoes) == null || N(s.sessoes) < BASE;
+    let conferindo = true;   // a consulta das campanhas ainda não voltou: "nada fora do normal" ainda não vale
     const nomeDaAba = (id) => { const a = ABAS.find(([x]) => x === id); return T(a[1], a[2]); };
     if (pior > 0) {
       const de = funil[pior - 1], para = funil[pior], perdidos = (N(de.sessoes) || 0) - (N(para.sessoes) || 0);
       if (N(de.sessoes) >= BASE && perdidos > 0) itens.push(['med', T(`Maior queda no funil: ${de.etapa} → ${para.etapa}`, `Largest funnel drop: ${de.etapa} → ${para.etapa}`),
-        T(`${num(perdidos, 0)} visitas não avançaram (${pctCurto(perdidos, de.sessoes)} da etapa).`, `${num(perdidos, 0)} visits did not continue (${pctCurto(perdidos, de.sessoes)} of the step).`), 'conversao']);
+        T(`${num(perdidos, 0)} visitas não avançaram (${pctCurto(perdidos, de.sessoes)} da etapa).`, `${num(perdidos, 0)} visits did not continue (${pctCurto(perdidos, de.sessoes)} of the step).`), 'conversao',
+        { titulo: T('Funil', 'Funnel'), sel: '.cv-pior' }, T('Ver a queda no funil', 'See the drop in the funnel')]);
     }
+    if (funil.length < 2 || topoFunil < BASE) semBase.push(T('funil', 'funnel'));
     const comBase = L('campos').filter((c) => N(c.chegaram) >= BASE);
     const piorou = comBase.map((c) => { const b = L('campos_anterior').find((x) => x.caminho === c.caminho && x.campo === c.campo);
       return [c, b && N(b.chegaram) >= BASE ? abandono(c) - abandono(b) : null]; }).filter(([, d]) => d >= 5).sort((x, y) => y[1] - x[1])[0];
     const campoPior = [...comBase].sort((x, y) => abandono(y) - abandono(x))[0];
+    if (!comBase.length) semBase.push(T('formulário', 'forms'));
+    const alvoCampo = (c) => ({ titulo: T('Formulário', 'Forms'), sel: '.cv-atritos .card', chave: c.campo });
     if (piorou) itens.push(['ruim', T(`Formulário: "${piorou[0].campo}" piorou`, `Form: "${piorou[0].campo}" got worse`),
       T(`${pctCurto(piorou[0].pararam, piorou[0].chegaram)} param nesse campo (${caminhoNome(piorou[0].caminho)}), ${num(piorou[1])} p.p. a mais que no período anterior.`,
-        `${pctCurto(piorou[0].pararam, piorou[0].chegaram)} stop at this field (${caminhoNome(piorou[0].caminho)}), ${num(piorou[1])} pp more than in the previous period.`), 'conversao']);
+        `${pctCurto(piorou[0].pararam, piorou[0].chegaram)} stop at this field (${caminhoNome(piorou[0].caminho)}), ${num(piorou[1])} pp more than in the previous period.`), 'conversao',
+      alvoCampo(piorou[0]), T('Ver o campo', 'See the field')]);
     else if (campoPior && abandono(campoPior) >= 20) itens.push(['med', T(`Formulário: muita gente para em "${campoPior.campo}"`, `Form: many visitors stop at "${campoPior.campo}"`),
-      T(`${pct(campoPior.pararam, campoPior.chegaram)} de quem chega nesse campo (${caminhoNome(campoPior.caminho)}).`, `${pct(campoPior.pararam, campoPior.chegaram)} of visitors who reach this field (${caminhoNome(campoPior.caminho)}).`), 'conversao']);
+      T(`${pct(campoPior.pararam, campoPior.chegaram)} de quem chega nesse campo (${caminhoNome(campoPior.caminho)}).`, `${pct(campoPior.pararam, campoPior.chegaram)} of visitors who reach this field (${caminhoNome(campoPior.caminho)}).`), 'conversao',
+      alvoCampo(campoPior), T('Ver o campo', 'See the field')]);
+    if (!L('paginas').some((x) => N(x.sessoes) >= BASE && (N(x.lcp_p75_ms) != null || N(x.inp_p75_ms) != null))) semBase.push(T('velocidade das páginas', 'page speed'));
     for (const [k, nome, bom, ruim, fmt, ref] of [['lcp_p75_ms', 'LCP', 2500, 4000, ms, T('bom até 2,5 s', 'good up to 2.5 s')], ['inp_p75_ms', 'INP', 200, 500, ms, T('bom até 200 ms', 'good up to 200 ms')]]) {
       const pg = L('paginas').filter((x) => N(x.sessoes) >= BASE && N(x[k]) > bom).sort((x, y) => N(y[k]) - N(x[k]))[0];
       if (pg) itens.push([N(pg[k]) > ruim ? 'ruim' : 'med', T(`Página lenta: ${caminhoNome(pg.caminho)}`, `Slow page: ${caminhoNome(pg.caminho)}`),
-        T(`${nome} de ${fmt(pg[k])} no p75 (${ref}).`, `${nome} of ${fmt(pg[k])} at p75 (${ref}).`), 'qualidade']);
+        T(`${nome} de ${fmt(pg[k])} no p75 (${ref}).`, `${nome} of ${fmt(pg[k])} at p75 (${ref}).`), 'qualidade',
+        { titulo: T('Páginas que mais precisam de atenção', 'Pages needing attention'), sel: 'tr', chave: caminhoNome(pg.caminho) }, T('Ver a página', 'See the page')]);
     }
     const erros = [...L('erros')].sort((x, y) => N(y.vezes) - N(x.vezes)), nErros = erros.reduce((t, e) => t + (N(e.vezes) || 0), 0);
     if (nErros > 0) itens.push([nErros >= 10 ? 'ruim' : 'med', T(`Erros no site: ${num(nErros, 0)} no período`, `Site errors: ${num(nErros, 0)} in this period`),
-      T(`O mais comum: "${String(erros[0].mensagem).slice(0, 80)}" (${num(erros[0].vezes, 0)} vezes em ${caminhoNome(erros[0].caminho)}).`, `Most common: "${String(erros[0].mensagem).slice(0, 80)}" (${num(erros[0].vezes, 0)} times on ${caminhoNome(erros[0].caminho)}).`), 'qualidade']);
+      T(`O mais comum: "${String(erros[0].mensagem).slice(0, 80)}" (${num(erros[0].vezes, 0)} vezes em ${caminhoNome(erros[0].caminho)}).`, `Most common: "${String(erros[0].mensagem).slice(0, 80)}" (${num(erros[0].vezes, 0)} times on ${caminhoNome(erros[0].caminho)}).`), 'qualidade',
+      { titulo: T('Erros no site', 'Site errors'), sel: 'tr', chave: String(erros[0].mensagem).slice(0, 40) }, T('Ver o erro', 'See the error')]);
+    if (cfg.erros === false) semBase.push(T('erros (coleta desligada)', 'errors (collection off)'));
     if (N(s.sessoes) >= BASE && N(a.sessoes) >= BASE && taxaConv(s) - taxaConv(a) <= -0.5) itens.push(['med', T('A taxa de conversão caiu', 'Conversion rate dropped'),
-      T(`${pctCurto(s.conversoes, s.sessoes)} agora contra ${pctCurto(a.conversoes, a.sessoes)} no período anterior (${num(taxaConv(a) - taxaConv(s))} p.p. a menos).`, `${pctCurto(s.conversoes, s.sessoes)} now versus ${pctCurto(a.conversoes, a.sessoes)} in the previous period (${num(taxaConv(a) - taxaConv(s))} pp lower).`), 'origem']);
+      T(`${pctCurto(s.conversoes, s.sessoes)} agora contra ${pctCurto(a.conversoes, a.sessoes)} no período anterior (${num(taxaConv(a) - taxaConv(s))} p.p. a menos).`, `${pctCurto(s.conversoes, s.sessoes)} now versus ${pctCurto(a.conversoes, a.sessoes)} in the previous period (${num(taxaConv(a) - taxaConv(s))} pp lower).`), 'origem',
+      { titulo: T('Fontes', 'Sources') }, T('Ver a conversão por fonte', 'See conversion by source')]);
+    if (!(N(s.sessoes) >= BASE && N(a.sessoes) >= BASE)) semBase.push(T('taxa de conversão contra o período anterior', 'conversion rate versus the previous period'));
     const lista = h('ul', { className: 'atencao' });
     let todos = false;   // 3 de cara (o celular não vira rolagem infinita); "Ver todos" mostra o resto
     const mais = h('button', { type: 'button', className: 'link', hidden: true, onclick: () => { todos = true; pintar(); } });
+    const nota = h('p', { className: 'dica' });
     const pintar = () => { mais.hidden = todos || itens.length <= 3; mais.textContent = T(`Ver todos (${itens.length})`, `Show all (${itens.length})`);
-      lista.replaceChildren(...(itens.length ? [...itens].sort((x, y) => (x[0] === 'ruim' ? 0 : 1) - (y[0] === 'ruim' ? 0 : 1)).slice(0, todos ? 8 : 3)
-      .map(([nivel, titulo, texto, aba]) => h('li', { className: 'atencao-' + nivel },
+      lista.replaceChildren(...(itens.length ? [...itens].sort((x, y) => (x[0] === 'ruim' ? 0 : 1) - (y[0] === 'ruim' ? 0 : 1)).slice(0, todos ? itens.length : 3)
+      .map(([nivel, titulo, texto, aba, onde, ver]) => h('li', { className: 'atencao-' + nivel },
         h('strong', null, h('span', { className: nivel, title: FAIXA_TXT[nivel] }, FAIXA_ICONE[nivel] + ' '), titulo), h('span', null, texto),
-        h('a', { href: '#' + aba }, T('Investigar em ', 'Investigate in ') + nomeDaAba(aba) + ' →')))
-      : [h('li', { className: 'vazio' }, T(`Nada fora do normal no período (só avisa com ${BASE} ou mais na base).`, `Nothing unusual in this period (alerts need at least ${BASE} observations).`))])); };
+        h('a', { href: '#' + aba, onclick: () => { alvo = { ...onde, tentativas: 0 }; } }, `${ver} ${T('em', 'in')} ${nomeDaAba(aba)} →`)))
+      : [pocos ? h('li', { className: 'vazio sem-base' }, T(`Ainda não dá para avaliar: menos de ${BASE} visitas no período.`, `Not enough data to evaluate yet: fewer than ${BASE} visits in this period.`))
+        : conferindo ? h('li', { className: 'vazio sem-base' }, T('Conferindo as campanhas…', 'Checking campaigns…'))
+        : h('li', { className: 'vazio' }, semBase.length ? T('Nada fora do normal no que deu para avaliar.', 'Nothing unusual in what could be evaluated.')
+          : T(`Nada fora do normal no período (só avisa com ${BASE} ou mais na base).`, `Nothing unusual in this period (alerts need at least ${BASE} observations).`))]));
+      nota.hidden = pocos || !semBase.length;
+      nota.textContent = T(`Sem dado ou base para avaliar: ${semBase.join(', ')}.`, `No data or base to evaluate: ${semBase.join(', ')}.`); };
     pintar();
     pedir(qsCampanhas(projeto, per)).then((d) => {
       if (n !== seq) return;
-      for (const c of (d?.campanhas || []).filter((c) => N(c.investimento) > 0 && !N(c.contatos)))
+      // zero contato só é zero com a origem guardada no período todo; contatos null = não medidos (sem meta de conversão)
+      const gastas = (d?.campanhas || []).filter((c) => N(c.investimento) > 0), completa = d?.cobertura?.estado === 'completa';
+      const filtrado = FILTROS.some((f) => $('f-' + f).value);
+      conferindo = false;
+      for (const c of gastas.filter((c) => N(c.contatos) === 0 && completa))
         itens.push(['ruim', T(`Campanha sem contatos: ${c.nome}`, `Campaign with no contacts: ${c.nome}`),
-          T(`${moeda(c.investimento)} investidos e nenhum contato no período.`, `${moeda(c.investimento)} spent and no contacts in this period.`), 'campanhas']);
+          T(`${moeda(c.investimento)} investidos e nenhum contato no período${filtrado ? ' (projeto inteiro: os filtros de página, fonte e aparelho não valem para campanhas)' : ''}.`,
+            `${moeda(c.investimento)} spent and no contacts in this period${filtrado ? ' (whole project: page, source, and device filters do not apply to campaigns)' : ''}.`), 'campanhas',
+          { titulo: T('Campanhas', 'Campaigns'), sel: '.camp-simples tbody tr', chave: c.nome }, T('Ver a campanha', 'See the campaign')]);
+      if (gastas.some((c) => N(c.contatos) == null)) semBase.push(T('contatos das campanhas (nenhuma meta de conversão)', 'campaign contacts (no conversion goal)'));
+      else if (!completa && gastas.some((c) => N(c.contatos) === 0)) semBase.push(T('campanhas sem contato (origem das visitas guardada só em parte do período)', 'campaigns with no contacts (visit sources stored for only part of the period)'));
       pintar();
-    }).catch(() => {});   // sem permissão ou sem campanhas: só não mostra esse ponto
-    return bloco(T('Pontos de atenção', 'Points of attention'), T('O que os números do período apontam, do mais grave para o menos grave.', 'What this period\'s numbers point to, most serious first.'), lista, mais);
+    }).catch(() => { if (n !== seq) return; conferindo = false; semBase.push(T('campanhas (não consegui consultar)', 'campaigns (could not load)')); pintar(); });
+    return bloco(T('Pontos de atenção', 'Points of attention'), T('O que os números do período apontam, do mais grave para o menos grave.', 'What this period\'s numbers point to, most serious first.'), lista, mais, nota);
   };
   // Resumo: a pessoa escolhe os números que acompanha (salvo por site, só neste navegador). Padrão: os 6 de sempre.
   const numerosResumo = [
@@ -916,7 +996,7 @@ async function carregar() {
       passos(),
       resumo(),
       h('p', { className: 'dica' }, T('Visita = uma aba aberta no site (sessão). Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo); "—" = sem dado (coletado antes da versão 2). Variação: comparada ao período anterior de mesma duração. Porcentagens vêm com o n: "~" = menos de 30 na base, trate como pista.', 'A visit is one open browser tab on the site (session). Unique visitors are the daily sum of distinct people (without cookies, the same person on different days is counted again); "—" = no data (collected before version 2). Change is compared with the previous period of the same length. Percentages include the sample size: "~" means fewer than 30 observations, so treat it as a hint.')),
-      (() => { const g = graficoVisitas(r); return g && bloco(T('Evolução das visitas', 'Visits over time'), T('Visitas por dia, comparadas com o período anterior de mesma duração (dia 1 com dia 1), até ontem: hoje ainda está incompleto. A tabela fica em Origem e público.', 'Visits by day compared with the previous period of the same length (day 1 with day 1), through yesterday: today is still incomplete. The table is in Traffic & audience.'), g); })(),
+      (() => { const g = graficoVisitas(r); return g && bloco(T('Evolução das visitas', 'Visits over time'), T('Visitas por dia, comparadas com o período anterior de mesma duração (dia 1 com dia 1), só com dias completos: hoje e o 1º dia, que começa na hora da consulta, ficam de fora. A tabela fica em Origem e público.', 'Visits by day compared with the previous period of the same length (day 1 with day 1), complete days only: today and the first day, which starts at the time of the query, are left out. The table is in Traffic & audience.'), g); })(),
       pontosAtencao(),
       // só aparece com "Reconhecer quem volta" ligado nas configurações e gente que consentiu
       !r.pessoas ? '' : bloco(T('Quem volta', 'Returning visitors'), T('Só visitas de quem aceitou ser reconhecido (Configurações → Reconhecer quem volta + Telemetria.consentir()).', 'Only visits from people who agreed to be recognized (Settings → Recognize returning visitors + Telemetria.consentir()).'), null,
@@ -964,7 +1044,7 @@ async function carregar() {
           ['CLS', (p) => colorir(N(p.cls_p75), num(p.cls_p75, 3), 0.1, 0.25), 1],
           [T('Carregou em', 'Load time'), (p) => ms(p.carga_p75_ms), 1]])),
       h('h3', { className: 'cv-grupo' }, T('Engajamento com o conteúdo', 'Content engagement')),
-      (() => { const ret = retencao(); return ret && bloco(T('Retenção de conteúdo', 'Content retention'), T('As partes das 3 páginas mais abertas, da mais vista para a menos vista: % das aberturas em que a pessoa chegou a ver a parte. Alcance baixo nem sempre quer dizer parte ruim: pode ser só a posição, mais abaixo na página.', 'Sections of the 3 most viewed pages, most seen first: the share of page views where the visitor reached the section. Low reach does not always mean a weak section: it may just sit further down the page.'), ret); })(),
+      (() => { const ret = retencao(); return ret && bloco(T('Retenção de conteúdo', 'Content retention'), T('As partes das 3 páginas mais abertas: % das aberturas em que a pessoa chegou a ver a parte. A ordem é por alcance, da mais vista para a menos vista, e não a posição na página. Alcance baixo nem sempre quer dizer parte ruim: pode ser só que ela fica mais abaixo.', 'Sections of the 3 most viewed pages: the share of page views where the visitor reached the section. They are ordered by reach, most seen first, not by position on the page. Low reach does not always mean a weak section: it may just sit further down.'), ret); })(),
       bloco(T('Partes da página', 'Page sections'), T('Alcance = em quantas aberturas a pessoa chegou a ver essa parte. Tempo = quanto ficou nela, entre quem chegou.', 'Reach is the share of page views where this section appeared. Time is how long visitors spent there.'),
         tabela(L('secoes'), [[T('Página', 'Page'), (x) => caminhoNome(x.caminho)], [T('Parte', 'Section'), (x) => x.secao], ['', (x) => barra(x.alcance, 100)],
           [T('Alcance', 'Reach'), (x) => N(x.aberturas) ? pct(x.viram, x.aberturas) : num(x.alcance, 0) + '%', 1], [T('Tempo', 'Time'), (x) => seg(x.tempo_medio_s), 1]])),
@@ -1053,10 +1133,15 @@ async function carregar() {
           : T('anônimo: sem cookie e sem IP; a mesma pessoa em dias diferentes conta de novo.', 'anonymous: no cookies or IP; the same person is counted again on different days.'),
         desligado.length ? T(` Desligado: ${desligado.join(', ')}.`, ` Off: ${desligado.join(', ')}.`) : ''),
       ...(feitas[aba] ??= abas[aba]().flat()));
+    irAoAlvo();
   };
   desenhar();
 }
 
+// Anúncios: o que fazer quando o erro é de acesso, e sincronização que parou (o normal é a cada 6 h com visitas)
+const dicaCredencial = (id, r) => !r.credencial ? '' : T(` · o acesso venceu, foi revogado ou não tem permissão: gere um token novo e troque o segredo ${id === 'meta' ? 'META_ANUNCIOS' : 'GOOGLE_ADS_REFRESH_TOKEN'} (o investimento já lançado fica).`,
+  ` · access expired, was revoked, or lacks permission: create a new token and replace the ${id === 'meta' ? 'META_ANUNCIOS' : 'GOOGLE_ADS_REFRESH_TOKEN'} secret (spend already entered stays).`);
+const anuncioParado = (em) => !!em && Date.now() - Date.parse(em) > 864e5;
 // Mapa de calor: escolhe página × aparelho; fundo = a página de hoje do site (se o endereço for conhecido).
 const LARGURA = { celular: 390, tablet: 820, computador: 1280 }, ALTURA = { celular: 844, tablet: 1180, computador: 800 };   // tela típica de cada aparelho
 function mapaCalor(r) {
@@ -1543,8 +1628,8 @@ const MANUAL = [
       ['Suas visitas: para não contar as suas, abra o site uma vez com ?telemetria=off em cada aparelho seu (para voltar a contar, ?telemetria=on).', 'Your own visits: to stop counting them, open the site once with ?telemetria=off on each of your devices (?telemetria=on counts them again).'],
       ['Atualizar: os dados chegam em poucos segundos, ou quando a pessoa troca de aba. Clique em Atualizar para buscar de novo.', 'Refresh: data arrives within seconds, or when the visitor switches tabs. Click Refresh to fetch again.']]]],
   ['essencial', ['Aba Essencial', 'Overview tab'], [
-    ['O resumo do período: visitas, visitantes únicos, páginas abertas, tempo por visita, quem saiu na primeira página e conversões, cada um com a variação. Embaixo, o gráfico das visitas por dia contra o período anterior (até ontem, porque hoje ainda está incompleto), os Pontos de atenção (o que o período aponta, do mais grave para o menos grave, com o link para a aba onde investigar), as 5 fontes que mais trouxeram visitas e as metas.',
-      'The period at a glance: visits, unique visitors, page views, time per visit, first-page exits, and conversions, each with its change. Below are the chart of visits by day against the previous period (through yesterday, since today is still incomplete), Points of attention (what the period points to, most serious first, with a link to the tab where you can investigate), the 5 sources that brought the most visits, and your goals.'],
+    ['O resumo do período: visitas, visitantes únicos, páginas abertas, tempo por visita, quem saiu na primeira página e conversões, cada um com a variação. Embaixo, o gráfico das visitas por dia contra o período anterior (até ontem, porque hoje ainda está incompleto; dia antes do início da coleta fica sem linha, e não como zero), os Pontos de atenção (o que o período aponta, do mais grave para o menos grave, com o link que leva à seção e à linha do problema; o que não deu para avaliar por falta de dado ou de base aparece escrito, para "nada fora do normal" não parecer "tudo bem"), as 5 fontes que mais trouxeram visitas e as metas.',
+      'The period at a glance: visits, unique visitors, page views, time per visit, first-page exits, and conversions, each with its change. Below are the chart of visits by day against the previous period (through yesterday, since today is still incomplete; days before collection started have no line rather than a zero), Points of attention (what the period points to, most serious first, with a link to the exact section and row; anything that could not be evaluated for lack of data or base is listed, so "nothing unusual" does not read as "all good"), the 5 sources that brought the most visits, and your goals.'],
     ['Personalizar, no Resumo, escolhe os números que você acompanha: além dos 6 de sempre, taxa de conversão, velocidade (LCP, INP, CLS), erros no site e cada meta. A escolha fica salva por site, neste navegador; Voltar ao padrão desfaz.',
       'Customize, in the Summary, picks the numbers you track: besides the usual 6, conversion rate, speed (LCP, INP, CLS), site errors, and each goal. The choice is saved per site in this browser; Reset to default undoes it.'],
     ['Olhe primeiro as conversões. Se elas caíram junto com as visitas, o problema é de divulgação; se só a taxa caiu, o problema está no site (velocidade, formulário ou erro novo). "Quem volta" só aparece com o reconhecimento ligado nas Configurações.',
@@ -1561,7 +1646,7 @@ const MANUAL = [
   ['conteudo', ['Aba Conteúdo', 'Content tab'], [
     ['Como as pessoas usam cada página: aberturas, visitas, tempo, até onde rolaram, saídas e velocidade; quanto de cada parte da página foi visto; o que mais recebe clique; os botões e links que apareceram e ninguém clicou; e os acontecimentos que o site registra.',
       'How people use each page: views, visits, time, scroll depth, exits, and speed; how much of each section was seen; what gets clicked most; buttons and links that were shown but never clicked; and the events your site records.'],
-    ['A aba vem em três grupos: desempenho das páginas, engajamento com o conteúdo e interações. Retenção de conteúdo mostra as partes das 3 páginas mais abertas, da mais vista para a menos vista: alcance baixo pode ser só a posição da parte, mais abaixo na página.',
+    ['A aba vem em três grupos: desempenho das páginas, engajamento com o conteúdo e interações. Retenção de conteúdo mostra as partes das 3 páginas mais abertas, ordenadas por alcance (da mais vista para a menos vista), não pela posição na página: alcance baixo pode ser só que a parte fica mais abaixo.',
       'The tab has three groups: page performance, content engagement, and interactions. Content retention shows the sections of the 3 most viewed pages, most seen first: low reach may just mean the section sits further down the page.'],
     ['Use para decidir o que subir ou cortar: uma parte importante com pouco alcance está longe demais do topo; um botão em "Ninguém clicou" talvez não pareça clicável.',
       'Use it to decide what to move up or cut: an important section with low reach is too far down; a button under "No clicks" may not look clickable.']]],
@@ -1956,7 +2041,8 @@ function abaCampanhas(projeto, per, n, feitas) {
       [['meta', 'Meta Ads'], ['google', 'Google Ads']].filter(([id]) => an[id]).map(([id, nome]) => {
         const r = resAn[id], quando = resAn.em ? new Date(resAn.em).toLocaleString(LOC, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
         const [nivel, txt] = !r ? ['', T('ligado; ainda não puxou', 'on; not pulled yet')]
-          : r.erro ? ['ruim', T('erro na última vez: ', 'error last time: ') + r.erro]
+          : r.erro ? ['ruim', T('erro na última vez: ', 'error last time: ') + r.erro + dicaCredencial(id, r)]
+          : anuncioParado(resAn.em) ? ['med', T(`última sincronização em ${quando}: parada há mais de 1 dia`, `last synced ${quando}: stalled for over a day`)]
           : r.sem_par?.length ? ['med', T(`${r.sem_par.length === 1 ? '1 campanha' : r.sem_par.length + ' campanhas'} sem correspondência: ${r.sem_par.join(', ')}`, `${r.sem_par.length} unmatched campaign${r.sem_par.length === 1 ? '' : 's'}: ${r.sem_par.join(', ')}`)]
           : ['bom', T(`sincronizado em ${quando}`, `synced ${quando}`)];
         return h('span', { className: 'cp-plat' }, h('strong', null, nome + ' '), h('span', { className: nivel }, (FAIXA_ICONE[nivel] ? FAIXA_ICONE[nivel] + ' ' : '') + txt));
@@ -2002,7 +2088,7 @@ function abaCampanhas(projeto, per, n, feitas) {
     // completa (o servidor já manda null quando não dá para concluir); quando o retorno some, os avisos dizem por quê.
     const naoConclui = h('small', null, T('ainda não dá para concluir (veja abaixo)', 'not conclusive yet (see below)'));
     const melhor = linhas.filter((c) => c.retorno != null).sort((a, b) => b.retorno - a.retorno)[0];
-    const parado = linhas.filter((c) => N(c.investimento) > 0 && !N(c.contatos));
+    const parado = linhas.filter((c) => N(c.investimento) > 0 && N(c.contatos) === 0);   // null = contatos não medidos, não zero
     const papel = h('p', { className: 'so-papel' }, h('strong', null, $('projeto').selectedOptions[0]?.textContent.replace(/ \([\d.,]+\)$/, '') || projeto),
       d.periodo ? T(` · de ${diaBR(d.periodo.desde)} a ${diaBR(d.periodo.ate)}`, ` · ${diaBR(d.periodo.desde)} to ${diaBR(d.periodo.ate)}`) : '',
       T(` · visão ${safra ? 'safra (visitas do período e o que fecharam até hoje)' : 'calendário'} · ${nomeToque} · gerado em ${diaBR(dataIso())} às ${new Date().toTimeString().slice(0, 5)}`, ` · ${safra ? 'cohort view (visits in the period and what they closed through today)' : 'calendar view'} · ${nomeToque} · generated ${diaBR(dataIso())} ${new Date().toTimeString().slice(0, 5)}`));
@@ -2029,14 +2115,16 @@ function abaCampanhas(projeto, per, n, feitas) {
         card(T('Custo por contato', 'Cost per contact'), til(tot.custo_por_contato, tot.incerto?.custo_por_contato, moeda), tot.custo_por_contato == null && motivo(tot.investimento == null ? T('sem investimento lançado', 'no investment entered') : T('sem contatos', 'no contacts'))),
         cartaoRetorno, cartaoMaturacao),
       // com base pequena a campanha de maior retorno não é "a melhor": é só o que se observou até agora
-      melhor && h('p', null, melhor.incerto?.retorno ? T('Maior retorno observado: ', 'Highest observed return: ') : T('Onde mais voltou: ', 'Best return: '), h('strong', null, melhor.nome),
-        ` (${retTxt(melhor.retorno)}${melhor.incerto?.retorno ? T(', base pequena: ainda não conclusivo', ', small base: not conclusive yet') : ''})`),
+      melhor && (() => { const madura = !(safra && N(melhor.abertos) > 0), incerto = melhor.incerto?.retorno || !madura;
+        return h('p', null, incerto ? T('Maior retorno observado: ', 'Highest observed return: ') : T('Onde mais voltou: ', 'Best return: '), h('strong', null, melhor.nome),
+          ` (${retTxt(melhor.retorno)}${melhor.incerto?.retorno ? T(', base pequena', ', small base') : ''}${!madura ? T(`, em maturação: ${num(melhor.abertos, 0)} negócios abertos`, `, still maturing: ${num(melhor.abertos, 0)} open deals`) : ''}${incerto ? T(': ainda não conclusivo', ': not conclusive yet') : ''})`); })(),
       parado.length > 0 && h('p', null, T('Investimento sem nenhum contato: ', 'Spend with no contacts: '), parado.map((c) => c.nome).join(', ')),
       !neg && h('p', { className: 'dica' }, T('Para ver quanto voltou em receita, ligue os negócios do CRM em ', 'To see revenue, connect CRM deals in '), linkConfig(T('Configurações', 'Settings')), '.'));
     // Investimento × receita por campanha: as duas barras na mesma escala, com o valor escrito (sem depender de passar o mouse)
     const maxIR = Math.max(0, ...linhas.flatMap((c) => [N(c.investimento) || 0, comReceita ? N(c.receita) || 0 : 0]));
     const barraIR = (v, cor) => h('div', { className: 'cp-barra' }, h('i', { style: `width:${maxIR ? Math.max(N(v) ? 1 : 0, 100 * (N(v) || 0) / maxIR) : 0}%;background:${cor}` }), h('span', null, v == null ? '—' : moeda(v)));
     const graficoIR = comReceita && maxIR > 0 && h('section', { className: 'cp-ir' }, h('h3', null, T('Investimento × receita atribuída', 'Investment × attributed revenue')),
+      !safra && h('p', { className: 'dica' }, T('Visão calendário: o que entrou e saiu no período. A receita pode ser de visitas de antes do investimento: não leia como retorno.', 'Calendar view: money in and out during the period. Revenue may come from visits before the spend: do not read it as return.')),
       h('div', { className: 'legenda' }, h('span', null, h('i', { style: 'border-color:var(--neutro);border-top-width:8px' }), T('Investimento', 'Investment')), h('span', null, h('i', { style: 'border-color:var(--marca);border-top-width:8px' }), T('Receita atribuída', 'Attributed revenue'))),
       linhas.map((c) => h('div', { className: 'cp-linha', role: 'group', 'aria-label': c.nome }, h('strong', null, c.nome),
         barraIR(c.investimento, 'var(--neutro)'), barraIR(c.receita, 'var(--marca)'))));
@@ -2046,7 +2134,9 @@ function abaCampanhas(projeto, per, n, feitas) {
         h('span', null, c.retorno != null && c.incerto?.retorno && N(c.retorno) > 0 ? selo('med', T('◐ Base pequena', '◐ Small base'))
           : N(c.retorno) === 0 ? selo('ruim', T('✕ Sem receita atribuída', '✕ No attributed revenue'))
           : c.retorno == null && N(c.investimento) === 0 ? selo('', T('Investimento zero', 'Zero investment'))
-          : c.retorno == null ? selo('', T('Sem como calcular', 'Cannot compute')) : '')))));
+          : c.retorno == null ? selo('', T('Sem como calcular', 'Cannot compute')) : '',
+          // negócio aberto dessa campanha: o retorno dela ainda pode subir (ou o "sem receita" virar receita)
+          N(c.abertos) > 0 && selo('med', T(`◐ Em maturação · ${num(c.abertos, 0)} abertos`, `◐ Still maturing · ${num(c.abertos, 0)} open`), T('negócios dessa campanha ainda abertos: o retorno pode mudar', 'deals from this campaign are still open: the return may change')))))));
     // Cobertura: dos negócios fechados no período (data de fechamento), quantos têm origem medida
     const cobertura = comReceita && nc && N(nc.fechados) > 0 && (() => {
       const partes = [[N(nc.medidos) || 0, T('Origem medida', 'Measured source'), 'var(--marca)'], [N(nc.declarados) || 0, T('Origem declarada', 'Declared source'), 'var(--neutro)'],
@@ -2479,10 +2569,11 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     const r = resAn[id];
     return h('li', null, h('strong', null, nome + ': '),
       !r ? T('ligado; ainda não puxou (puxa sozinho a cada 6 h quando o site recebe visitas).', 'on; not pulled yet (pulls by itself every 6 h while the site gets visits).')
-        : r.erro ? h('span', { className: 'ruim' }, T('erro na última vez: ', 'error last time: ') + r.erro)
+        : r.erro ? h('span', { className: 'ruim' }, T('erro na última vez: ', 'error last time: ') + r.erro + dicaCredencial(id, r))
         : [T(`${num(r.campanhas, 0)} campanhas com gasto, ${num(r.lancados, 0)} lançamentos novos ou corrigidos`, `${num(r.campanhas, 0)} campaigns with spend, ${num(r.lancados, 0)} new or corrected entries`),
           r.sem_par?.length ? h('span', { className: 'med' }, T(`. Sem campanha no kit com esse nome em utm_campaign: ${r.sem_par.join(', ')}`, `. No kit campaign with this name as utm_campaign: ${r.sem_par.join(', ')}`)) : '',
-          r.dias_com_manual?.length ? h('span', { className: 'med' }, T(`. Não lançou em ${r.dias_com_manual.map(diaBR).join(', ')}: já há lançamento manual da campanha nesses dias.`, `. Skipped ${r.dias_com_manual.map(diaBR).join(', ')}: there is already a manual entry for the campaign on those days.`)) : '', '.']);
+          r.dias_com_manual?.length ? h('span', { className: 'med' }, T(`. Não lançou em ${r.dias_com_manual.map(diaBR).join(', ')}: já há lançamento manual da campanha nesses dias.`, `. Skipped ${r.dias_com_manual.map(diaBR).join(', ')}: there is already a manual entry for the campaign on those days.`)) : '', '.',
+          anuncioParado(resAn.em) && h('span', { className: 'med' }, T(` A última vez foi em ${diaBR(resAn.em.slice(0, 10))}: puxa a cada 6 h quando o site recebe visitas; sem visitas ou com o servidor parado, fica para trás. Use "Puxar agora".`, `last run on ${diaBR(resAn.em.slice(0, 10))}: it pulls every 6 h while the site gets visits; with no visits or the server down it falls behind. Use "Pull now".`))]);
   };
   const estadoAn = h('span', { className: 'dica', role: 'status' });
   const puxar = h('button', { type: 'button', className: 'mini', onclick: async () => {

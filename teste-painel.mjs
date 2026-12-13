@@ -449,6 +449,101 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.match(await t2.pg.locator('.resumo .card', { hasText: 'Visitantes únicos' }).textContent(), /coleta desligada/);
   await t2.c.close(); REL.config = antes;
 }
+// 7c) Revisão do redesenho: sem dado não vira zero (gráfico e campanhas), "nada fora do normal" diz o que não deu
+//     para avaliar, o link do ponto de atenção leva à linha certa, nomes da dispersão sem encavalar, retenção
+//     ordenada por alcance e maturação em cada retorno
+{
+  const camp = (contatos, estado = 'completa') => ({ cobertura: { estado, desde: '2026-01-01', metas: true }, contatos_configurados: contatos !== null,
+    campanhas: [{ id: 9, nome: 'Panfleto bairro', canal: 'offline', utm_campaign: 'panfleto', proxy: null, inicio: '2026-11-01', fim: null,
+      visitas: 50, contatos, contatos_pos_campanha: contatos, investimento: 400, rateado: false, custo_por_contato: null }],
+    total: { visitas: 50, contatos, investimento: 400, custo_por_contato: null } });
+  const atencaoDe = (pg) => pg.locator('section', { has: pg.locator('h2', { hasText: /^Pontos de atenção$/ }) });
+  // contatos null (sem meta de conversão): não é "sem contatos", entra no que não deu para avaliar
+  let t = await abrir(); t.definirCampanhas(camp(null)); await entrar(t.pg); await t.pg.waitForTimeout(300);
+  await atencaoDe(t.pg).getByText(/^Ver todos/).click();
+  assert.ok(!(await atencaoDe(t.pg).textContent()).includes('Campanha sem contatos'), 'null não é zero');
+  assert.match(await atencaoDe(t.pg).locator('.dica').last().textContent(), /Sem dado ou base para avaliar: .*contatos das campanhas \(nenhuma meta de conversão\)/);
+  await t.c.close();
+  // zero com a origem guardada no período todo: ponto de atenção, e o link vai à linha da campanha na aba
+  t = await abrir(); t.definirCampanhas(camp(0)); await entrar(t.pg); await t.pg.waitForTimeout(300);
+  await atencaoDe(t.pg).getByText(/^Ver todos/).click();
+  const item = atencaoDe(t.pg).locator('li', { hasText: 'Campanha sem contatos: Panfleto bairro' });
+  assert.equal(await item.locator('a').textContent(), 'Ver a campanha em Campanhas →');
+  await item.locator('a').click(); await t.pg.waitForTimeout(600);
+  assert.equal(await t.pg.evaluate(() => location.hash), '#campanhas');
+  assert.match(await t.pg.locator('tr.alvo').textContent(), /Panfleto bairro/, 'destaca a linha da campanha');
+  await t.c.close();
+  // com filtro ligado, o alerta de campanha diz que é do projeto inteiro; consulta que falha não vira "nada fora do normal"
+  t = await abrir(); t.definirCampanhas(camp(0)); await entrar(t.pg); await t.pg.waitForTimeout(300);
+  await t.pg.selectOption('#f-disp', 'celular'); await t.pg.waitForTimeout(500);
+  await atencaoDe(t.pg).getByText(/^Ver todos/).click();
+  assert.match(await atencaoDe(t.pg).locator('li', { hasText: 'Campanha sem contatos' }).textContent(), /projeto inteiro: os filtros .* não valem para campanhas/);
+  await t.c.close();
+  t = await abrir();
+  await t.c.route((u) => u.searchParams.get('campanhas') === '1', (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"erro":"falhou"}', headers: { 'access-control-allow-origin': '*' } }));
+  await entrar(t.pg); await t.pg.waitForTimeout(400);
+  assert.match(await atencaoDe(t.pg).locator('.dica').last().textContent(), /campanhas \(não consegui consultar\)/);
+  await t.c.close();
+  // zero com cobertura parcial: zero observado não é conclusão
+  t = await abrir(); t.definirCampanhas(camp(0, 'parcial')); await entrar(t.pg); await t.pg.waitForTimeout(300);
+  await atencaoDe(t.pg).getByText(/^Ver todos/).click();
+  assert.ok(!(await atencaoDe(t.pg).textContent()).includes('Campanha sem contatos'));
+  assert.match(await atencaoDe(t.pg).locator('.dica').last().textContent(), /origem das visitas guardada só em parte do período/);
+  // o link do formulário cai no cartão do campo, não só na aba
+  await atencaoDe(t.pg).getByRole('link', { name: 'Ver o campo em Conversão →' }).click(); await t.pg.waitForTimeout(400);
+  assert.equal(await t.pg.evaluate(() => location.hash), '#conversao');
+  assert.match(await t.pg.locator('.cv-atritos .card.alvo').textContent(), /telefone/);
+  await t.c.close();
+  // sem funil e sem formulário: "nada fora do normal no que deu para avaliar" + a lista do que faltou;
+  // com menos de 30 visitas: "ainda não dá para avaliar", nunca o verde de "tudo normal"
+  const salvo = structuredClone(REL);
+  Object.assign(REL, { funil: [], campos: [], campos_anterior: [], erros: [], paginas: REL.paginas.map((p) => ({ ...p, lcp_p75_ms: 1000, inp_p75_ms: 100 })) });
+  REL.resumo = { ...REL.resumo, conversoes: 196 }; REL.anterior = { ...REL.anterior, conversoes: 171 };
+  t = await abrir(); t.definirCampanhas(camp(9)); await entrar(t.pg); await t.pg.waitForTimeout(300);
+  assert.equal(await atencaoDe(t.pg).locator('li').textContent(), 'Nada fora do normal no que deu para avaliar.');
+  assert.match(await atencaoDe(t.pg).locator('.dica').last().textContent(), /funil, formulário/);
+  await t.c.close();
+  REL.resumo = { ...REL.resumo, sessoes: 12 };
+  t = await abrir(); t.definirCampanhas(camp(9)); await entrar(t.pg); await t.pg.waitForTimeout(300);
+  assert.match(await atencaoDe(t.pg).locator('li.sem-base').textContent(), /^Ainda não dá para avaliar: menos de 30 visitas/);
+  await t.c.close();
+  // gráfico: a coleta começou no meio do período e não há período anterior: sem zeros inventados
+  Object.assign(REL, structuredClone(salvo));
+  REL.por_dia = REL.por_dia.slice(-10); REL.por_dia_anterior = [];
+  t = await abrir(); await entrar(t.pg);
+  const graf = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Evolução das visitas$/ }) });
+  assert.equal(await graf.locator('svg path').count(), 2, 'área e linha atual, sem tracejada');
+  assert.match(await graf.locator('.legenda').textContent(), /Período anterior: sem dado.*Sem linha = sem dado ainda, não zero/);
+  const [x0] = (await graf.locator('svg path').last().getAttribute('d')).slice(1).split(',').map(Number);
+  assert.ok(x0 > 200, 'a linha começa no 1º dia com dado, não no início do período');
+  await t.c.close();
+  Object.assign(REL, structuredClone(salvo));
+}
+// 7d) No modo demonstração (sem API): nomes da dispersão sem encavalar em nenhuma largura, retenção explica a ordem,
+//     maturação junto do retorno de cada campanha
+for (const largura of [390, 1280]) {
+  const c = await navegador.newContext({ locale: 'pt-BR', viewport: { width: largura, height: 900 } }), pg = await c.newPage();
+  await pg.goto(PAINEL + '?demo#origem'); await pg.waitForTimeout(400);
+  const caixas = await pg.locator('section', { has: pg.locator('h2', { hasText: /^Volume × conversão$/ }) }).locator('svg text').evaluateAll((ts) =>
+    ts.filter((t) => !/^[\d.,]+%?$|visitas/.test(t.textContent)).map((t) => { const b = t.getBBox(); return [b.x, b.y, b.x + b.width, b.y + b.height, t.textContent]; }));
+  for (const [i, a] of caixas.entries()) for (const b of caixas.slice(i + 1))
+    assert.ok(!(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]), `${largura}px: "${a[4]}" encavala "${b[4]}"`);
+  if (largura === 1280) {
+    await pg.goto(PAINEL + '?demo#conteudo'); await pg.waitForTimeout(300);
+    assert.match(await pg.locator('section', { has: pg.locator('h2', { hasText: /^Retenção de conteúdo$/ }) }).locator('.dica').textContent(), /ordem é por alcance.*não a posição na página/);
+    await pg.goto(PAINEL + '?demo#campanhas'); await pg.waitForTimeout(400);
+    assert.match(await pg.locator('.cp-ret li', { hasText: 'Black Friday Instagram' }).textContent(), /Base pequena.*Em maturação · 9 abertos/);
+    assert.ok(!(await pg.locator('.cp-ret li', { hasText: 'Vitrine QR Code' }).textContent()).includes('maturação'), 'sem negócio aberto, sem selo');
+    assert.match(await pg.locator('.camp-resumo').textContent(), /Maior retorno observado: Black Friday Instagram \(.*base pequena, em maturação: 9 negócios abertos: ainda não conclusivo\)/);
+    // o 1º dia do período começa na hora da consulta (parcial): o gráfico começa no dia seguinte, a não ser à meia-noite
+    await pg.goto(PAINEL + '?demo#essencial'); await pg.waitForTimeout(300);
+    const [rotulo, desde] = await pg.evaluate(() => [document.querySelector('.grafico svg').closest('[aria-label]')?.getAttribute('aria-label') ?? document.querySelector('.grafico').getAttribute('aria-label'), REL.desde]);
+    const meiaNoite = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(desde)) === '00:00';
+    const d0 = new Date(Date.parse(desde) + (meiaNoite ? 0 : 864e5));
+    assert.ok(rotulo.includes('de ' + new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo' }).format(d0)), `começa no 1º dia completo: ${rotulo}`);
+  }
+  await c.close();
+}
 // 8) formulário acionável: sugestão e comparação só com base mínima; recusa em português; tipo estranho não quebra
 {
   const form = (pg) => pg.locator('section', { has: pg.locator('h2', { hasText: /^Formulário$/ }) });
@@ -936,7 +1031,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.deepEqual(await secDemo.locator('.camp-resumo .card b').allTextContents(), [brl.format(1900), brl.format(18200), '78', '7', brl.format(24.36), `~${brl.format(9.58)} por ${brl.format(1)}`, '38 dias']);
   assert.match(await secDemo.locator('.camp-resumo .card').nth(5).textContent(), /Retorno \(ROAS\).*7 negócios ganhos.*Base pequena.*Em maturação.*Não conclusivo/, 'a incerteza aparece colada no retorno');
   assert.match(await secDemo.locator('.camp-resumo .card').nth(6).textContent(), /Maturação.*41 fechamentos.*14 negócios ainda abertos/);
-  assert.match(await secDemo.locator('.camp-resumo').textContent(), /Maior retorno observado: Black Friday Instagram.*base pequena: ainda não conclusivo.*Investimento sem nenhum contato: Vitrine QR Code/, 'base pequena não vira "a melhor"');
+  assert.match(await secDemo.locator('.camp-resumo').textContent(), /Maior retorno observado: Black Friday Instagram.*base pequena, em maturação: 9 negócios abertos: ainda não conclusivo.*Investimento sem nenhum contato: Vitrine QR Code/, 'base pequena não vira "a melhor"');
   // sincronização dos anúncios, gráficos e cobertura
   assert.match(await secDemo.locator('.cp-sinc').textContent(), /Meta Ads ✓ sincronizado em.*Google Ads ◐ 1 campanha sem correspondência: vitrine-natal.*Gerenciar integrações/);
   assert.equal(await secDemo.locator('.cp-ir .cp-linha').count(), 4);
@@ -1541,13 +1636,15 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
 {
   const t = await abrir();
   t.atrib().anuncios = { meta: true, google: true, tentativa: '2026-12-12T09:00:00Z',
-    resultado: { meta: { campanhas: 2, lancados: 3, sem_par: ['Remarketing Natal'], dias_com_manual: ['2026-12-07'] }, google: { erro: 'Google Ads: 401 Request had invalid authentication credentials.' } } };
+    resultado: { meta: { campanhas: 2, lancados: 3, sem_par: ['Remarketing Natal'], dias_com_manual: ['2026-12-07'] }, google: { erro: 'Google Ads: 401 Request had invalid authentication credentials.', credencial: true }, em: '2026-12-01T09:00:00Z' } };
   await entrar(t.pg);
   await t.pg.click('text=Configurações'); await t.pg.waitForTimeout(300);
   const inv = t.pg.locator('#atribuicao .atrib-investimentos');
   const txt = await inv.textContent();
   assert.match(txt, /Meta Ads: 2 campanhas com gasto, 3 lançamentos novos ou corrigidos\. Sem campanha no kit com esse nome em utm_campaign: Remarketing Natal\. Não lançou em 07\/12\/2026/);
   assert.match(txt, /Google Ads: erro na última vez: Google Ads: 401/);
+  assert.match(txt, /401 .*o acesso venceu, foi revogado ou não tem permissão: gere um token novo e troque o segredo GOOGLE_ADS_REFRESH_TOKEN/, 'diz o que fazer');
+  assert.match(txt, /Não lançou em 07\/12\/2026.*A última vez foi em 01\/12\/2026: puxa a cada 6 h/, 'sincronização parada não parece em dia');
   assert.ok(!/EAA|act_/.test(txt), 'conta e token nunca chegam ao painel');
   await inv.locator('button:text-is("Puxar agora")').click(); await t.pg.waitForTimeout(300);
   assert.ok(t.pedidos.some((p) => p.metodo === 'POST' && p.corpo?.anuncios_puxar === true), 'pediu ao servidor');
