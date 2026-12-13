@@ -77,6 +77,7 @@ medições ficam nesse valor ou melhor. Tempos em segundos (`_s`) ou milissegund
 | `resumo` | `sessoes` (visitas), `visitantes`, `visualizacoes` (páginas abertas), `paginas_por_sessao`, `tempo_medio_sessao_s`, `tempo_medio_pagina_s`, `sairam_na_primeira_pagina`, `conversoes`, `taxa_conversao` (%). |
 | `anterior` | O mesmo `resumo` no período anterior de mesma duração. |
 | `por_dia` | `dia`, `sessoes`, `visitantes`. |
+| `por_dia_anterior` | O mesmo `por_dia` no período anterior de mesma duração (o gráfico de visitas da Essencial compara as duas curvas). |
 | `fontes` | `fonte`, `meio`, `sessoes`, `visitantes`, `conversoes`. |
 | `valor_por_fonte` | `fonte`, `meio`, `valor`: a soma do valor das metas, inclusive as que o CRM informou. |
 | `campanhas` | `campanha`, `fonte`, `sessoes`, `conversoes`. |

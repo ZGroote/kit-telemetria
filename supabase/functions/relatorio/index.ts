@@ -196,7 +196,15 @@ Deno.serve(async (req) => {
       return /periodo invalido/i.test(error.message) ? json({ erro: 'período inválido' }, 400) : json({ erro: 'falha ao consultar campanhas' }, 500);
     }
     const montado = montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes, negocios: t.negocios, visao, toque }, t.investimentos ?? []);
-    return json({ periodo, moeda: t.moeda ?? 'BRL', ...montado });
+    // estado da importação dos anúncios (a aba Campanhas mostra se sincronizou); só lê com conta ligada, e falha aqui não derruba a tabela
+    let anuncios = null;
+    const contas = contasDoProjeto(projeto, ambiente);
+    if (contas.meta || contas.google) {
+      const { data: e, error: ea } = await db.from('anuncios_estado').select('tentativa, resultado').eq('projeto', projeto).maybeSingle();
+      if (ea) console.error('anuncios_estado:', ea.message);
+      anuncios = anunciosEstado(projeto, ea ? null : e);
+    }
+    return json({ periodo, moeda: t.moeda ?? 'BRL', ...montado, anuncios });
   }
 
   // ---- teste do webhook de alertas (Configurações → Alertas → Enviar teste) ----

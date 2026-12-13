@@ -85,6 +85,7 @@ const pedir = async (qs) => (await fetch(`${BASE}/relatorio?projeto=teste&${qs}`
   const tabela = await resposta.json();
   assert.ok(tabela.cobertura && Array.isArray(tabela.campanhas), 'GET de campanhas inclui cobertura e lista');
   assert.ok(tabela.periodo?.desde && tabela.periodo?.ate);
+  assert.equal(tabela.anuncios, null, 'sem conta de anúncios ligada: sem estado de sincronização');
   assert.equal((await fetch(url)).status, 401, 'tabela exige a chave do relatório');
   assert.equal((await fetch(`${BASE}/relatorio?projeto=teste&campanhas=1&desde=x&ate=y`, { headers: { 'x-chave': CHAVE } })).status, 400, 'período inválido');
   const opcoes = await fetch(`${BASE}/relatorio?projeto=teste&campanhas=1&dias=1&visao=calendario&toque=primeiro`, { headers: { 'x-chave': CHAVE } });

@@ -86,6 +86,7 @@ assert.equal(+r.vitals.lcp_p75_ms, 2850);
 assert.ok(r.paginas.find((p) => p.caminho === '/').inp_p75_ms != null);
 assert.equal(r.funil[0].sessoes, 4);
 assert.ok(r.por_dia.length >= 1 && r.por_dia.at(-1).visitantes === 2);
+assert.ok(Array.isArray(r.por_dia_anterior), 'série do período anterior para o gráfico (vazia quando não houve visita)');
 
 const ri = await rel({ fonte: 'instagram' });
 assert.equal(ri.resumo.sessoes, 2, 'filtro de fonte');
