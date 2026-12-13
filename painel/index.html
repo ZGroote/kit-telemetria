@@ -944,8 +944,8 @@ async function carregar() {
     const pintar = () => { mais.hidden = todos || itens.length <= 3; mais.textContent = T(`Ver todos (${itens.length})`, `Show all (${itens.length})`);
       lista.replaceChildren(...(itens.length ? [...itens].sort((x, y) => (x[0] === 'ruim' ? 0 : 1) - (y[0] === 'ruim' ? 0 : 1)).slice(0, todos ? itens.length : 3)
       .map(([nivel, titulo, texto, aba, onde, ver]) => h('li', { className: 'atencao-' + nivel },
-        h('strong', null, h('span', { className: nivel, title: FAIXA_TXT[nivel] }, FAIXA_ICONE[nivel] + ' '), titulo), h('span', null, texto),
-        h('a', { href: '#' + aba, onclick: () => { alvo = { ...onde, tentativas: 0 }; } }, `${ver} ${T('em', 'in')} ${nomeDaAba(aba)} →`)))
+        h('strong', null, h('span', { className: nivel, title: FAIXA_TXT[nivel] }, FAIXA_ICONE[nivel] + ' '), titulo), h('span', null, texto, ' ',
+        h('a', { href: '#' + aba, onclick: () => { alvo = { ...onde, tentativas: 0 }; } }, `${ver} ${T('em', 'in')} ${nomeDaAba(aba)} →`))))
       : [pocos ? h('li', { className: 'vazio sem-base' }, T(`Ainda não dá para avaliar: menos de ${BASE} visitas no período.`, `Not enough data to evaluate yet: fewer than ${BASE} visits in this period.`))
         : conferindo ? h('li', { className: 'vazio sem-base' }, T('Conferindo as campanhas…', 'Checking campaigns…'))
         : h('li', { className: 'vazio' }, semBase.length ? T('Nada fora do normal no que deu para avaliar.', 'Nothing unusual in what could be evaluated.')
@@ -1017,7 +1017,7 @@ async function carregar() {
       passos(),
       resumo(),
       h('p', { className: 'dica' }, T('Visita = uma aba aberta no site (sessão). Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo); "—" = sem dado (coletado antes da versão 2). Variação: comparada ao período anterior de mesma duração. Porcentagens vêm com o n: "~" = menos de 30 na base, trate como pista.', 'A visit is one open browser tab on the site (session). Unique visitors are the daily sum of distinct people (without cookies, the same person on different days is counted again); "—" = no data (collected before version 2). Change is compared with the previous period of the same length. Percentages include the sample size: "~" means fewer than 30 observations, so treat it as a hint.')),
-      (() => { const g = graficoVisitas(r); return g && bloco(T('Evolução das visitas', 'Visits over time'), T('Visitas por dia, comparadas com o período anterior de mesma duração (dia 1 com dia 1), só com dias completos: hoje e o 1º dia, que começa na hora da consulta, ficam de fora. A tabela fica em Origem e público.', 'Visits by day compared with the previous period of the same length (day 1 with day 1), complete days only: today and the first day, which starts at the time of the query, are left out. The table is in Traffic & audience.'), g); })(),
+      (() => { const g = graficoVisitas(r); return g && bloco(T('Evolução das visitas', 'Visits over time'), T('Visitas por dia contra o período anterior de mesma duração (dia 1 com dia 1). Só dias completos: hoje e o 1º dia (começa na hora da consulta) ficam de fora. Tabela em Origem e público.', 'Visits by day against the previous period of the same length (day 1 with day 1). Complete days only: today and the first day (starts at the time of the query) are left out. Table in Traffic & audience.'), g); })(),
       pontosAtencao(),
       // só aparece com "Reconhecer quem volta" ligado nas configurações e gente que consentiu
       !r.pessoas ? '' : bloco(T('Quem volta', 'Returning visitors'), T('Só visitas de quem aceitou ser reconhecido (Configurações → Reconhecer quem volta + Telemetria.consentir()).', 'Only visits from people who agreed to be recognized (Settings → Recognize returning visitors + Telemetria.consentir()).'), null,
