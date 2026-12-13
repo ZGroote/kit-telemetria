@@ -131,6 +131,12 @@ th button.ordem::after{content:'↕';opacity:.35;font-size:11px}th[aria-sort=asc
 .atencao{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px}
 .atencao li{display:grid;gap:4px;align-content:start;padding:10px 12px;border:1px solid var(--linha);border-inline-start:4px solid var(--z-med);border-radius:8px;font-size:14px}
 .atencao li.atencao-ruim{border-inline-start-color:var(--z-ruim)}.atencao li.vazio{border-inline-start-color:var(--z-bom)}.atencao a{color:var(--cor);font-size:13px}
+.cp-ir,.cp-ret,.cp-cob{border:1px solid var(--linha);border-radius:12px;padding:12px 14px}.cp-ir h3,.cp-ret h3,.cp-cob h3{font-size:14px;margin:0 0 8px}
+.cp-linha{display:grid;gap:3px;margin:0 0 10px;font-size:13px}.cp-barra{display:flex;align-items:center;gap:8px}.cp-barra i{height:8px;border-radius:0 4px 4px 0;min-width:0}.cp-barra span{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--mut)}
+.cp-ret ul{list-style:none;margin:0;padding:0}.cp-ret li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:6px 0;border-bottom:1px solid var(--linha);font-size:14px}.cp-ret li>span:last-child{grid-column:1/-1}.cp-ret li>span:last-child:empty{display:none}
+.cp-cob{margin:0 0 12px}.cp-cob p{margin:0 0 8px;font-size:14px}.cp-cob p b{font-size:22px}.cp-pilha{display:flex;gap:2px;height:12px;margin:0 0 8px}.cp-pilha i{border-radius:2px}
+.cp-sinc{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;margin:0 0 12px;padding:8px 12px;border:1px solid var(--linha);border-radius:8px;font-size:14px}
+.camp-resumo .card .selo{margin-top:4px}.camp-resumo .cards{grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}.camp-resumo .card b{font-size:clamp(18px,2vw,22px)}
 button:disabled{opacity:.65;cursor:default}
 [hidden]{display:none!important}
 header summary{list-style:none;cursor:pointer;background:var(--card);border:1px solid var(--linha);border-radius:8px;padding:6px 10px;white-space:nowrap;user-select:none}
@@ -301,7 +307,7 @@ function ordenavel(tab) {
         const c = numerica ? a - b : String(a).localeCompare(String(b), LOC, { numeric: true });
         return (desc ? -c : c) || ka - kb;
       });
-      corpo.append(...linhas.map(([tr]) => tr));
+      corpo.append(...linhas.filter(([tr]) => !tr.classList.contains('total')).map(([tr]) => tr), ...[...corpo.rows].filter((tr) => tr.classList.contains('total')));
     } }, ...th.childNodes));
   });
   return tab;
@@ -1325,6 +1331,8 @@ function gerarDemo() {
           incerto: { custo_por_contato: false, custo_por_ganho: true, retorno: true, taxa_fechamento: false } },
         total_sem_campanha: { visitas: 1925, contatos: 63 },
         visao: 'safra', toque: 'ultimo',
+        anuncios: { meta: true, google: true, tentativa: iso(0, 8), resultado: { em: iso(0, 8), meta: { campanhas: 1, lancados: 7, sem_par: [], dias_com_manual: [] },
+          google: { campanhas: 2, lancados: 5, sem_par: ['vitrine-natal'], dias_com_manual: [] } } },
         negocios: {
           configurado: true, recebido_em: dia(-1) + 'T13:00:00Z', completo: true, completo_desde: dia(-90), completo_ate: dia(0),
           cobertura: { fechados: 18, medidos: 13, declarados: 3, sem_origem: 2 },
@@ -1786,8 +1794,19 @@ function abaCampanhas(projeto, per, n, feitas) {
         + (!neg ? '' : !comReceita ? ' · nenhum negócio recebido do CRM' : ` · último negócio recebido ${recebido} · ${neg.completo ? 'período declarado completo' : 'período não declarado completo (receita observada)'} · fechados no período ${num(nc?.fechados ?? 0, 0)}, com origem medida ${num(nc?.medidos ?? 0, 0)}`),
         `Campaigns · ${safra ? 'cohort' : 'calendar'} view · ${nomeToque}${d.periodo ? ` · ${diaBR(d.periodo.desde)} to ${diaBR(d.periodo.ate)}` : ''} · currency ${MOEDA}` + `${cob.estado === 'completa' ? ' · visit sources complete' : cob.estado === 'parcial' ? ` · visit sources partial (stored since ${diaBR(cob.desde)})` : cob.estado === 'desligada' ? ' · visit sources off' : ''}`
         + (!neg ? '' : !comReceita ? ' · no CRM deals received' : ` · last deal received ${recebido} · ${neg.completo ? 'period declared complete' : 'period not declared complete (observed revenue)'} · closed in period ${num(nc?.fechados ?? 0, 0)}, with a measured source ${num(nc?.medidos ?? 0, 0)}`)));
+    // Gasto dos anúncios puxado da Meta e do Google: se sincronizou, o que ficou sem par e erros (o servidor manda só com conta ligada)
+    const an = d.anuncios, resAn = an?.resultado || {};
+    const sincronia = an && (an.meta || an.google) && h('div', { className: 'cp-sinc', role: 'status' },
+      [['meta', 'Meta Ads'], ['google', 'Google Ads']].filter(([id]) => an[id]).map(([id, nome]) => {
+        const r = resAn[id], quando = resAn.em ? new Date(resAn.em).toLocaleString(LOC, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+        const [nivel, txt] = !r ? ['', T('ligado; ainda não puxou', 'on; not pulled yet')]
+          : r.erro ? ['ruim', T('erro na última vez: ', 'error last time: ') + r.erro]
+          : r.sem_par?.length ? ['med', T(`${r.sem_par.length === 1 ? '1 campanha' : r.sem_par.length + ' campanhas'} sem correspondência: ${r.sem_par.join(', ')}`, `${r.sem_par.length} unmatched campaign${r.sem_par.length === 1 ? '' : 's'}: ${r.sem_par.join(', ')}`)]
+          : ['bom', T(`sincronizado em ${quando}`, `synced ${quando}`)];
+        return h('span', { className: 'cp-plat' }, h('strong', null, nome + ' '), h('span', { className: nivel }, (FAIXA_ICONE[nivel] ? FAIXA_ICONE[nivel] + ' ' : '') + txt));
+      }), linkConfig(T('Gerenciar integrações', 'Manage integrations')));
     if (!linhas.length) {
-      corpo.replaceChildren(nota, ...avisos, h('p', { className: 'vazio' },
+      corpo.replaceChildren(...[sincronia].filter(Boolean), nota, ...avisos, h('p', { className: 'vazio' },
         T('Nenhuma campanha cadastrada ainda. Cadastre em ', 'No campaigns yet. Add them in '), linkConfig(T('Configurações → Atribuição e investimento', 'Settings → Attribution and investment')), '.'), ...[tabSem, tabFora].filter(Boolean));
       return;
     }
@@ -1831,20 +1850,57 @@ function abaCampanhas(projeto, per, n, feitas) {
     const papel = h('p', { className: 'so-papel' }, h('strong', null, $('projeto').selectedOptions[0]?.textContent.replace(/ \([\d.,]+\)$/, '') || projeto),
       d.periodo ? T(` · de ${diaBR(d.periodo.desde)} a ${diaBR(d.periodo.ate)}`, ` · ${diaBR(d.periodo.desde)} to ${diaBR(d.periodo.ate)}`) : '',
       T(` · visão ${safra ? 'safra (visitas do período e o que fecharam até hoje)' : 'calendário'} · ${nomeToque} · gerado em ${diaBR(dataIso())} às ${new Date().toTimeString().slice(0, 5)}`, ` · ${safra ? 'cohort view (visits in the period and what they closed through today)' : 'calendar view'} · ${nomeToque} · generated ${diaBR(dataIso())} ${new Date().toTimeString().slice(0, 5)}`));
+    // Indicadores em linha. O retorno nunca aparece sozinho: base pequena e maturação ficam no próprio cartão.
+    const selo = (cls, txt, title) => h('span', { className: 'selo ' + cls, title }, txt);
+    const motivo = (txt) => h('small', null, txt);
+    const cartaoRetorno = neg && card(T('Retorno (ROAS)', 'Return (ROAS)'), tot.retorno != null ? til(tot.retorno, tot.incerto?.retorno, retTxt) : '—',
+      tot.retorno == null && comReceita && naoConclui, !comReceita && motivo(T('chega com os negócios do CRM', 'arrives with CRM deals')),
+      tot.retorno != null && motivo(T(`${num(tot.fechamentos, 0)} negócios ganhos`, `${num(tot.fechamentos, 0)} won deals`)),
+      h('div', null,
+        tot.retorno != null && tot.incerto?.retorno && selo('med', T('◐ Base pequena', '◐ Small base'), T('menos de 30 negócios: pista, não conclusão', 'fewer than 30 deals: a hint, not a conclusion')),
+        comReceita && safra && mat?.em_maturacao && selo('med', T('◐ Em maturação', '◐ Still maturing'), T('ainda há negócios abertos: o número pode mudar', 'some deals are still open: the number may change'))),
+      tot.retorno != null && (tot.incerto?.retorno || (safra && mat?.em_maturacao)) && motivo(T('Não conclusivo: ainda não use sozinho para decidir verba.', 'Not conclusive: do not use it alone to decide spend yet.')));
+    const cartaoMaturacao = comReceita && safra && mat && card(T('Maturação', 'Maturity'),
+      mat.janela_dias != null ? T(`${num(mat.janela_dias, 0)} dias`, `${num(mat.janela_dias, 0)} days`) : T('desconhecida', 'unknown'),
+      motivo(mat.janela_dias != null ? T(`tempo típico até fechar (${num(mat.observacoes, 0)} fechamentos)`, `typical time to close (${num(mat.observacoes, 0)} closed deals)`) : T('menos de 5 fechamentos para estimar', 'fewer than 5 closed deals to estimate')),
+      N(mat.abertos) != null && motivo(T(`${num(mat.abertos, 0)} negócios ainda abertos`, `${num(mat.abertos, 0)} deals still open`)));
     const resumo = h('div', { className: 'camp-resumo' }, papel,
       h('div', { className: 'cards' },
-        card(T('Investido', 'Spent'), tot.investimento == null ? T('não lançado', 'not entered') : moeda(tot.investimento)),
-        neg ? card(T('Voltou em receita', 'Revenue back'), comReceita ? moeda(tot.receita) : '—', comReceita && !neg.completo && h('small', null, T('observada, pode faltar negócio', 'observed, deals may be missing')))
-          : card(T('Contatos', 'Contacts'), num(tot.contatos, 0)),
-        neg ? card(T('Retorno', 'Return'), tot.retorno != null ? til(tot.retorno, tot.incerto?.retorno, retTxt) : '—', tot.retorno == null && comReceita && naoConclui,
-            // o número grande engole o "~": a base fica logo embaixo, e com menos de 30 negócios o aviso é explícito
-            tot.retorno != null && h('small', null, T(`${num(tot.fechamentos, 0)} negócios ganhos`, `${num(tot.fechamentos, 0)} won deals`)),
-            tot.retorno != null && tot.incerto?.retorno && h('small', null, T('Base pequena: ainda não use sozinho para decidir verba.', 'Small base: do not use it alone to decide spend yet.')))
-          : card(T('Custo por contato', 'Cost per contact'), til(tot.custo_por_contato, tot.incerto?.custo_por_contato, moeda))),
-      melhor && h('p', null, T('Onde mais voltou: ', 'Best return: '), h('strong', null, melhor.nome),
-        ` (${retTxt(melhor.retorno)}${melhor.incerto?.retorno ? T(', base pequena: pista', ', small base: a hint') : ''})`),
+        card(T('Investimento', 'Investment'), tot.investimento == null ? T('não lançado', 'not entered') : moeda(tot.investimento), tot.investimento == null && motivo(T('falta lançar em alguma campanha', 'missing for some campaign'))),
+        neg && card(T('Receita atribuída', 'Attributed revenue'), comReceita ? moeda(tot.receita) : '—', comReceita && !neg.completo && motivo(T('observada, pode faltar negócio', 'observed, deals may be missing')), !comReceita && motivo(T('nenhum negócio recebido do CRM', 'no CRM deals received'))),
+        card(T('Contatos', 'Contacts'), num(tot.contatos, 0)),
+        neg && card(T('Negócios ganhos', 'Won deals'), comReceita ? num(tot.fechamentos, 0) : '—'),
+        card(T('Custo por contato', 'Cost per contact'), til(tot.custo_por_contato, tot.incerto?.custo_por_contato, moeda), tot.custo_por_contato == null && motivo(tot.investimento == null ? T('sem investimento lançado', 'no investment entered') : T('sem contatos', 'no contacts'))),
+        cartaoRetorno, cartaoMaturacao),
+      // com base pequena a campanha de maior retorno não é "a melhor": é só o que se observou até agora
+      melhor && h('p', null, melhor.incerto?.retorno ? T('Maior retorno observado: ', 'Highest observed return: ') : T('Onde mais voltou: ', 'Best return: '), h('strong', null, melhor.nome),
+        ` (${retTxt(melhor.retorno)}${melhor.incerto?.retorno ? T(', base pequena: ainda não conclusivo', ', small base: not conclusive yet') : ''})`),
       parado.length > 0 && h('p', null, T('Investimento sem nenhum contato: ', 'Spend with no contacts: '), parado.map((c) => c.nome).join(', ')),
       !neg && h('p', { className: 'dica' }, T('Para ver quanto voltou em receita, ligue os negócios do CRM em ', 'To see revenue, connect CRM deals in '), linkConfig(T('Configurações', 'Settings')), '.'));
+    // Investimento × receita por campanha: as duas barras na mesma escala, com o valor escrito (sem depender de passar o mouse)
+    const maxIR = Math.max(0, ...linhas.flatMap((c) => [N(c.investimento) || 0, comReceita ? N(c.receita) || 0 : 0]));
+    const barraIR = (v, cor) => h('div', { className: 'cp-barra' }, h('i', { style: `width:${maxIR ? Math.max(N(v) ? 1 : 0, 100 * (N(v) || 0) / maxIR) : 0}%;background:${cor}` }), h('span', null, v == null ? '—' : moeda(v)));
+    const graficoIR = comReceita && maxIR > 0 && h('section', { className: 'cp-ir' }, h('h3', null, T('Investimento × receita atribuída', 'Investment × attributed revenue')),
+      h('div', { className: 'legenda' }, h('span', null, h('i', { style: 'border-color:var(--neutro);border-top-width:8px' }), T('Investimento', 'Investment')), h('span', null, h('i', { style: 'border-color:var(--marca);border-top-width:8px' }), T('Receita atribuída', 'Attributed revenue'))),
+      linhas.map((c) => h('div', { className: 'cp-linha', role: 'group', 'aria-label': c.nome }, h('strong', null, c.nome),
+        barraIR(c.investimento, 'var(--neutro)'), barraIR(c.receita, 'var(--marca)'))));
+    const graficoRet = comReceita && safra && h('section', { className: 'cp-ret' }, h('h3', null, T('Retorno por campanha', 'Return by campaign')),
+      h('ul', null, [...linhas].sort((a, b) => (N(b.retorno) ?? -1) - (N(a.retorno) ?? -1)).map((c) => h('li', null, h('span', null, c.nome),
+        h('strong', null, c.retorno != null ? til(c.retorno, c.incerto?.retorno, (v) => num(v, 2) + '×') : '—'),
+        h('span', null, c.retorno != null && c.incerto?.retorno && N(c.retorno) > 0 ? selo('med', T('◐ Base pequena', '◐ Small base'))
+          : N(c.retorno) === 0 ? selo('ruim', T('✕ Sem receita atribuída', '✕ No attributed revenue'))
+          : c.retorno == null && N(c.investimento) === 0 ? selo('', T('Investimento zero', 'Zero investment'))
+          : c.retorno == null ? selo('', T('Sem como calcular', 'Cannot compute')) : '')))));
+    // Cobertura: dos negócios fechados no período (data de fechamento), quantos têm origem medida
+    const cobertura = comReceita && nc && N(nc.fechados) > 0 && (() => {
+      const partes = [[N(nc.medidos) || 0, T('Origem medida', 'Measured source'), 'var(--marca)'], [N(nc.declarados) || 0, T('Origem declarada', 'Declared source'), 'var(--neutro)'],
+        [N(nc.sem_origem) || 0, T('Sem origem', 'No source'), 'var(--z-med)']];
+      return h('section', { className: 'cp-cob' }, h('h3', null, T('Cobertura da atribuição', 'Attribution coverage')),
+        h('p', null, h('b', null, pctCurto(nc.medidos, nc.fechados)), ' ', T(`${num(nc.medidos, 0)} dos ${num(nc.fechados, 0)} negócios fechados no período (pela data de fechamento) têm origem medida.`, `${num(nc.medidos, 0)} of ${num(nc.fechados, 0)} deals closed in the period (by close date) have a measured source.`)),
+        h('div', { className: 'cp-pilha', role: 'img', 'aria-label': partes.map(([v, t]) => `${t}: ${num(v, 0)}`).join(', ') },
+          partes.filter(([v]) => v > 0).map(([v, t, cor]) => h('i', { style: `flex:${v};background:${cor}`, title: `${t}: ${num(v, 0)}` }))),
+        h('div', { className: 'legenda' }, partes.map(([v, t, cor]) => h('span', null, h('i', { style: `border-color:${cor};border-top-width:8px` }), `${t} ${num(v, 0)}`))));
+    })();
     const simples = h('div', { className: 'tabela' }, h('table', { className: 'camp-simples' },
       h('thead', null, h('tr', null, h('th', null, T('Campanha', 'Campaign')), h('th', { className: 'n' }, T('Investimento', 'Investment')), h('th', { className: 'n' }, T('Contatos', 'Contacts')),
         neg ? [h('th', { className: 'n' }, T('Negócios ganhos', 'Won deals')), h('th', { className: 'n' }, T('Receita', 'Revenue')),
@@ -1861,7 +1917,8 @@ function abaCampanhas(projeto, per, n, feitas) {
     const detalhes = h('details', { className: 'camp-detalhes' },
       h('summary', null, T('Ver todos os números (visitas, contatos após o fim, taxa de fechamento, toques intermediários)', 'See all numbers (visits, contacts after end, win rate, middle touches)')),
       nota, tab, linhas.some((c) => c.rateado) && h('p', { className: 'dica nota-rateado' }, T('proporcional = parte do investimento que cai nos dias do período.', 'proportional = the share of investment allocated to the days in this period.')));
-    corpo.replaceChildren(...[resumo, ...avisos, simples, detalhes, tabSem, tabFora].filter(Boolean));
+    for (const t of [simples, tab, tabSem, tabFora]) if (t) ordenavel(t.querySelector('table'));
+    corpo.replaceChildren(...[resumo, sincronia, ...avisos, (graficoIR || graficoRet) && h('div', { className: 'duas' }, graficoIR, graficoRet), cobertura, simples, detalhes, tabSem, tabFora].filter(Boolean));
   }).catch((e) => {
     if (n !== seq || e.message === 'chave') return;
     delete feitas.campanhas;

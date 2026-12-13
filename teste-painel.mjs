@@ -840,10 +840,21 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.match(await secDemo.locator('table.camp-tab tfoot tr.total').textContent(), /Total das campanhas cadastradas.*1\.900,00.*1\.365.*78.*24,36/);
   assert.match(await secDemo.textContent(), /parte do investimento que cai nos dias do período/);
   assert.ok(!(await secDemo.textContent()).includes('false'), 'aviso que não se aplica não vira o texto "false"');
-  // Resumo para ler em 10 segundos: investido → voltou → retorno, onde mais voltou e onde nada voltou; tabela simples com total
-  assert.deepEqual(await secDemo.locator('.camp-resumo .card b').allTextContents(), [brl.format(1900), brl.format(18200), `~${brl.format(9.58)} por ${brl.format(1)}`]);
-  assert.match(await secDemo.locator('.camp-resumo .card').nth(2).textContent(), /7 negócios ganhos.*Base pequena: ainda não use sozinho para decidir verba/, 'a base aparece colada no retorno');
-  assert.match(await secDemo.locator('.camp-resumo').textContent(), /Onde mais voltou: Black Friday Instagram.*base pequena.*Investimento sem nenhum contato: Vitrine QR Code/);
+  // Resumo para ler em 10 segundos: indicadores em linha; o retorno leva base pequena e maturação no próprio cartão
+  assert.deepEqual(await secDemo.locator('.camp-resumo .card b').allTextContents(), [brl.format(1900), brl.format(18200), '78', '7', brl.format(24.36), `~${brl.format(9.58)} por ${brl.format(1)}`, '38 dias']);
+  assert.match(await secDemo.locator('.camp-resumo .card').nth(5).textContent(), /Retorno \(ROAS\).*7 negócios ganhos.*Base pequena.*Em maturação.*Não conclusivo/, 'a incerteza aparece colada no retorno');
+  assert.match(await secDemo.locator('.camp-resumo .card').nth(6).textContent(), /Maturação.*41 fechamentos.*14 negócios ainda abertos/);
+  assert.match(await secDemo.locator('.camp-resumo').textContent(), /Maior retorno observado: Black Friday Instagram.*base pequena: ainda não conclusivo.*Investimento sem nenhum contato: Vitrine QR Code/, 'base pequena não vira "a melhor"');
+  // sincronização dos anúncios, gráficos e cobertura
+  assert.match(await secDemo.locator('.cp-sinc').textContent(), /Meta Ads ✓ sincronizado em.*Google Ads ◐ 1 campanha sem correspondência: vitrine-natal.*Gerenciar integrações/);
+  assert.equal(await secDemo.locator('.cp-ir .cp-linha').count(), 4);
+  assert.match(await secDemo.locator('.cp-ir .cp-linha').first().textContent(), /Black Friday Instagram.*1\.000,00.*12\.000,00/);
+  assert.match(await secDemo.locator('.cp-ret').textContent(), /Vitrine QR Code.*Sem receita atribuída.*Newsletter quinzenal.*Investimento zero/);
+  assert.match(await secDemo.locator('.cp-cob').textContent(), /72,2%.*13 dos 18.*Origem medida 13.*Origem declarada 3.*Sem origem 2/);
+  // ordenar a tabela simples não tira o total do fim
+  await secDemo.locator('table.camp-simples th button', { hasText: 'Contatos' }).click();
+  assert.equal(await secDemo.locator('table.camp-simples tbody tr').first().locator('td').first().textContent(), 'Black Friday Instagram');
+  assert.match(await secDemo.locator('table.camp-simples tbody tr').last().textContent(), /^Total/);
   assert.deepEqual(await secDemo.locator('table.camp-simples thead th').allTextContents(), ['Campanha', 'Investimento', 'Contatos', 'Negócios ganhos', 'Receita', 'Retorno por R$ 1', 'Custo por negócio']);
   assert.equal(await secDemo.locator('table.camp-simples tbody tr').count(), 5, '4 campanhas + total');
   assert.ok(!(await secDemo.locator('table.camp-tab').isVisible()), 'a tabela completa fica em "Ver todos os números"');
