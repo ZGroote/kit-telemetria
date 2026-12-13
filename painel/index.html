@@ -128,6 +128,22 @@ th button.ordem::after{content:'↕';opacity:.35;font-size:11px}th[aria-sort=asc
 .grafico .dica-graf{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--linha);border-radius:8px;padding:6px 10px;font-size:13px;box-shadow:0 4px 16px #0002;white-space:nowrap;z-index:1}
 .legenda{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--mut);margin:0 0 6px}.legenda i{display:inline-block;width:14px;height:0;border-top:2px solid;vertical-align:middle;margin-inline-end:6px}
 .selo{display:inline-block;margin:2px 6px 0 0;padding:0 6px;border-radius:6px;font-size:11px;font-weight:600;border:1px solid currentColor}
+.ql-escala{margin:8px 0 4px}
+.ql-escala.ql-vazia{opacity:.45}
+.ql-barra{position:relative;padding:3px 0}
+.ql-faixas{display:flex;gap:1px;height:6px;border-radius:4px;overflow:hidden}
+.ql-faixas i{display:block;height:100%}
+.ql-z-bom{background:var(--z-bom)}.ql-z-med{background:var(--z-med)}.ql-z-ruim{background:var(--z-ruim)}
+.ql-pino{position:absolute;top:0;width:4px;height:12px;border-radius:2px;background:var(--tx);box-shadow:0 0 0 1.5px var(--card);transform:translateX(-50%)}
+.ql-limites{position:relative;height:14px;font-size:11px;color:var(--mut);font-variant-numeric:tabular-nums}
+.ql-limites i{position:absolute;top:0;transform:translateX(-50%);font-style:normal;white-space:nowrap}
+.ql-mapa-topo{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.ql-contagem{font-size:13px;font-variant-numeric:tabular-nums}
+.ql-controle{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mut);max-width:100%}
+.ql-controle input[type=range]{width:92px;padding:0;border:0;background:none;accent-color:var(--cor);cursor:pointer}
+.ql-controle output{min-width:34px;text-align:right;font-variant-numeric:tabular-nums}
+.ql-nota-mapa{margin:8px 0 0}
+@media print{.ql-controle{display:none!important}.ql-faixas,.ql-pino{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 button:disabled{opacity:.65;cursor:default}
 [hidden]{display:none!important}
 header summary{list-style:none;cursor:pointer;background:var(--card);border:1px solid var(--linha);border-radius:8px;padding:6px 10px;white-space:nowrap;user-select:none}
@@ -552,8 +568,24 @@ async function carregar() {
   funil.forEach((f, i) => { const p = i && N(funil[i - 1].sessoes); if (p > 0 && N(f.sessoes) / p < menor) { menor = N(f.sessoes) / p; pior = i; } });
   const v = r.vitals || {};
   const vit = (titulo, val, txt, bom, ruim) => {
-    const fx = faixa(val, bom, ruim);
-    return card(titulo, txt, h('small', { className: fx }, ({ bom: T('bom', 'good'), med: T('precisa melhorar', 'needs improvement'), ruim: T('ruim', 'poor'), '': T('sem dados', 'no data') })[fx]));
+    const fx = faixa(val, bom, ruim), teto = ruim * 1.5, pBom = 100 * bom / teto, pRuim = 100 * ruim / teto;
+    const fmtLim = (x) => ruim < 1 ? num(x, 2) : ms(x);
+    const pos = fx && Math.max(0, Math.min(100, 100 * N(val) / teto));
+    const regua = h('div', { className: 'ql-escala' + (fx ? '' : ' ql-vazia'), 'aria-hidden': 'true' },
+      h('div', { className: 'ql-barra' },
+        h('div', { className: 'ql-faixas' },
+          h('i', { className: 'ql-z-bom', style: `width:${pBom.toFixed(2)}%` }),
+          h('i', { className: 'ql-z-med', style: `width:${(pRuim - pBom).toFixed(2)}%` }),
+          h('i', { className: 'ql-z-ruim', style: `width:${(100 - pRuim).toFixed(2)}%` })),
+        fx && h('i', { className: 'ql-pino', style: `left:clamp(2px,${pos.toFixed(2)}%,calc(100% - 2px))` })),
+      h('div', { className: 'ql-limites' },
+        h('i', { style: `left:${pBom.toFixed(2)}%` }, fmtLim(bom)),
+        h('i', { style: `left:${pRuim.toFixed(2)}%` }, fmtLim(ruim))));
+    const rotulo = fx ? `${FAIXA_ICONE[fx]} ${FAIXA_TXT[fx]}` : cfg.velocidade === false ? T('coleta desligada', 'collection off') : T('sem dados', 'no data');
+    const poucas = fx && N(v.amostras) != null && N(v.amostras) < BASE;
+    return card(titulo, txt, regua, h('small', { className: fx }, rotulo),
+      fx && cfg.velocidade === false && h('small', null, T('coleta desligada', 'collection off')),
+      poucas && h('small', { className: 'med' }, T(`pista: menos de ${BASE} amostras`, `hint: fewer than ${BASE} samples`)));
   };
   const fpe = L('funil_por_entrada');
   const celFunil = (en, et) => N(fpe.find((x) => x.entrada === en && x.etapa === et)?.sessoes) || 0;
@@ -731,20 +763,39 @@ async function carregar() {
         tabela(L('entradas_funil'), [[T('Entrou por', 'Landed on'), (x) => caminhoNome(x.entrada)], [T('Veio de', 'Source'), (x) => meioNome(x.origem)], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1],
           [T('Chegaram ao fim', 'Reached the end'), (x) => pct(x.chegaram_ao_fim, x.sessoes), 1]]))],
     campanhas: () => [abaCampanhas(projeto, per, n, feitas)],
-    qualidade: () => [
-      bloco(T('Velocidade (Web Vitals)', 'Performance (Web Vitals)'), T(`p75: 75% das visitas ficam neste valor ou melhor${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} amostras` : ''}. LCP: bom até 2,5 s. INP: bom até 200 ms. CLS: bom até 0,1.`, `p75: 75% of visits are at or below this value${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} samples` : ''}. LCP: good up to 2.5 s. INP: good up to 200 ms. CLS: good up to 0.1.`),
-        h('div', { className: 'cards' },
-          vit(T('LCP (conteúdo principal aparece)', 'LCP (main content rendered)'), v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000),
-          vit(T('INP (resposta ao toque/clique)', 'INP (interaction response)'), v.inp_p75_ms, ms(v.inp_p75_ms), 200, 500),
-          vit(T('CLS (a página "pula")', 'CLS (page shift)'), v.cls_p75, num(v.cls_p75, 3), 0.1, 0.25))),
-      bloco(T('Aparelho e rede', 'Device and network'), T('Rede = qualidade estimada da conexão (4g = boa, mesmo no wi-fi); "—" = navegador que não informa (Safari, Firefox). Velocidade em p75.', 'Network is estimated connection quality (4G is considered good, including on Wi-Fi); "—" means the browser did not report it (Safari, Firefox). Speed is p75.'),
-        tabela(L('por_aparelho'), [[T('Aparelho', 'Device'), (x) => dispositivoNome(x.dispositivo)], [T('Rede', 'Network'), (x) => x.rede], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1],
-          [T('Conversões', 'Conversions'), (x) => pct(x.conversoes, x.sessoes), 1], ['LCP', (x) => colorir(N(x.lcp_p75_ms), ms(x.lcp_p75_ms), 2500, 4000), 1],
-          ['INP', (x) => colorir(N(x.inp_p75_ms), ms(x.inp_p75_ms), 200, 500), 1], ['CLS', (x) => colorir(N(x.cls_p75), num(x.cls_p75, 3), 0.1, 0.25), 1]])),
-      // largura total: 5 colunas e mensagens longas não cabem em meia tela
-      bloco(T('Erros no site', 'Site errors'), T('Erros de JavaScript e arquivos que não carregaram.', 'JavaScript errors and files that failed to load.'),
-        tabela(L('erros'), [[T('Página', 'Page'), (e) => caminhoNome(e.caminho)], [T('Erro', 'Error'), (e) => e.mensagem], [T('Onde', 'Where'), (e) => e.fonte], [T('Vezes', 'Times'), (e) => num(e.vezes, 0), 1],
-          [T('Último', 'Last seen'), (e) => e.ultimo && !isNaN(new Date(e.ultimo)) ? new Date(e.ultimo).toLocaleString(LOC, { dateStyle: 'short', timeStyle: 'short' }) : '—']]))],
+    qualidade: () => {
+      const nota = (val, bom, ruim) => { val = N(val); return val == null || val <= bom ? 0 : val <= ruim ? 1 + (val - bom) / (ruim - bom) : 2 + (val - ruim) / ruim; };
+      const gravidade = (p) => { const ns = [nota(p.lcp_p75_ms, 2500, 4000), nota(p.inp_p75_ms, 200, 500), nota(p.cls_p75, 0.1, 0.25)];
+        return [Math.max(...ns), ns[0] + ns[1] + ns[2]]; };
+      const atencao = L('paginas').filter((p) => gravidade(p)[0] > 0).sort((x, y) => {
+        const [mx, sx] = gravidade(x), [my, sy] = gravidade(y);
+        return (my - mx) || (sy - sx) || ((N(y.sessoes) || 0) - (N(x.sessoes) || 0));
+      });
+      const temMedida = L('paginas').some((p) => [p.lcp_p75_ms, p.inp_p75_ms, p.cls_p75].some((x) => N(x) != null));
+      return [
+        bloco(T('Velocidade (Web Vitals)', 'Performance (Web Vitals)'), T(`p75: 75% das visitas ficam neste valor ou melhor${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} amostras` : ''}. LCP: bom até 2,5 s. INP: bom até 200 ms. CLS: bom até 0,1.`, `p75: 75% of visits are at or below this value${N(v.amostras) != null ? ` · ${num(v.amostras, 0)} samples` : ''}. LCP: good up to 2.5 s. INP: good up to 200 ms. CLS: good up to 0.1.`),
+          h('div', { className: 'cards' },
+            vit(T('LCP (conteúdo principal aparece)', 'LCP (main content rendered)'), v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000),
+            vit(T('INP (resposta ao toque/clique)', 'INP (interaction response)'), v.inp_p75_ms, ms(v.inp_p75_ms), 200, 500),
+            vit(T('CLS (a página "pula")', 'CLS (page shift)'), v.cls_p75, num(v.cls_p75, 3), 0.1, 0.25))),
+        bloco(T('Páginas que mais precisam de atenção', 'Pages needing attention'),
+          T('Páginas com LCP, INP ou CLS fora do bom, a pior primeiro. Clique numa página para filtrar.', 'Pages where LCP, INP, or CLS is outside the good range, worst first. Click a page to filter.'),
+          atencao.length ? tabela(atencao, [
+            [T('Página', 'Page'), (p) => linkFiltro('caminho', p.caminho)],
+            [T('Visitas', 'Visits'), (p) => num(p.sessoes, 0), 1],
+            ['LCP', (p) => colorir(N(p.lcp_p75_ms), ms(p.lcp_p75_ms), 2500, 4000), 1],
+            ['INP', (p) => colorir(N(p.inp_p75_ms), ms(p.inp_p75_ms), 200, 500), 1],
+            ['CLS', (p) => colorir(N(p.cls_p75), num(p.cls_p75, 3), 0.1, 0.25), 1]])
+            : h('p', { className: 'vazio' }, temMedida ? T('Todas as páginas medidas estão na faixa boa.', 'All measured pages are in the good range.') : T('Nada ainda.', 'Nothing yet.'))),
+        bloco(T('Aparelho e rede', 'Device and network'), T('Rede = qualidade estimada da conexão (4g = boa, mesmo no wi-fi); "—" = navegador que não informa (Safari, Firefox). Velocidade em p75.', 'Network is estimated connection quality (4G is considered good, including on Wi-Fi); "—" means the browser did not report it (Safari, Firefox). Speed is p75.'),
+          tabela(L('por_aparelho'), [[T('Aparelho', 'Device'), (x) => dispositivoNome(x.dispositivo)], [T('Rede', 'Network'), (x) => x.rede], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1],
+            [T('Conversões', 'Conversions'), (x) => pct(x.conversoes, x.sessoes), 1], ['LCP', (x) => colorir(N(x.lcp_p75_ms), ms(x.lcp_p75_ms), 2500, 4000), 1],
+            ['INP', (x) => colorir(N(x.inp_p75_ms), ms(x.inp_p75_ms), 200, 500), 1], ['CLS', (x) => colorir(N(x.cls_p75), num(x.cls_p75, 3), 0.1, 0.25), 1]])),
+        // largura total: 5 colunas e mensagens longas não cabem em meia tela
+        bloco(T('Erros no site', 'Site errors'), T('Erros de JavaScript e arquivos que não carregaram.', 'JavaScript errors and files that failed to load.'),
+          tabela(L('erros'), [[T('Página', 'Page'), (e) => caminhoNome(e.caminho)], [T('Erro', 'Error'), (e) => e.mensagem], [T('Onde', 'Where'), (e) => e.fonte], [T('Vezes', 'Times'), (e) => num(e.vezes, 0), 1],
+            [T('Último', 'Last seen'), (e) => e.ultimo && !isNaN(new Date(e.ultimo)) ? new Date(e.ultimo).toLocaleString(LOC, { dateStyle: 'short', timeStyle: 'short' }) : '—']]))];
+    },
     mapa: () => [
       bloco(T('Mapa de calor', 'Heatmap'), T('Onde as pessoas clicam (inclusive fora de botões). Mais vermelho = mais cliques. Role o mapa para ver a página toda. O fundo é a página como está hoje: se ela mudou, os pontos podem não bater; se o fundo não rolar junto, atualize o telemetria.js do site.', 'Where people click, including outside buttons. Redder areas have more clicks. Scroll the map to see the full page. The background shows the current page; if it changed, the points may no longer line up. If the background does not scroll with the map, update the site telemetry.js.'),
         mapaCalor(r))]
@@ -775,36 +826,56 @@ function mapaCalor(r) {
   if (!alts.length) return h('p', { className: 'vazio' }, T('Nada ainda.', 'Nothing yet.'));
   const sel = h('select', { title: T('Página e aparelho', 'Page and device') }, alts.map((a, i) =>
     h('option', { value: i, textContent: `${caminhoNome(a.caminho)} · ${dispositivoNome(a.disp)} (${num(a.cliques, 0)} ${T('cliques', 'clicks')})` })));
+  const contagem = h('strong', { className: 'ql-contagem', role: 'status' });
+  const outInt = h('output', null, '100%'), outFundo = h('output', null, '55%');
+  const rngInt = h('input', { type: 'range', className: 'ql-intensidade', min: '0.25', max: '2.5', step: '0.05', value: '1',
+    'aria-label': T('Intensidade dos pontos', 'Point intensity') });
+  const rngFundo = h('input', { type: 'range', className: 'ql-opacidade', min: '0', max: '1', step: '0.05', value: '0.55',
+    'aria-label': T('Transparência do fundo', 'Background opacity') });
+  const controles = h('div', { className: 'ql-mapa-topo' }, sel, contagem,
+    h('label', { className: 'ql-controle' }, T('Intensidade', 'Intensity'), rngInt, outInt),
+    h('label', { className: 'ql-controle', title: T('Opacidade da página de fundo', 'Background page opacity') }, T('Fundo', 'Background'), rngFundo, outFundo));
+  const nota = h('p', { className: 'dica ql-nota-mapa' },
+    T('Mapa de cliques não mostra para onde a pessoa olhou nem o que leu sem clicar — apenas onde tocou ou clicou.',
+      'A click map does not show where visitors looked or what they read without clicking — only where they tapped or clicked.'));
   const rolagem = h('div', { className: 'mapa-rolagem' });
+  let pintarAtual = null, quadroAtual = null;
+  rngInt.oninput = () => { outInt.textContent = Math.round(+rngInt.value * 100) + '%'; pintarAtual?.(); };
+  rngFundo.oninput = () => { outFundo.textContent = Math.round(+rngFundo.value * 100) + '%'; if (quadroAtual) quadroAtual.style.opacity = rngFundo.value; };
   // O site abre numa moldura do tamanho de uma tela (topo de "tela cheia" fica do tamanho certo) e rola junto com o mapa:
   // o painel pede a rolagem ao telemetria.js da página (?mapa; o telemetria=off não deixa contar a visita). Os pontos são redesenhados a cada rolagem.
   const desenhar = () => {
     const a = alts[+sel.value], larg = LARGURA[a.disp] || 1280, alto = ALTURA[a.disp] || 800, W = Math.min(larg, 640), esc = W / larg;
+    const qtd = N(a.cliques) || 0;
+    contagem.textContent = T(`${num(qtd, 0)} ${qtd === 1 ? 'clique' : 'cliques'} nesta página e aparelho`,
+      `${num(qtd, 0)} ${qtd === 1 ? 'click' : 'clicks'} on this page and device`);
     const pagina = Math.max(alto, N(a.altura) || 2000), V = Math.round(alto * esc);
     const tela = h('canvas', { width: W, height: V }), caixa = h('div', { className: 'mapa', style: `width:${W}px;height:${V}px` });
     let f = null;
     if (r.site) {
       f = h('iframe', { src: r.site + a.caminho + '?telemetria=off&mapa', tabIndex: -1, title: T('Página do site, de fundo', 'Site page background'),
-        style: `width:${larg}px;height:${alto}px;transform:scale(${esc})` });
+        style: `width:${larg}px;height:${alto}px;transform:scale(${esc});opacity:${rngFundo.value}` });
       f.setAttribute('sandbox', 'allow-scripts allow-same-origin');
       caixa.append(f);
     }
     else caixa.append(h('p', { className: 'vazio', style: 'position:absolute;margin:8px' }, T('Sem o endereço do site nos domínios permitidos: só os pontos.', 'The site URL is not in the allowed domains: showing points only.')));
+    quadroAtual = f;
     caixa.append(tela);
     const ctx = tela.getContext('2d'), daqui = celulas.filter((c) => c.caminho === a.caminho && c.disp === a.disp);
     const max = Math.max(1, ...daqui.map((c) => N(c.n) || 0)), raio = Math.max(10, 24 * esc);
     const pintar = () => {
-      const topo = rolagem.scrollTop / esc;
+      const topo = rolagem.scrollTop / esc, mult = +rngInt.value || 1;
       f?.contentWindow?.postMessage({ telMapa: Math.round(topo) }, '*');
       ctx.clearRect(0, 0, W, V);
       for (const c of daqui) {
-        const x = (N(c.x) / 100) * W, y = (N(c.y) + 10 - topo) * esc, forca = 0.06 + 0.5 * Math.sqrt(N(c.n) / max);   // raiz: célula fraca ainda aparece
+        const x = (N(c.x) / 100) * W, y = (N(c.y) + 10 - topo) * esc, forca = Math.min(1, (0.06 + 0.5 * Math.sqrt(N(c.n) / max)) * mult);   // raiz: célula fraca ainda aparece
         if (y < -raio || y > V + raio) continue;
         const g = ctx.createRadialGradient(x, y, 0, x, y, raio);
         g.addColorStop(0, `rgba(230,40,20,${forca})`); g.addColorStop(1, 'rgba(230,40,20,0)');
         ctx.fillStyle = g; ctx.fillRect(x - raio, y - raio, raio * 2, raio * 2);
       }
     };
+    pintarAtual = pintar;
     if (f) f.onload = pintar;
     rolagem.onscroll = () => requestAnimationFrame(pintar);
     rolagem.style.height = V + 'px';
@@ -813,7 +884,7 @@ function mapaCalor(r) {
     pintar();
   };
   sel.onchange = desenhar; desenhar();
-  return [sel, rolagem];
+  return [controles, nota, rolagem];
 }
 
 // ---- Modo demonstração (?demo): relatório inventado, gerado uma vez ----

@@ -531,7 +531,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
 }
 
 // 11) mapa de calor: o site abre numa moldura do tamanho de uma tela (topo de tela cheia não estica), rola junto com o
-//     mapa pelo telemetria.js de verdade (?mapa) e não conta visita (?telemetria=off)
+//     mapa pelo telemetria.js de verdade (?mapa), não conta visita (?telemetria=off) e traz controles, contagem e nota
 {
   const salvo = REL.site; REL.site = 'https://exemplo.com.br';
   const t = await abrir();
@@ -544,17 +544,88 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
       '<script src="/telemetria.js" data-projeto="x" data-endpoint="https://exemplo.com.br/functions/v1/coletar"></script></body></html>' });
   });
   await entrar(t.pg); await aba(t.pg, 'Mapa de calor');
+  assert.equal(await t.pg.locator('.ql-contagem').textContent(), '5.200 cliques nesta página e aparelho');
+  assert.match(await t.pg.locator('.ql-nota-mapa').textContent(), /não mostra para onde a pessoa olhou/);
   await t.pg.selectOption('main select', { label: REL.alturas.map((a, i) => [a, i]).filter(([a]) => a.disp === 'computador').map(([a]) => `${a.caminho} · ${a.disp} (${a.cliques.toLocaleString('pt-BR')} cliques)`)[0] });
   await t.pg.waitForTimeout(800);
+  assert.equal(await t.pg.locator('.ql-contagem').textContent(), '2.300 cliques nesta página e aparelho');
   const quadro = () => t.pg.frames().find((f) => f.url().startsWith('https://exemplo.com.br/'));
   assert.ok(quadro()?.url().includes('telemetria=off') && quadro().url().includes('mapa'));
   assert.equal(await quadro().evaluate(() => [innerHeight, document.getElementById('topo').offsetHeight].join()), '800,800', 'tela do tamanho de um computador');
   await t.pg.locator('.mapa-rolagem').evaluate((e) => { e.scrollTop = 150; });   // 150 px no painel = 300 px na página (escala 0,5)
   await t.pg.waitForTimeout(300);
   assert.equal(await quadro().evaluate(() => scrollY), 300, 'o fundo rola junto');
+  const somaAlfa = () => t.pg.locator('.mapa canvas').evaluate((c) => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let s = 0; for (let i = 3; i < d.length; i += 4) s += d[i]; return s;
+  });
+  const alfaAntes = await somaAlfa();
+  await t.pg.locator('.ql-intensidade').fill('2');
+  await t.pg.locator('.ql-intensidade').dispatchEvent('input');
+  assert.ok((await somaAlfa()) > alfaAntes, 'intensidade multiplica a força dos pontos');
+  await t.pg.locator('.ql-opacidade').fill('0.2');
+  await t.pg.locator('.ql-opacidade').dispatchEvent('input');
+  assert.equal(await t.pg.locator('.mapa iframe').evaluate((el) => el.style.opacity), '0.2', 'transparência ajusta opacidade do iframe');
   assert.equal(coletas.length, 0, 'o mapa não conta visita');
   await t.c.close();
   REL.site = salvo;
+}
+
+// 11b) qualidade: régua dos Web Vitals (3 faixas, limites, marcador preso ao fim, coleta desligada, menos de 30 amostras e 150 px)
+//      e bloco "Páginas que mais precisam de atenção" (só fora do bom, pior primeiro, com colorir)
+{
+  const t = await abrir();
+  await entrar(t.pg); await aba(t.pg, 'Qualidade');
+  const hs = await t.pg.$$eval('#relatorio h2', (xs) => xs.map((x) => x.textContent));
+  assert.deepEqual(hs.slice(0, 2), ['Velocidade (Web Vitals)', 'Páginas que mais precisam de atenção'], 'logo depois dos indicadores');
+  const vitSec = t.pg.locator('#relatorio section').nth(0);
+  assert.equal(await vitSec.locator('.ql-faixas').count(), 3);
+  assert.equal(await vitSec.locator('.ql-pino').count(), 3);
+  assert.deepEqual(await vitSec.locator('.card').nth(0).locator('.ql-limites i').allTextContents(), ['2,5 s', '4 s']);
+  assert.deepEqual(await vitSec.locator('.card').nth(1).locator('.ql-limites i').allTextContents(), ['200 ms', '500 ms']);
+  assert.deepEqual(await vitSec.locator('.card').nth(2).locator('.ql-limites i').allTextContents(), ['0,1', '0,25']);
+  assert.deepEqual(await vitSec.locator('.card > small').allTextContents(), ['◐ precisa melhorar', '◐ precisa melhorar', '✓ bom']);
+  // Páginas que mais precisam de atenção: só fora do bom, pior primeiro, com colorir() (ícone + classe)
+  const atSec = t.pg.locator('#relatorio section').nth(1);
+  const caminhos = await atSec.locator('tbody tr td:first-child').allTextContents();
+  assert.deepEqual(caminhos, ['/produtos/camiseta-basica', '/produtos'], 'só fora do bom e a pior primeiro');
+  assert.match(await atSec.locator('tbody tr').nth(0).textContent(), /✕ 4,3 s.*✕ 540 ms.*✕ 0,31/);
+  assert.match(await atSec.locator('tbody tr').nth(1).textContent(), /◐ 3,3 s.*◐ 260 ms.*◐ 0,12/);
+  // cabe em 150 px (cartões do Resumo) sem estourar nem sobrepor limites
+  const cabe150 = await vitSec.evaluate((sec) => {
+    const g = sec.querySelector('.cards'); g.style.gridTemplateColumns = 'repeat(3, 150px)';
+    return [...g.querySelectorAll('.card')].every((c) => {
+      const [a, b] = [...c.querySelectorAll('.ql-limites i')].map((x) => x.getBoundingClientRect());
+      return c.scrollWidth <= 150 && a.right + 2 <= b.left;
+    });
+  });
+  assert.ok(cabe150, 'régua e limites cabem em 150 px sem sobreposição');
+  await t.c.close();
+
+  // marcador preso ao fim da régua quando passa do limite + aviso de menos de 30 amostras
+  const salvoV = REL.vitals, salvoC = REL.config, salvoP = REL.paginas;
+  REL.vitals = { lcp_p75_ms: 9500, inp_p75_ms: 180, cls_p75: 0.05, amostras: 12 };
+  REL.paginas = REL.paginas.map((p) => ({ ...p, lcp_p75_ms: 1800, inp_p75_ms: 100, cls_p75: 0.02 }));
+  const t2 = await abrir(); await entrar(t2.pg); await aba(t2.pg, 'Qualidade');
+  const card0 = t2.pg.locator('#relatorio section').nth(0).locator('.card').first();
+  assert.match(await card0.textContent(), /✕ ruim.*pista: menos de 30 amostras/);
+  const preso = await card0.evaluate((c) => {
+    const barra = c.querySelector('.ql-barra').getBoundingClientRect(), pino = c.querySelector('.ql-pino').getBoundingClientRect();
+    return pino.right <= barra.right + 0.5 && pino.right >= barra.right - 2;
+  });
+  assert.ok(preso, 'marcador preso ao fim da régua quando o valor passa');
+  assert.match(await t2.pg.locator('#relatorio section').nth(1).textContent(), /Todas as páginas medidas estão na faixa boa/);
+  await t2.c.close();
+
+  // coleta de velocidade desligada: "coleta desligada" em vez de "sem dados"
+  REL.config = { velocidade: false };
+  REL.vitals = { lcp_p75_ms: null, inp_p75_ms: null, cls_p75: null, amostras: 0 };
+  const t3 = await abrir(); await entrar(t3.pg); await aba(t3.pg, 'Qualidade');
+  const txtsOff = await t3.pg.locator('#relatorio section').nth(0).locator('.card > small').allTextContents();
+  assert.deepEqual(txtsOff, ['coleta desligada', 'coleta desligada', 'coleta desligada']);
+  assert.ok(!(await t3.pg.locator('#relatorio section').nth(0).textContent()).includes('sem dados'));
+  await t3.c.close();
+  REL.vitals = salvoV; REL.config = salvoC; REL.paginas = salvoP;
 }
 
 // 12) atribuição e investimento (Contrato + EMENDA 1 itens 9, 10 e 11): dados em ?demo, configuração vazia
