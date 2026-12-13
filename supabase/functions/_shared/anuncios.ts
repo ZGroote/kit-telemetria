@@ -44,7 +44,7 @@ async function json(r: Response, quem: string) {
   if (!r.ok) {
     const e = corpo?.error;   // Meta e Google Ads: { error: { message } }; login do Google: { error: 'invalid_grant', error_description }
     const msg = typeof e === 'string' ? [e, corpo.error_description].filter(Boolean).join(': ') : e?.message ?? e?.status ?? '';
-    throw new Error(`${quem}: ${r.status} ${String(msg).slice(0, 200)}`.trim());
+    throw new Error(`${quem}: ${r.status} ${String(msg).slice(0, 2000)}`.trim());   // corta em 300 depois de tirar segredos
   }
   return corpo;
 }
@@ -114,6 +114,8 @@ export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas
   return { lancar, sem_par: [...semPar].sort(), manuais: [...manuais].sort(), erro: null as string | null };
 }
 
+// Erro de acesso (token vencido, revogado ou sem permissão): o painel diz para trocar o segredo, não para esperar
+export const CREDENCIAL_RE = /\b(401|403)\b|OAuth|invalid_grant|invalid_token|expired|revoked|UNAUTHENTICATED|PERMISSION_DENIED|\(#?190\)|code 190/i;
 // Puxa, lança e guarda o resultado (o painel mostra). Uma plataforma com erro não segura a outra.
 // deno-lint-ignore no-explicit-any
 type Banco = any;
@@ -143,7 +145,10 @@ export async function importarAnuncios(db: Banco, projeto: string, hoje: string,
       }
       resultado[plataforma] = { campanhas: new Set(gastos.map((g) => g.id)).size, lancados, sem_par: plano.sem_par.slice(0, 20), dias_com_manual: plano.manuais };
     } catch (err) {
-      resultado[plataforma] = { erro: String((err as Error).message ?? err).slice(0, 300) };
+      // o texto vai para o banco e para o painel: tira qualquer segredo que a plataforma tenha ecoado
+      const segredos = [contas.meta?.token, ...['GOOGLE_ADS_DEV_TOKEN', 'GOOGLE_ADS_CLIENT_SECRET', 'GOOGLE_ADS_REFRESH_TOKEN'].map(env)].filter((x): x is string => !!x && x.length >= 6);
+      const msg = segredos.reduce((m, x) => m.replaceAll(x, '[segredo]'), String((err as Error).message ?? err)).slice(0, 300);
+      resultado[plataforma] = { erro: msg, credencial: CREDENCIAL_RE.test(msg) };
     }
   }
   const { error } = await db.rpc('anuncios_salvar', { p_projeto: projeto, p_resultado: resultado });

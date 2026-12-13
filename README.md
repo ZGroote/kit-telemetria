@@ -667,6 +667,9 @@ como investimento (o mesmo das Configurações, com "Meta Ads (automático)" ou 
 - **Correções:** a Meta e o Google ajustam o gasto dos últimos dias; quando o valor muda, o kit lança uma correção (o
   histórico fica). Dia que já tem investimento digitado à mão para a campanha não recebe o automático (contaria duas vezes).
 - **Moeda:** a conta de anúncios precisa estar na moeda do projeto; se não estiver, o kit não lança e avisa.
+- **Quando falha:** a aba Campanhas e as Configurações mostram o erro da última vez (sem o token, mesmo se a plataforma
+  o ecoar). Token vencido, revogado ou sem permissão vem com o segredo a trocar; o investimento já lançado fica. Se a
+  última sincronização tem mais de 1 dia (sem visitas ou servidor parado), o painel avisa que ficou para trás.
 
 As chaves ficam nos segredos das funções, nunca no banco nem no painel (`npx supabase secrets set ...` ou o `.env` da VPS):
 

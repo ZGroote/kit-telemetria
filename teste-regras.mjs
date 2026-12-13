@@ -509,6 +509,15 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   assert.deepEqual(lancou, [['2026-12-05', 12.3, 9, A.LANCADO_POR.meta], ['2026-12-06', 1, null, A.LANCADO_POR.meta]], 'corrige o dia 5 (1 → 12,30) e lança o 6');
   assert.deepEqual(res.meta, { campanhas: 1, lancados: 2, sem_par: [], dias_com_manual: [] });
   assert.match(res.google.erro, /Google \(login\): 400 invalid_grant/);
+  assert.equal(res.google.credencial, true, 'invalid_grant = trocar a credencial, não esperar');
+  // a plataforma ecoou o token na mensagem de erro: não vai ao banco nem ao painel
+  rpcs.length = 0;
+  const eco = await A.importarAnuncios(dbFalso, 'loja', '2026-12-12', env({ META_ANUNCIOS: 'loja:act_22:EAAsegredo123' }),
+    async () => new Response(JSON.stringify({ error: { message: 'Error validating access token EAAsegredo123: Session has expired' } }), { status: 400 }));
+  assert.equal(eco.meta.erro, 'Meta: 400 Error validating access token [segredo]: Session has expired');
+  assert.equal(eco.meta.credencial, true);
+  assert.ok(!JSON.stringify(rpcs).includes('EAAsegredo123'), 'token ecoado também não vai ao banco');
+  assert.equal(A.CREDENCIAL_RE.test('Meta: 500 Service temporarily unavailable'), false, 'instabilidade não é credencial');
   assert.deepEqual(rpcs.at(-1)[0], 'anuncios_salvar');
   assert.ok(!JSON.stringify(rpcs).includes('EAAbc'), 'token nunca vai ao banco');
 }
