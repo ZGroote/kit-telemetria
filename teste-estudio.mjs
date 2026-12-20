@@ -29,7 +29,7 @@ try{
   await clicar('Ampliar gráfico');await p.keyboard.press('Escape');
   await clicar('Personalizar painel');
   await card(0).locator('.e-pega').dragTo(card(1));
-  assert.equal(await card(0).getAttribute('aria-label'),'Conversões');
+  assert.equal(await card(0).getAttribute('aria-label'),'Visitas com alguma meta');
   await clicar('Desfazer');
   assert.equal(await card(0).getAttribute('aria-label'),'Visitas');
   await clicar('Mover para depois',card(0));
@@ -37,7 +37,7 @@ try{
   assert.equal(await card(0).getAttribute('data-largura'),'6');
   await clicar('Duplicar cartão',card(0));assert.equal(await cards.count(),10);
   await clicar('Remover cartão',card(0));assert.equal(await cards.count(),9);
-  await clicar('Editar Conversões');
+  await clicar('Editar Visitas com alguma meta');
   await dialogo.getByLabel('Título do cartão').fill('Visitas pelo WhatsApp');
   await dialogo.getByLabel('Indicador',{exact:true}).selectOption({label:'Clicou no WhatsApp'});
   await dialogo.getByLabel('Valor opcional').fill('200');await clicar('Aplicar');

@@ -403,7 +403,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await aba(t.pg, 'Visão geral');
   // Resumo: os 6 de sempre; Personalizar troca os números, salva por site e Voltar ao padrão desfaz
   const nomesResumo = () => t.pg.locator('.resumo .cards .card span').allTextContents();
-  assert.deepEqual(await nomesResumo(), ['Visitas (sessões)', 'Visitantes únicos', 'Páginas abertas', 'Tempo por visita', 'Saíram na 1ª página', 'Conversões']);
+  assert.deepEqual(await nomesResumo(), ['Visitas (sessões)', 'Visitantes por dia, somados', 'Páginas abertas', 'Tempo por visita', 'Saíram na 1ª página', 'Visitas com alguma meta']);
   await t.pg.click('.resumo button:text-is("Personalizar")');
   await t.pg.uncheck('.escolha-resumo input[value="paginas"]'); await t.pg.check('.escolha-resumo input[value="lcp"]');
   const metaResumo = await t.pg.locator('.escolha-resumo input[value^="meta:"]').first();
@@ -424,8 +424,8 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   const pg = await c.newPage();
   await pg.goto(PAINEL + '?demo'); await pg.waitForTimeout(300);
   const altura = await pg.evaluate(() => document.documentElement.scrollHeight);
-  // destaque, números, gráfico, 3 pontos de atenção, 5 fontes e metas: cabe em menos de 4,3 telas
-  assert.ok(altura < 844 * 4.3, `Essencial no celular tem ${altura}px de altura`);
+  // destaque, números, gráfico, 3 pontos de atenção, 5 fontes e metas, com corpo de 16 px: menos de 4,5 telas
+  assert.ok(altura < 844 * 4.5, `Essencial no celular tem ${altura}px de altura`);
   // UX-07: o destaque (indicador e ação recomendada) aparece inteiro sem rolar
   const fundoDestaque = await pg.evaluate(() => document.querySelector('.acao-recomendada').getBoundingClientRect().bottom);
   assert.ok(fundoDestaque < 844 - 64, `ação recomendada sem rolar (termina em ${Math.round(fundoDestaque)}px)`);
@@ -523,7 +523,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await t.c.close();
   const antes = REL.config; REL.config = { visitante_dia: false };
   const t2 = await abrir(); await entrar(t2.pg);
-  assert.match(await t2.pg.locator('.resumo .card', { hasText: 'Visitantes únicos' }).textContent(), /coleta desligada/);
+  assert.match(await t2.pg.locator('.resumo .card', { hasText: 'Visitantes por dia, somados' }).textContent(), /coleta desligada/);
   await t2.c.close(); REL.config = antes;
 }
 // 7c) Revisão do redesenho: sem dado não vira zero (gráfico e campanhas), "nada fora do normal" diz o que não deu
