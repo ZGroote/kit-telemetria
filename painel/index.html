@@ -219,7 +219,7 @@ header details[open]>summary{border-color:var(--cor)}
   #filtros summary b{color:var(--cor)}}
 .so-papel{display:none}
 @media print{.resumo .topo button,.escolha-resumo,header,#abas,#configuracoes,.modo,.aviso-manual,.camp-detalhes,.campanhas-roi .topo button,.campanhas-roi .topo label,dialog{display:none!important}
-  .so-papel{display:block}body{background:#fff}.tabela{overflow:visible!important}table{font-size:11px}th,td{padding:4px 5px!important}.card b{font-size:20px}thead{display:table-header-group}tr{break-inside:avoid}section,.card{break-inside:avoid;border-color:#ccc}#demo{background:none;color:#000;border:1px solid #000}a{color:inherit}}
+  .so-papel{display:block}body{background:#fff}.tabela{overflow:visible!important}table{font-size:11px}th,td{padding:4px 5px!important}.card b{font-size:20px}thead{display:table-header-group}tr{break-inside:avoid}.card,.cp-ir,.cp-ret,.cp-cob,.aviso{break-inside:avoid}section,.card{border-color:#ccc}#demo{background:none;color:#000;border:1px solid #000;padding:4px 8px;font-size:11px;break-after:avoid}#demo a{display:none}a{color:inherit}}
 /* Meu painel (aba editável) */
 /* Estúdio • os estilos de edição só entram na aba Meu painel. */
 body{--paisagem:radial-gradient(140% 95% at 72% 100%,#ff8a4c 0%,#e2541c 13%,#7a2a3e 33%,#2a2457 56%,#0a1226 100%)}
@@ -649,7 +649,14 @@ const bloco = (titulo, dica, ...c) => {
 };
 
 // CSV com ";" e BOM UTF-8 (Excel em português). Texto que parece fórmula ganha um apóstrofo.
+// Primeira linha do CSV: dados fictícios (demonstração), projeto, período e filtros de verdade; tabelas com cabeçalho
+// próprio (campanhas: período, visão, crédito, moeda, cobertura) mandam o seu
+const contextoExport = () => [$('projeto').selectedOptions[0]?.textContent.replace(/ \([\d.,]+\)$/, ''),
+  $('dias').value === 'p' ? T(`de ${diaBR($('desde').value)} a ${diaBR($('ate').value)}`, `${diaBR($('desde').value)} to ${diaBR($('ate').value)}`) : $('dias').selectedOptions[0]?.textContent,
+  ...FILTROS.filter((f) => $('f-' + f).value).map((f) => $('f-' + f).selectedOptions[0].textContent),
+  T(`gerado em ${diaBR(dataIso())} às ${new Date().toTimeString().slice(0, 5)}`, `generated on ${diaBR(dataIso())} at ${new Date().toTimeString().slice(0, 5)}`)].filter(Boolean).join(' · ');
 function exportar(nome, { linhas, colunas }, cabeca) {
+  cabeca = [DEMO && T('DADOS FICTÍCIOS (demonstração)', 'FICTIONAL DATA (demo)'), cabeca || contextoExport()].filter(Boolean).join(' · ');
   const cs = colunas.filter((c) => c[0]);
   const cel = (v) => {
     let s = v instanceof Node ? v.textContent : v == null ? '' : String(v);
@@ -2805,7 +2812,7 @@ function abaCampanhas(projeto, per, n, feitas) {
     const naoConclui = h('small', null, T('ainda não dá para concluir (veja abaixo)', 'not conclusive yet (see below)'));
     const melhor = linhas.filter((c) => c.retorno != null).sort((a, b) => b.retorno - a.retorno)[0];
     const parado = linhas.filter((c) => N(c.investimento) > 0 && N(c.contatos) === 0);   // null = contatos não medidos, não zero
-    const papel = h('p', { className: 'so-papel' }, h('strong', null, $('projeto').selectedOptions[0]?.textContent.replace(/ \([\d.,]+\)$/, '') || projeto),
+    const papel = h('p', { className: 'so-papel' }, DEMO && h('strong', null, T('DADOS FICTÍCIOS (demonstração) · ', 'FICTIONAL DATA (demo) · ')), h('strong', null, $('projeto').selectedOptions[0]?.textContent.replace(/ \([\d.,]+\)$/, '') || projeto),
       d.periodo ? T(` · de ${diaBR(d.periodo.desde)} a ${diaBR(d.periodo.ate)}`, ` · ${diaBR(d.periodo.desde)} to ${diaBR(d.periodo.ate)}`) : '',
       T(` · visão ${safra ? 'safra (visitas do período e o que fecharam até hoje)' : 'calendário'} · ${nomeToque} · gerado em ${diaBR(dataIso())} às ${new Date().toTimeString().slice(0, 5)}`, ` · ${safra ? 'cohort view (visits in the period and what they closed through today)' : 'calendar view'} · ${nomeToque} · generated ${diaBR(dataIso())} ${new Date().toTimeString().slice(0, 5)}`));
     // Indicadores em linha. O retorno nunca aparece sozinho: base pequena e maturação ficam no próprio cartão.

@@ -253,6 +253,9 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.equal(csv.charCodeAt(0), 0xfeff, 'BOM para o Excel reconhecer UTF-8');
   assert.ok(csv.includes('google;busca;'), 'separador ;');
   assert.ok(csv.includes(`"'=HYPERLINK(""http://golpe.invalid"")"`), 'fórmula neutralizada');
+  // TEL-07: a primeira linha diz de onde vêm os números (projeto, período, filtros reais)
+  assert.match(csv.replace(/^\uFEFF/, '').split('\r\n')[0], /^Meu site · 30 dias · gerado em \d\d\/\d\d\/\d{4} às \d\d:\d\d$/);
+
   await t.c.close();
 }
 // 3) filtros: clicar numa fonte filtra; período personalizado manda desde/ate
@@ -1257,7 +1260,11 @@ for (const largura of [390, 1280]) {
   await pgDemo.emulateMedia({ media: 'print' });
   assert.ok(await secDemo.locator('.so-papel').isVisible() && !(await pgDemo.locator('header').isVisible()) && !(await pgDemo.locator('#abas').isVisible()));
   assert.ok(await pgDemo.locator('#demo').isVisible(), 'no papel do demo continua escrito que os dados são fictícios');
-  assert.match(await secDemo.locator('.so-papel').textContent(), /^exemplo\.com\.br · de .* · visão safra .* · último toque · gerado em \d\d\/\d\d\/\d{4} às \d\d:\d\d$/);
+  // TEL-07: a faixa da demonstração não fica sozinha na 1ª folha (A4): as campanhas podem quebrar de página
+  assert.notEqual(await secDemo.evaluate((e) => getComputedStyle(e).breakInside), 'avoid', 'seção grande pode quebrar');
+  assert.equal(await pgDemo.locator('#demo').evaluate((e) => getComputedStyle(e).breakAfter), 'avoid');
+
+  assert.match(await secDemo.locator('.so-papel').textContent(), /^DADOS FICTÍCIOS \(demonstração\) · exemplo\.com\.br · de .* · visão safra .* · último toque · gerado em \d\d\/\d\d\/\d{4} às \d\d:\d\d$/);
   assert.ok(!(await secDemo.locator('.camp-detalhes').isVisible()) && await secDemo.locator('table.camp-simples').isVisible());
   await pgDemo.emulateMedia({ media: 'screen' });
   await cDemo.close();
@@ -1478,6 +1485,7 @@ for (const largura of [390, 1280]) {
   // CSV: número puro (sem "~", que viraria texto) e a coluna de base pequena; o total e a moeda vão junto
   const [csvDemo] = await Promise.all([pgDemo.waitForEvent('download'), secDemo.getByText('Exportar CSV').click()]);
   const linhasDemo = readFileSync(await csvDemo.path(), 'utf8').replace(/^\uFEFF/, '').split('\r\n');
+  assert.match(linhasDemo[0], /^DADOS FICTÍCIOS \(demonstração\) · Campanhas · /, 'demonstração marcada no cabeçalho');
   assert.match(linhasDemo[0], / · moeda BRL · origem das visitas completa · último negócio recebido \d{2}\/\d{2}\/\d{4} · período declarado completo · fechados no período 18, com origem medida 13$/);
   assert.doesNotMatch(linhasDemo.join('\n'), /~/);
   assert.match(linhasDemo[1], /;Base pequena \(menos de 30\)$/);
