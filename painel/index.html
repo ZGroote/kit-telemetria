@@ -62,6 +62,21 @@ tr.queda td{color:var(--ruim);font-weight:600}
 #abas{display:flex;gap:6px;overflow-x:auto;max-width:1440px;margin:0 auto;padding:12px 16px 0}
 #abas a{padding:6px 12px;border:1px solid var(--linha);border-radius:8px;background:var(--card);color:var(--tx);text-decoration:none;white-space:nowrap}
 #abas a[aria-current=page]{background:var(--cor);border-color:var(--cor);color:var(--bg);font-weight:600}
+#abas .mais-abas{display:none}
+/* celular: Início, Campanhas, Conversão e Mais numa barra fixa embaixo, alvos de 44 px; "Mais" abre as outras abas por cima */
+@media(max-width:600px){
+  body:not(.e-ativo){padding-bottom:64px}
+  body:not(.e-ativo) #abas{position:fixed;left:0;right:0;bottom:0;z-index:5;margin:0;max-width:none;padding:6px 8px calc(6px + env(safe-area-inset-bottom));
+    background:var(--card);border-top:1px solid var(--linha);display:grid;grid-template-columns:repeat(4,1fr);gap:6px;overflow:visible}
+  body:not(.e-ativo) #abas a,body:not(.e-ativo) #abas .mais-abas{display:flex;align-items:center;justify-content:center;min-height:44px;padding:4px;font-size:13px;text-align:center;white-space:normal}
+  body:not(.e-ativo) #abas .secundaria{display:none}
+  body:not(.e-ativo) #abas.aberto .secundaria{display:flex}
+  body:not(.e-ativo) #abas.aberto{grid-template-columns:repeat(2,1fr)}
+  body:not(.e-ativo) #abas.aberto .principal{order:1}
+  body:not(.e-ativo) #abas.aberto .mais-abas{order:2;grid-column:1/-1}
+  body:not(.e-ativo) #abas .mini{position:fixed;right:10px;bottom:72px;min-width:44px;min-height:44px;border-radius:50%}
+}
+
 .sugestoes{margin:0 0 12px;padding-inline-start:20px}
 .sugestoes li{margin-bottom:4px}
 .mais{display:inline-block;margin-top:8px;color:var(--cor);font-size:14px}
@@ -979,11 +994,27 @@ const recusaDica = (k) => Object.hasOwn(RECUSAS, k) ? RECUSAS[k][1] : T('confira
 const BASE = 30;   // abaixo disso o número é pista: sem sugestão nem comparação com o período anterior
 
 // Abas do relatório. Link direto: painel/#conversao (o filtro e o período valem para todas).
-const ABAS = [['painel','Meu painel','My dashboard'], ['essencial', 'Essencial', 'Overview'], ['origem', 'Origem e público', 'Traffic & audience'], ['conteudo', 'Conteúdo', 'Content'],
-  ['conversao', 'Conversão', 'Conversion'], ['campanhas', 'Campanhas', 'Campaigns'], ['qualidade', 'Qualidade', 'Quality'], ['mapa', 'Mapa de calor', 'Heatmap']];
+// Os ids ficam os antigos (#essencial, #origem, #conteudo, #qualidade): links e favoritos de antes continuam abrindo a aba.
+// No celular, a barra de baixo mostra Início, Campanhas, Conversão e Mais (as demais abrem por "Mais").
+const ABAS = [['essencial', 'Visão geral', 'Overview'], ['campanhas', 'Campanhas', 'Campaigns'], ['conversao', 'Conversão', 'Conversion'],
+  ['origem', 'Audiência', 'Audience'], ['conteudo', 'Páginas', 'Pages'], ['qualidade', 'Saúde do site', 'Site health'], ['mapa', 'Mapa de calor', 'Heatmap'],
+  ['painel', 'Meu painel', 'My dashboard']];
+const PRINCIPAIS = ['essencial', 'campanhas', 'conversao'];
 const nomeAba = (pt, en) => T(pt, en);
 const abaAtual = () => ABAS.some(([id]) => '#' + id === location.hash) ? location.hash.slice(1) : 'essencial';
-$('abas').append(...ABAS.map(([id, pt, en]) => h('a', { href: '#' + id }, nomeAba(pt, en))));
+$('abas').append(...ABAS.map(([id, pt, en]) => h('a', { href: '#' + id, className: PRINCIPAIS.includes(id) ? 'principal' : 'secundaria' }, nomeAba(pt, en))));
+const celular = matchMedia('(max-width:600px)');
+const botaoMaisAbas = h('button', { type: 'button', className: 'mais-abas', onclick: () => {
+  const aberto = $('abas').classList.toggle('aberto'); botaoMaisAbas.setAttribute('aria-expanded', String(aberto));
+} }, T('Mais', 'More'));
+botaoMaisAbas.setAttribute('aria-expanded', 'false');
+$('abas').append(botaoMaisAbas);
+const rotularInicio = () => { $('abas').querySelector('a[href="#essencial"]').textContent = celular.matches ? T('Início', 'Home') : T('Visão geral', 'Overview'); };
+celular.addEventListener('change', rotularInicio); rotularInicio();
+$('abas').addEventListener('click', (e) => { if (e.target.closest('a')) { $('abas').classList.remove('aberto'); botaoMaisAbas.setAttribute('aria-expanded', 'false'); } });
+// Voltar a uma aba (clique ou botão Voltar do navegador): devolve a rolagem em que ela estava e o foco à aba
+const rolagemAba = new Map();
+let abaVista = null;
 let desenhar = null;   // redesenha a aba atual com o último relatório, sem buscar de novo
 // Link de um ponto de atenção: depois que a aba desenha, rola até a seção (título do h2) e destaca a linha com a chave.
 // Seção que chega depois (Campanhas busca à parte) ou linha que ainda não está lá: tenta de novo por ~3 s.
@@ -1002,7 +1033,15 @@ function irAoAlvo() {
 }
 let invalidarCampanhas = null;   // depois de salvar campanha/investimento/metas: a aba Campanhas busca de novo
 let visaoCamp = 'safra', toqueCamp = 'ultimo';   // aba Campanhas: safra|calendario, ultimo|primeiro toque
-addEventListener('hashchange', () => desenhar?.());
+addEventListener('hashchange', () => {
+  if (abaVista) rolagemAba.set(abaVista, scrollY);
+  const foco = document.activeElement;
+  desenhar?.();
+  const volta = rolagemAba.get(abaAtual());
+  if (!alvo && volta != null) scrollTo(0, volta);
+  if (!foco || foco === document.body || !foco.isConnected) $('abas').querySelector(`a[href="#${abaAtual()}"]`)?.focus({ preventScroll: true });
+});
+
 
 let seq = 0;
 async function carregar() {
@@ -1104,7 +1143,7 @@ async function carregar() {
     h('p', { className: 'aviso', role: 'note' },
       T(`${pct(direto, s.sessoes)} das visitas chegaram como "direto" e nenhum link tem campanha. Não é defeito: sem link etiquetado, a origem não tem como aparecer (WhatsApp, e-mail, QR code, link digitado ou salvo chegam assim). Crie um link para cada lugar onde você divulga em `,
         `${pct(direto, s.sessoes)} of visits arrived as "direct" and no campaign-tagged links were found. This is expected: without tagged links, the source cannot be identified (WhatsApp, email, QR codes, typed or saved links arrive this way). Create a separate link for each place you promote your site in `),
-      h('a', { href: '#origem', onclick: () => setTimeout(() => document.querySelector('.links')?.scrollIntoView()) }, T('Origem e público → Links de divulgação', 'Traffic & audience → Promotion links')),
+      h('a', { href: '#origem', onclick: () => setTimeout(() => document.querySelector('.links')?.scrollIntoView()) }, T('Audiência → Links de divulgação', 'Audiencec & audience → Promotion links')),
       T(' e abra o site uma vez com ', ' and open the site once with '), h('code', null, '?telemetria=off'),
       T(' em cada aparelho seu para não contar as suas visitas. ', ' on each of your devices so your visits are not counted. '),
       h('a', { href: 'https://github.com/ZGroote/kit-telemetria#de-onde-veio-a-visita', target: '_blank', rel: 'noopener' }, T('Saiba mais', 'Learn more')));
@@ -1376,7 +1415,7 @@ async function carregar() {
       passos(),
       resumo(),
       h('p', { className: 'dica' }, T('Visita = uma aba aberta no site (sessão). Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo); "—" = sem dado (coletado antes da versão 2). Variação: comparada ao período anterior de mesma duração. Porcentagens vêm com o n: "~" = menos de 30 na base, trate como pista.', 'A visit is one open browser tab on the site (session). Unique visitors are the daily sum of distinct people (without cookies, the same person on different days is counted again); "—" = no data (collected before version 2). Change is compared with the previous period of the same length. Percentages include the sample size: "~" means fewer than 30 observations, so treat it as a hint.')),
-      (() => { const g = graficoVisitas(r); return g && bloco(T('Evolução das visitas', 'Visits over time'), T('Visitas por dia contra o período anterior de mesma duração (dia 1 com dia 1). Só dias completos: hoje e o 1º dia (começa na hora da consulta) ficam de fora. Tabela em Origem e público.', 'Visits by day against the previous period of the same length (day 1 with day 1). Complete days only: today and the first day (starts at the time of the query) are left out. Table in Traffic & audience.'), g); })(),
+      (() => { const g = graficoVisitas(r); return g && bloco(T('Evolução das visitas', 'Visits over time'), T('Visitas por dia contra o período anterior de mesma duração (dia 1 com dia 1). Só dias completos: hoje e o 1º dia (começa na hora da consulta) ficam de fora. Tabela em Audiência.', 'Visits by day against the previous period of the same length (day 1 with day 1). Complete days only: today and the first day (starts at the time of the query) are left out. Table in Audience.'), g); })(),
       pontosAtencao(),
       // só aparece com "Reconhecer quem volta" ligado nas configurações e gente que consentiu
       !r.pessoas ? '' : bloco(T('Quem volta', 'Returning visitors'), T('Só visitas de quem aceitou ser reconhecido (Configurações → Reconhecer quem volta + Telemetria.consentir()).', 'Only visits from people who agreed to be recognized (Settings → Recognize returning visitors + Telemetria.consentir()).'), null,
@@ -1513,6 +1552,7 @@ async function carregar() {
 () => { cacheCampanhas.clear(); delete feitas.campanhas; if (['campanhas','painel'].includes(abaAtual())) desenhar(); };
   desenhar = () => {
     const aba = abaAtual();
+    abaVista = aba;
     Estudio.ativar(aba === 'painel');
     if (aba === 'painel') delete feitas.painel;
     // Campanhas mostra o projeto inteiro: os filtros de página, fonte e aparelho não valem lá (ficam desativados)
@@ -2092,14 +2132,14 @@ const MANUAL = [
       ['Exportar CSV: toda tabela tem esse botão, e o arquivo abre certo no Excel.', 'Export CSV: every table has this button, and the file opens correctly in Excel.'],
       ['Suas visitas: para não contar as suas, abra o site uma vez com ?telemetria=off em cada aparelho seu (para voltar a contar, ?telemetria=on).', 'Your own visits: to stop counting them, open the site once with ?telemetria=off on each of your devices (?telemetria=on counts them again).'],
       ['Atualizar: os dados chegam em poucos segundos, ou quando a pessoa troca de aba. Clique em Atualizar para buscar de novo.', 'Refresh: data arrives within seconds, or when the visitor switches tabs. Click Refresh to fetch again.']]]],
-  ['essencial', ['Aba Essencial', 'Overview tab'], [
+  ['essencial', ['Aba Visão geral', 'Overview tab'], [
     ['O resumo do período: visitas, visitantes únicos, páginas abertas, tempo por visita, quem saiu na primeira página e conversões, cada um com a variação. Embaixo, o gráfico das visitas por dia contra o período anterior (até ontem, porque hoje ainda está incompleto; dia antes do início da coleta fica sem linha, e não como zero), os Pontos de atenção (o que o período aponta, do mais grave para o menos grave, com o link que leva à seção e à linha do problema; o que não deu para avaliar por falta de dado ou de base aparece escrito, para "nada fora do normal" não parecer "tudo bem"), as 5 fontes que mais trouxeram visitas e as metas.',
       'The period at a glance: visits, unique visitors, page views, time per visit, first-page exits, and conversions, each with its change. Below are the chart of visits by day against the previous period (through yesterday, since today is still incomplete; days before collection started have no line rather than a zero), Points of attention (what the period points to, most serious first, with a link to the exact section and row; anything that could not be evaluated for lack of data or base is listed, so "nothing unusual" does not read as "all good"), the 5 sources that brought the most visits, and your goals.'],
     ['Personalizar, no Resumo, escolhe os números que você acompanha: além dos 6 de sempre, taxa de conversão, velocidade (LCP, INP, CLS), erros no site e cada meta. A escolha fica salva por site, neste navegador; Voltar ao padrão desfaz.',
       'Customize, in the Summary, picks the numbers you track: besides the usual 6, conversion rate, speed (LCP, INP, CLS), site errors, and each goal. The choice is saved per site in this browser; Reset to default undoes it.'],
     ['Olhe primeiro as conversões. Se elas caíram junto com as visitas, o problema é de divulgação; se só a taxa caiu, o problema está no site (velocidade, formulário ou erro novo). "Quem volta" só aparece com o reconhecimento ligado nas Configurações.',
       'Look at conversions first. If they fell together with visits, the issue is promotion; if only the rate fell, the issue is on the site (speed, a form, or a new error). "Returning visitors" only appears when recognition is turned on in Settings.']]],
-  ['origem', ['Aba Origem e público', 'Traffic & audience tab'], [
+  ['origem', ['Aba Audiência', 'Audience tab'], [
     ['De onde vêm as visitas: visitas por dia, todas as fontes e meios, campanhas (links com utm_campaign), páginas de entrada, aparelhos, e fuso e idioma (dão a região aproximada, sem IP).',
       'Where visits come from: visits by day, every source and medium, campaigns (links with utm_campaign), landing pages, devices, and time zone and language (an approximate region, without IP).'],
     ['Volume × conversão: cada fonte com 30 visitas ou mais vira um ponto. Mais à direita traz mais visitas; acima da linha tracejada converte melhor que a média do site. Fonte pequena e acima da linha é candidata a receber mais divulgação.',
@@ -2108,7 +2148,7 @@ const MANUAL = [
       'A high share of "direct" is not a bug: links sent over WhatsApp or email, QR codes, and typed addresses arrive without a source. The fix is to tag every link you share.'],
     ['No fim da aba ficam os Links de divulgação: escolha onde vai divulgar (bio do Instagram, stories, WhatsApp, Google, QR code impresso…) e a página de destino, e o painel monta o link completo, um link curto (um arquivo para pôr no site) e o QR code. Use um link por lugar para comparar.',
       'At the end of the tab are the Promotion links: choose where you will share (Instagram bio, stories, WhatsApp, Google, printed QR code…) and the destination page, and the dashboard builds the full link, a short link (a file to put on your site), and the QR code. Use one link per place so you can compare them.']]],
-  ['conteudo', ['Aba Conteúdo', 'Content tab'], [
+  ['conteudo', ['Aba Páginas', 'Pages tab'], [
     ['Como as pessoas usam cada página: aberturas, visitas, tempo, até onde rolaram, saídas e velocidade; quanto de cada parte da página foi visto; o que mais recebe clique; os botões e links que apareceram e ninguém clicou; e os acontecimentos que o site registra.',
       'How people use each page: views, visits, time, scroll depth, exits, and speed; how much of each section was seen; what gets clicked most; buttons and links that were shown but never clicked; and the events your site records.'],
     ['A aba vem em três grupos: desempenho das páginas, engajamento com o conteúdo e interações. Retenção de conteúdo mostra as partes das 3 páginas mais abertas, ordenadas por alcance (da mais vista para a menos vista), não pela posição na página: alcance baixo pode ser só que a parte fica mais abaixo.',
@@ -2139,7 +2179,7 @@ const MANUAL = [
       ['Anúncios: com a conta da Meta ou do Google ligada, uma linha no topo diz se o gasto sincronizou, quais campanhas da plataforma não acharam par (pelo utm_campaign) e se deu erro.', 'Ads: with a Meta or Google account connected, a line at the top says whether spend synced, which platform campaigns found no match (by utm_campaign), and whether there was an error.'],
       ['Imprimir / PDF: leva o resultado a quem decide. A impressão do navegador (que também salva em PDF) traz só o resumo, os avisos e as tabelas, com projeto, período, visão e data no topo.', 'Print / PDF: take the result to whoever decides. The browser print (which can also save as PDF) includes only the summary, warnings, and tables, with project, period, view, and date at the top.'],
       ['Cuidado: nunca ponha dado de cliente (nome, telefone, número de pedido) numa utm_campaign, porque ela aparece no painel.', 'Careful: never put customer data (name, phone, order number) in a utm_campaign, because it shows up in the dashboard.']]]],
-  ['qualidade', ['Aba Qualidade', 'Quality tab'], [
+  ['qualidade', ['Aba Saúde do site', 'Site health tab'], [
     ['A velocidade é medida nos aparelhos de quem visitou, em p75: 75% das visitas ficam nesse valor ou melhor, como o Google mede.',
       'Speed is measured on your visitors\' own devices, at p75: 75% of visits are at this value or better, the way Google measures it.'],
     [['LCP: tempo até o conteúdo principal aparecer. Bom até 2,5 s; ruim acima de 4 s.', 'LCP: time until the main content appears. Good up to 2.5 s; poor above 4 s.'],
@@ -2165,8 +2205,8 @@ const MANUAL = [
       ['Fonte e meio: de onde veio (instagram, google…) e o tipo (social, busca, pago, e-mail, IA, indicação, direto).', 'Source and medium: where it came from (instagram, google…) and the type (social, search, paid, email, AI, referral, direct).'],
       ['"—": sem dado (não é zero), por exemplo algo que o navegador não informa.', '"—": no data (not zero), for example something the browser does not report.']]]],
   ['quando', ['O que fazer quando…', 'What to do when…'], [
-    [['As visitas caíram: veja em Origem e público qual fonte caiu. Se todas caíram juntas e de repente, confira se o site está no ar e se o script continua instalado.', 'Visits dropped: check Traffic & audience to see which source fell. If all of them fell suddenly, check that the site is up and the script is still installed.'],
-      ['A conversão caiu e as visitas não: veja Erros no site (erro novo?), Qualidade (a página ficou lenta?) e o Formulário na aba Conversão (algum campo travando?).', 'Conversions dropped but visits did not: check Site errors (a new error?), Quality (did a page get slow?), and Forms in the Conversion tab (is a field blocking people?).'],
+    [['As visitas caíram: veja em Audiência qual fonte caiu. Se todas caíram juntas e de repente, confira se o site está no ar e se o script continua instalado.', 'Visits dropped: check Audience to see which source fell. If all of them fell suddenly, check that the site is up and the script is still installed.'],
+      ['A conversão caiu e as visitas não: veja Erros no site (erro novo?), Saúde do site (a página ficou lenta?) e o Formulário na aba Conversão (algum campo travando?).', 'Conversions dropped but visits did not: check Site errors (a new error?), Site health (did a page get slow?), and Forms in the Conversion tab (is a field blocking people?).'],
       ['"Direto" passou de 70%: etiquete os links que você divulga, com os Links de divulgação.', '"Direct" is above 70%: tag the links you share, using Promotion links.'],
       ['Uma página está lenta: quase sempre é imagem grande demais no topo. Comprima e use o tamanho certo.', 'A page is slow: it is usually an oversized image at the top. Compress it and serve the right size.'],
       ['Muita gente para num campo: veja a recusa mais comum (formato, campo em branco) e simplifique o campo ou o texto de ajuda.', 'Many people stop at a field: check the most common error (format, left blank) and simplify the field or its hint.'],

@@ -1,6 +1,6 @@
 # Meu painel
 
-A aba **Meu painel** (`#painel`) monta um painel próprio com cartões, sem programar. O endereço do painel sem `#painel` continua abrindo a aba Essencial.
+A aba **Meu painel** (`#painel`) monta um painel próprio com cartões, sem programar. O endereço do painel sem `#painel` continua abrindo a aba Visão geral (`#essencial`).
 
 ![Meu painel com métricas, gráfico e alertas](estudio.png)
 

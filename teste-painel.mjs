@@ -242,10 +242,10 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
 {
   const t = await abrir();
   await entrar(t.pg);
-  await aba(t.pg, 'Conteúdo');
+  await aba(t.pg, 'Páginas');
   assert.equal(await t.pg.evaluate(() => window.__xss), undefined, 'caminho malicioso executou');
   assert.ok((await t.pg.textContent('main')).includes('<img src=x'), 'aparece como texto');
-  await aba(t.pg, 'Origem e público');
+  await aba(t.pg, 'Audiência');
   const [baixado] = await Promise.all([t.pg.waitForEvent('download'),
     t.pg.locator('section, div').filter({ has: t.pg.locator('h2', { hasText: /^Fontes$/ }) }).last().getByText('Exportar CSV').click()]);
   const csv = readFileSync(await baixado.path(), 'utf8');
@@ -259,7 +259,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
 {
   const t = await abrir();
   await entrar(t.pg);
-  await aba(t.pg, 'Origem e público');
+  await aba(t.pg, 'Audiência');
   await t.pg.click('button.link:text-is("instagram")'); await t.pg.waitForTimeout(300);
   assert.equal(t.ultimo().params.fonte, 'instagram');
   await t.pg.selectOption('#dias', 'p'); await t.pg.waitForTimeout(300);
@@ -356,7 +356,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.ok(t.pg.url().endsWith('#conversao'));
   assert.equal(await t.pg.getAttribute('#abas a:text-is("Conversão")', 'aria-current'), 'page');
   assert.ok((await t.pg.textContent('main')).includes('Modo:'), 'modo à vista em toda aba');
-  await aba(t.pg, 'Qualidade');
+  await aba(t.pg, 'Saúde do site');
   assert.ok((await titulos(t.pg)).includes('Velocidade (Web Vitals)'));
   await aba(t.pg, 'Mapa de calor');
   assert.ok((await titulos(t.pg)).includes('Mapa de calor'));
@@ -374,7 +374,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   // link direto
   await t.pg.goto(PAINEL + '#qualidade'); await t.pg.waitForTimeout(400);
   assert.ok((await titulos(t.pg)).includes('Velocidade (Web Vitals)'), 'link direto para a aba');
-  await aba(t.pg, 'Essencial');
+  await aba(t.pg, 'Visão geral');
   // Resumo: os 6 de sempre; Personalizar troca os números, salva por site e Voltar ao padrão desfaz
   const nomesResumo = () => t.pg.locator('.resumo .cards .card span').allTextContents();
   assert.deepEqual(await nomesResumo(), ['Visitas (sessões)', 'Visitantes únicos', 'Páginas abertas', 'Tempo por visita', 'Saíram na 1ª página', 'Conversões']);
@@ -400,6 +400,24 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   const altura = await pg.evaluate(() => document.documentElement.scrollHeight);
   // números, gráfico, 3 pontos de atenção, 5 fontes e metas: cabe em menos de 4 telas
   assert.ok(altura < 844 * 3.8, `Essencial no celular tem ${altura}px de altura`);
+  // UX-06: barra de baixo com Início, Campanhas, Conversão e Mais (44 px); Mais abre as outras; link antigo continua
+  const visiveis = () => pg.$$eval('#abas a, #abas .mais-abas', (xs) => xs.filter((x) => x.offsetParent).map((x) => x.textContent));
+  assert.deepEqual(await visiveis(), ['Início', 'Campanhas', 'Conversão', 'Mais']);
+  const barra = await pg.locator('#abas').boundingBox();
+  assert.ok(barra.y + barra.height >= 840 && Math.min(...await pg.$$eval('#abas a, #abas .mais-abas', (xs) => xs.filter((x) => x.offsetParent).map((x) => x.getBoundingClientRect().height))) >= 44, 'fixa embaixo, 44 px');
+  await pg.click('#abas .mais-abas');
+  assert.ok((await visiveis()).includes('Saúde do site'));
+  await pg.click('#abas a:text-is("Audiência")'); await pg.waitForTimeout(150);
+  assert.equal(await pg.evaluate(() => location.hash), '#origem', 'id antigo (#origem) preservado');
+  assert.deepEqual(await visiveis(), ['Início', 'Campanhas', 'Conversão', 'Mais'], 'fecha ao escolher');
+  // voltar devolve a rolagem da aba anterior
+  await pg.click('#abas a:text-is("Início")'); await pg.waitForTimeout(150);
+  await pg.evaluate(() => scrollTo(0, 600)); await pg.waitForTimeout(50);
+  await pg.click('#abas a:text-is("Conversão")'); await pg.waitForTimeout(150);
+  await pg.goBack(); await pg.waitForTimeout(250);
+  assert.equal(await pg.evaluate(() => location.hash), '#essencial');
+  assert.ok(Math.abs(await pg.evaluate(() => scrollY) - 600) < 5, 'rolagem de volta');
+
   assert.equal(await pg.evaluate(() => document.documentElement.scrollWidth), 390, 'sem rolagem para o lado');
   // topo em 2 linhas: site + ⋮, período + Filtros; o resto fica nas gavetas
   assert.ok((await pg.locator('header').boundingBox()).height < 120, 'topo do celular cabe em 2 linhas');
@@ -441,7 +459,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   const saida = await t.pg.locator('.resumo .card', { hasText: 'Saíram na 1ª página' }).textContent();
   assert.match(saida, /[▲▼] [\d,]+ p\.p\./);
   // tabela ordenável: Visitas do maior para o menor, de novo inverte; o "—" fica no fim
-  await aba(t.pg, 'Origem e público');
+  await aba(t.pg, 'Audiência');
   const fontes = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Fontes$/ }) });
   const primeira = () => fontes.locator('tbody tr').first().locator('td').first().textContent();
   await fontes.locator('th button', { hasText: 'Visitas' }).first().click();
@@ -612,7 +630,7 @@ for (const largura of [390, 1280]) {
   await ordemAtr.selectOption('piora');
   assert.match(await atr.nth(0).textContent(), /telefone.*Piorou/, 'maior piora primeiro');
   await ordemAtr.selectOption('taxa');
-  await aba(t.pg, 'Conteúdo');
+  await aba(t.pg, 'Páginas');
   const ret = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Retenção de conteúdo$/ }) });
   assert.equal(await ret.locator('.cv-ret').count(), 2);
   assert.deepEqual(await ret.locator('.cv-ret').first().locator('.cv-parte > span').allTextContents(), ['topo', 'destaques', 'depoimentos'], 'da mais vista para a menos vista');
@@ -654,7 +672,7 @@ for (const largura of [390, 1280]) {
   const txt = await aviso(t.pg);
   assert.match(txt, /84,8% \(28 de 33\) das visitas chegaram como "direto"/, 'aviso na Essencial, com o n');
   assert.ok(txt.includes('Links de divulgação'), 'aponta para o gerador de links');
-  await aba(t.pg, 'Origem e público');
+  await aba(t.pg, 'Audiência');
   assert.match(await aviso(t.pg), /chegaram como "direto"/, 'aviso também na aba Origem');
   await t.c.close();
   for (const [mudanca, motivo] of [[{ campanhas: [{ campanha: 'bf', fonte: 'instagram', sessoes: 5, conversoes: 0 }] }, 'com campanha'],
@@ -676,7 +694,7 @@ for (const largura of [390, 1280]) {
   await t.c.route('https://exemplo.com.br/**', (r) => r.fulfill({ status: 200, contentType: 'text/html', headers: { 'access-control-allow-origin': '*' },
     body: '<html><head><title>Agenda</title><meta name="description" content="Marque &quot;já&quot;"><meta property="og:image" content="https://exemplo.com.br/a.png">' +
       '<meta property="og:title" content="x&quot;><script>window.__xss=1</script>"><meta name="viewport" content="w"><script>window.__xss=1</script></head></html>' }));
-  await aba(t.pg, 'Origem e público');
+  await aba(t.pg, 'Audiência');
   const sec = t.pg.locator('section.links');
   assert.equal(await sec.locator('input[name=nome]').inputValue(), 'ig', 'Bio do Instagram vem primeiro');
   await sec.locator('input[name=destino]').fill('/agendar');
@@ -741,7 +759,7 @@ for (const largura of [390, 1280]) {
 
   // sem site cadastrado: caminho sozinho não basta
   REL.site = null;
-  const t2 = await abrir(); await entrar(t2.pg); await aba(t2.pg, 'Origem e público');
+  const t2 = await abrir(); await entrar(t2.pg); await aba(t2.pg, 'Audiência');
   const s2 = t2.pg.locator('section.links');
   await s2.locator('input[name=destino]').fill('/agendar');
   await s2.getByText('Criar link').click();
@@ -807,7 +825,7 @@ for (const largura of [390, 1280]) {
 //      e bloco "Páginas que mais precisam de atenção" (só fora do bom, pior primeiro, com colorir)
 {
   const t = await abrir();
-  await entrar(t.pg); await aba(t.pg, 'Qualidade');
+  await entrar(t.pg); await aba(t.pg, 'Saúde do site');
   const hs = await t.pg.$$eval('#relatorio h2', (xs) => xs.map((x) => x.textContent));
   assert.deepEqual(hs.slice(0, 2), ['Velocidade (Web Vitals)', 'Páginas que mais precisam de atenção'], 'logo depois dos indicadores');
   const vitSec = t.pg.locator('#relatorio section').nth(0);
@@ -839,7 +857,7 @@ for (const largura of [390, 1280]) {
   const salvoV = REL.vitals, salvoC = REL.config, salvoP = REL.paginas;
   REL.vitals = { lcp_p75_ms: 9500, inp_p75_ms: 180, cls_p75: 0.05, amostras: 12 };
   REL.paginas = REL.paginas.map((p) => ({ ...p, lcp_p75_ms: 1800, inp_p75_ms: 100, cls_p75: 0.02 }));
-  const t2 = await abrir(); await entrar(t2.pg); await aba(t2.pg, 'Qualidade');
+  const t2 = await abrir(); await entrar(t2.pg); await aba(t2.pg, 'Saúde do site');
   const card0 = t2.pg.locator('#relatorio section').nth(0).locator('.card').first();
   assert.match(await card0.textContent(), /✕ ruim.*pista: menos de 30 amostras/);
   const preso = await card0.evaluate((c) => {
@@ -853,7 +871,7 @@ for (const largura of [390, 1280]) {
   // coleta de velocidade desligada: "coleta desligada" em vez de "sem dados"
   REL.config = { velocidade: false };
   REL.vitals = { lcp_p75_ms: null, inp_p75_ms: null, cls_p75: null, amostras: 0 };
-  const t3 = await abrir(); await entrar(t3.pg); await aba(t3.pg, 'Qualidade');
+  const t3 = await abrir(); await entrar(t3.pg); await aba(t3.pg, 'Saúde do site');
   const txtsOff = await t3.pg.locator('#relatorio section').nth(0).locator('.card > small').allTextContents();
   assert.deepEqual(txtsOff, ['coleta desligada', 'coleta desligada', 'coleta desligada']);
   assert.ok(!(await t3.pg.locator('#relatorio section').nth(0).textContent()).includes('sem dados'));
@@ -866,7 +884,7 @@ for (const largura of [390, 1280]) {
   REL.paginas = [
     { caminho: '/so-toque', visualizacoes: 500, sessoes: 400, lcp_p75_ms: 1500, inp_p75_ms: 900, cls_p75: 0.02, amostras_lcp: 450, amostras_inp: 3, amostras_cls: 440 },
     { caminho: '/lenta', visualizacoes: 300, sessoes: 250, lcp_p75_ms: 3000, inp_p75_ms: 150, cls_p75: 0.02, amostras_lcp: 200, amostras_inp: 90, amostras_cls: 200 }];
-  const t4 = await abrir(); await entrar(t4.pg); await aba(t4.pg, 'Qualidade');
+  const t4 = await abrir(); await entrar(t4.pg); await aba(t4.pg, 'Saúde do site');
   const cards4 = t4.pg.locator('#relatorio section').nth(0).locator('.card');
   assert.ok(!(await cards4.nth(0).textContent()).includes('pista'), 'LCP com 500 medições');
   assert.match(await cards4.nth(1).textContent(), /✕ ruim.*4 medições.*pista: menos de 30 amostras/, 'INP com 4 medições é pista');
@@ -874,7 +892,7 @@ for (const largura of [390, 1280]) {
   assert.deepEqual(await at4.locator('tbody tr td:first-child').allTextContents(), ['/lenta', '/so-toque'], 'pouca base vai para o fim');
   assert.match(await at4.locator('tbody tr').nth(1).textContent(), /✕ 900 ms · n=3/);
   assert.match(await at4.textContent(), /menos de 30 medições e vai para o fim/);
-  await aba(t4.pg, 'Essencial');
+  await aba(t4.pg, 'Visão geral');
   const verTodos = t4.pg.locator('button', { hasText: /^Ver todos/ });
   if (await verTodos.isVisible()) await verTodos.click();
   const pontos4 = await t4.pg.locator('.atencao').textContent();
@@ -888,7 +906,7 @@ for (const largura of [390, 1280]) {
   const salvoD = REL.por_dia, salvoF = REL.fontes;
   REL.por_dia = [{ dia: '2026-11-30', sessoes: 5, visitantes: 4 }, { dia: '2026-12-01', sessoes: 3, visitantes: 3 }, { dia: '2026-11-14', sessoes: 9, visitantes: 8 }];
   REL.fontes = [{ fonte: 'a', meio: 'x', sessoes: 3000, conversoes: 1003 }, { fonte: 'b', meio: 'x', sessoes: 300, conversoes: 101 }, { fonte: 'c', meio: 'x', sessoes: 3, conversoes: 1 }];
-  const t = await abrir(); await entrar(t.pg); await aba(t.pg, 'Origem e público');
+  const t = await abrir(); await entrar(t.pg); await aba(t.pg, 'Audiência');
   const dias = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Visitas por dia$/ }) });
   await dias.locator('th button', { hasText: 'Dia' }).click();
   assert.deepEqual(await dias.locator('tbody td:first-child').allTextContents(), ['14/11/2026', '30/11/2026', '01/12/2026'], 'crescente pelo calendário');
@@ -1124,7 +1142,7 @@ for (const largura of [390, 1280]) {
   const pgDemo = await cDemo.newPage();
   await pgDemo.goto(PAINEL + '?demo#campanhas'); await pgDemo.waitForTimeout(200);
   const nomesAbas = await pgDemo.$$eval('#abas a', (as) => as.map((a) => a.textContent));
-  assert.equal(nomesAbas[nomesAbas.indexOf('Conversão') + 1], 'Campanhas', 'Campanhas fica logo depois de Conversão');
+  assert.deepEqual(nomesAbas, ['Visão geral', 'Campanhas', 'Conversão', 'Audiência', 'Páginas', 'Saúde do site', 'Mapa de calor', 'Meu painel'], 'ordem nova das abas');
   const secDemo = pgDemo.locator('section.campanhas-roi');
   assert.equal(await secDemo.locator('table.camp-tab tbody tr').count(), 4, '4 campanhas no demo');
   assert.equal(await secDemo.locator('table.sem-campanha tbody tr').count(), 4, 'demo mostra o orgânico');
@@ -1756,7 +1774,7 @@ for (const largura of [390, 1280]) {
   const pg = await c.newPage();
   await pg.goto(PAINEL + '?demo#conversao'); await pg.waitForSelector('#abas a[aria-current=page]');
   assert.ok(await pg.isVisible('.aviso-manual'), 'aviso do manual na primeira vez');
-  await pg.click('#abas button');
+  await pg.click('#abas button.mini');
   assert.ok(await pg.evaluate(() => document.querySelector('#manual').open), '? abre o manual');
   await pg.waitForTimeout(200);
   assert.ok(await pg.evaluate(() => { const r = document.querySelector('#manual-conversao').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight; }), 'no trecho da aba atual');
