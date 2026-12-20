@@ -920,7 +920,7 @@ function traduzirEstrutura() {
 
   for (const a of ['aria-label', 'title']) $('menu').firstElementChild.setAttribute(a, T('Mais opções', 'More options'));
   $('abas').setAttribute('aria-label', T('Partes do painel', 'Dashboard sections'));
-  $('demo').firstChild.textContent = T('Modo demonstração: dados inventados de um site fictício (exemplo.com.br). ', 'Demo mode: fictional data from a sample website (example.com). ');
+  $('demo').firstChild.textContent = T('Modo demonstração: dados inventados de um site fictício (exemplo.com.br), exemplo fixo de 30 dias. ', 'Demo mode: fictional data from a sample website (example.com), fixed 30-day example. ');
   $('demo').querySelector('a').textContent = T('Instale no seu site em 15 minutos', 'Install on your site in 15 minutes');
   $('demo').querySelector('a').href = 'https://github.com/ZGroote/kit-telemetria#quick-start';
   $('entrar-texto').textContent = T('Cole a chave do relatório.', 'Paste the report key.');
@@ -1622,7 +1622,7 @@ async function carregar() {
     if (aba === 'painel') delete feitas.painel;
     // Campanhas mostra o projeto inteiro: os filtros de página, fonte e aparelho não valem lá (ficam desativados)
     contarFiltros();
-    for (const f of FILTROS) { $('f-' + f).disabled = aba === 'campanhas'; $('f-' + f).title = aba === 'campanhas' ? T('Não vale na aba Campanhas: ela mostra o projeto inteiro.', 'Does not apply on the Campaigns tab: it shows the whole project.') : ''; }
+    for (const f of FILTROS) { $('f-' + f).disabled = DEMO || aba === 'campanhas'; $('f-' + f).title = DEMO ? T('Demonstração: exemplo fixo de 30 dias', 'Demo: fixed 30-day example') : aba === 'campanhas' ? T('Não vale na aba Campanhas: ela mostra o projeto inteiro.', 'Does not apply on the Campaigns tab: it shows the whole project.') : ''; }
     for (const link of $('abas').querySelectorAll('a')) link.setAttribute('aria-current', link.hash === '#' + aba ? 'page' : 'false');
     $('abas').hidden = false;
     relatorio.replaceChildren(
@@ -2024,7 +2024,7 @@ function gerarDemo() {
         ...[T('viu um produto', 'viewed a product'), T('adicionou ao carrinho', 'added to cart'), T('iniciou o pagamento', 'started checkout'), T('comprou', 'purchased')].map((etapa, i) => ({ entrada, etapa, ordem: i + 1, sessoes: Math.round(n * t[i]) }))]),
     tempo_etapas: [{ etapa: T('viu um produto', 'viewed a product'), mediana_s: 24, n: 3900 }, { etapa: T('adicionou ao carrinho', 'added to cart'), mediana_s: 95, n: 1300 },
       { etapa: T('iniciou o pagamento', 'started checkout'), mediana_s: 140, n: 620 }, { etapa: T('comprou', 'purchased'), mediana_s: 210, n: 118 }],
-    config: {}, site: null,
+    config: { identificar: 'id' }, site: null,   // reconhece quem volta: combina com o bloco "Quem volta" da demonstração
     localidade: [{ fuso: 'America/Sao_Paulo', idioma: 'pt-BR', sessoes: 7400, conversoes: 170 }, { fuso: 'America/Manaus', idioma: 'pt-BR', sessoes: 520, conversoes: 9 },
       { fuso: 'America/Recife', idioma: 'pt-BR', sessoes: 610, conversoes: 11 }, { fuso: 'Europe/Lisbon', idioma: 'pt-PT', sessoes: 140, conversoes: 2 }, { fuso: 'America/Sao_Paulo', idioma: 'en-US', sessoes: 90, conversoes: 1 }],
     valor_por_fonte: [{ fonte: 'google', meio: 'busca', valor: 7020.5 }, { fonte: 'instagram', meio: 'social', valor: 3410 }, { fonte: 'newsletter', meio: 'email', valor: 4980.4 }, { fonte: 'direto', meio: 'direto', valor: 3022 }],
@@ -2066,7 +2066,7 @@ function gerarDemo() {
     entradas_funil: [{ entrada: '/', origem: 'google', sessoes: 760, chegaram_ao_fim: 41 }, { entrada: '/produtos/camiseta-basica', origem: 'instagram', sessoes: 520, chegaram_ao_fim: 38 },
       { entrada: '/produtos', origem: 'direto', sessoes: 340, chegaram_ao_fim: 39 }],
     goals: [{ nome: T('Compra concluída', 'Purchase completed'), vezes: 118, sessoes: 112, taxa: 112 / sessoes * 100, valor: 18432.9 }, { nome: T('Pediu orçamento', 'Requested a quote'), vezes: 54, sessoes: 49, taxa: 49 / sessoes * 100, valor: null },
-      { nome: T('Clicou no WhatsApp', 'Clicked WhatsApp'), vezes: 310, sessoes: 280, taxa: 280 / sessoes * 100, valor: null }],
+      { nome: T('Clicou no WhatsApp', 'Clicked WhatsApp'), vezes: 170, sessoes: 150, taxa: 150 / sessoes * 100, valor: null }],
     eventos: [{ nome: T('adicionou_ao_carrinho', 'added_to_cart'), vezes: 1480, sessoes: 1300 }, { nome: T('cupom_aplicado', 'coupon_applied'), vezes: 210, sessoes: 205 }, { nome: T('newsletter_inscricao', 'newsletter_signup'), vezes: 96, sessoes: 96 }],
     erros: [{ caminho: '/produtos/camiseta-basica', mensagem: "Cannot read properties of undefined (reading 'preco')", fonte: '/js/produto.js:88', vezes: 37, sessoes: 31, ultimo: iso(0, 9) },
       { caminho: '/', mensagem: 'Falha ao carregar /img/banner-natal.webp', fonte: '/img/banner-natal.webp', vezes: 12, sessoes: 12, ultimo: iso(2, 15) }],
@@ -2390,7 +2390,7 @@ async function abrirConfig() {
     const atrib = await pedir(qs + '&atribuicao=1');
     const dados = DEMO ? {
       origens: ['https://example.com', 'https://www.example.com'], guardar_dias: 400,
-      config: { ...Object.fromEntries(coleta.map(([id]) => [id, true])), identificar: 'off', estrito: false }, alertas: {}
+      config: { ...Object.fromEntries(coleta.map(([id]) => [id, true])), identificar: 'id', estrito: false }, alertas: {}
     } : await pedir(qs + '&config=1');
     if (n !== seqConfig) return;
     const caixaGeral = h('div'), caixaAtrib = h('div', { id: 'atribuicao', className: 'atribuicao' });
@@ -2505,7 +2505,7 @@ const novaChave = () => crypto.randomUUID ? crypto.randomUUID()
 function abaCampanhas(projeto, per, n, feitas) {
   const corpo = h('div', null, h('p', { className: 'vazio' }, 'Carregando…'));
   const escolha = (id, rotulo, ops, atual, mudar) => h('label', { className: 'camp-escolha' }, rotulo + ' ',
-    h('select', { id, onchange: (e) => { mudar(e.target.value); invalidarCampanhas?.(); } },
+    h('select', { id, disabled: DEMO, title: DEMO ? T('Demonstração: exemplo fixo, a escolha não muda os números', 'Demo: fixed example, this choice does not change the numbers') : '', onchange: (e) => { mudar(e.target.value); invalidarCampanhas?.(); } },
       ops.map(([v, t]) => h('option', { value: v, selected: v === atual }, t))));
   const btnCsv = h('button', { className: 'mini', hidden: true }, T('Exportar CSV', 'Export CSV'));
   // "Pra chefe": a impressão do navegador salva em PDF; o CSS de impressão deixa só o resumo, os avisos e as tabelas
@@ -4343,7 +4343,11 @@ addEventListener('beforeunload',e=>{if([...rascunhos.values()].some(x=>x.rascunh
 return {abrir,ativar};
 
 })();
-if (DEMO) $('demo').hidden = false;
+if (DEMO) {
+  $('demo').hidden = false;
+  // a demonstração é um exemplo fixo de 30 dias: período e filtros não mudariam nada, então ficam desligados e dizem por quê
+  for (const id of ['dias', 'desde', 'ate', 'f-caminho', 'f-fonte', 'f-disp']) { $(id).disabled = true; $(id).title = T('Demonstração: exemplo fixo de 30 dias', 'Demo: fixed 30-day example'); }
+}
 if (prefs.dias && [...$('dias').options].some((o) => o.value === prefs.dias)) $('dias').value = prefs.dias;
 $('desde').value = prefs.desde || ''; $('ate').value = prefs.ate || '';
 ajustarPeriodo();

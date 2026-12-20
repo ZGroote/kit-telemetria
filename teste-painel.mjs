@@ -457,9 +457,19 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await pg.mouse.click(20, 600);
   assert.ok(!(await pg.locator('#atualizar').isVisible()), 'tocar fora fecha a gaveta');
   await pg.click('#filtros summary');
-  await pg.selectOption('#f-disp', 'celular'); await pg.waitForTimeout(150);
-  assert.equal(await pg.locator('#filtros summary').textContent(), 'Filtros (1)', 'mostra quantos filtros estão ligados');
+  // TEL-08: modo e "Quem volta" combinam; nenhuma meta passa do total de visitas com meta
+  assert.match(await pg.locator('.modo').textContent(), /reconhece quem volta/);
+  assert.ok((await titulos(pg)).includes('Quem volta'));
+  const totalMeta = await pg.evaluate(() => Number(document.querySelector('.destaque-numero .card b').textContent.replace(/\D/g, '')));
+  const metasDemo = await pg.evaluate(() => [...[...document.querySelectorAll('section')].find((x) => x.querySelector('h2')?.textContent === 'Metas').querySelectorAll('.card b')]
+    .map((b) => Number(b.textContent.replace(/\D/g, ''))));
+  assert.ok(metasDemo.length && Math.max(...metasDemo) <= totalMeta, `cada meta (${metasDemo}) cabe nas ${totalMeta} visitas com meta`);
+  // TEL-08: a demonstração é um exemplo fixo de 30 dias; período e filtros sem efeito ficam desligados e dizem por quê
+
+  assert.ok(await pg.locator('#f-disp').isDisabled() && await pg.locator('#dias').isDisabled());
+  assert.match(await pg.locator('#f-disp').getAttribute('title'), /exemplo fixo de 30 dias/);
   await pg.keyboard.press('Escape');
+
   assert.ok(!(await pg.locator('#f-disp').isVisible()), 'Esc fecha');
   await c.close();
 }

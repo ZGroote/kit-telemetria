@@ -40,8 +40,8 @@ try{
   await clicar('Editar Visitas com alguma meta');
   await dialogo.getByLabel('Título do cartão').fill('Visitas pelo WhatsApp');
   await dialogo.getByLabel('Indicador',{exact:true}).selectOption({label:'Clicou no WhatsApp'});
-  await dialogo.getByLabel('Valor opcional').fill('200');await clicar('Aplicar');
-  assert.match(await card(0).innerText(),/280.*✓/s);
+  await dialogo.getByLabel('Valor opcional').fill('120');await clicar('Aplicar');
+  assert.match(await card(0).innerText(),/150.*✓/s);
   await clicar('Adicionar cartão');await texto('Fórmula');
   await dialogo.getByLabel('Título do cartão').fill('Taxa de orçamento');
   await dialogo.getByLabel('Primeiro indicador').selectOption({label:'Pediu orçamento'});
