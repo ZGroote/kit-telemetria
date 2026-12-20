@@ -544,7 +544,7 @@ Toda tabela tem **Exportar CSV**, que abre certo no Excel.
 | **p75** | 75% das visitas ficam nesse valor ou melhor (mais rápido); só 25% ficam piores. É a medida usada pelo Google. |
 | **Aberturas × Visitas (Páginas)** | Aberturas conta cada carregamento (recarregar conta de novo); Visitas conta visitas diferentes. O funil conta visitas. |
 | **Partes da página: alcance** | Em quantas aberturas a pessoa chegou a ver aquela parte. |
-| **Funil** | Quantas visitas chegaram a cada passo, em % do início e do passo anterior, e a mediana do tempo desde o passo anterior. A maior diferença fica em destaque; como cada passo é contado à parte, ela não prova que alguém desistiu ali. O **funil por página de entrada** repete o mesmo funil para cada página por onde as visitas entraram. |
+| **Funil** | Quantas visitas chegaram a cada passo e, entre dois passos seguidos, quantas fizeram o segundo **depois** do primeiro (pelo relógio do navegador), quantas não avançaram, quantas chegaram ao segundo sem passar pelo primeiro e a mediana do tempo entre eles. Destaque para o menor avanço com base (30 visitas ou mais) e quantas fizeram todos os passos na ordem. Cada passagem abre por origem, página de entrada e aparelho, com o denominador. Vale a primeira vez de cada passo; visita com o script antigo (sem relógio) fica como "ordem desconhecida". O funil mostra onde, não por quê. O **funil por página de entrada** repete o alcance para cada página por onde as visitas entraram. |
 | **Formulário** | Chegaram = visitas que entraram no campo; Erros = recusas da validação do navegador; Pararam aqui = último campo alcançado por quem não converteu; Antes = o mesmo no período anterior (só com 30 ou mais nos dois); Recusa mais comum = o motivo (campo em branco, formato…), nunca o valor. As sugestões listam até 3 campos com 30 visitas ou mais e 10% ou mais parando neles. |
 | **Rede** | Qualidade estimada da conexão (`4g` = boa, mesmo no wi-fi; `3g`/`2g` = lenta). Só Chrome, Edge e Android informam; os outros aparecem como "—". |
 | **Ninguém clicou** | Botões e links que apareceram de fato na tela (pelo menos metade visível) e não tiveram nenhum clique. Botão de rodapé que ninguém alcançou não entra. |
@@ -919,8 +919,9 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 
 O JSON traz `resumo`, `anterior`, `pessoas` (null se a identificação opcional estiver desligada), `por_dia`, `fontes`, `campanhas`, `dispositivos`, `paginas`, `vitals`,
 `secoes`, `cliques`, `nunca_clicados`, `funil`, `entradas_funil`, `goals`, `eventos`, `erros`, `entradas`, `funil_por_entrada`,
-`tempo_etapas`, `campos`, `campos_anterior`, `campos_erros` (motivo das recusas por campo), `por_aparelho`, `localidade` (fuso e idioma), `valor_por_fonte`, `mapa_calor` (células de cliques),
-`alturas`, `eventos_props`, `config` (modo do projeto) e `site`.
+`tempo_etapas`, `funil_transicoes` (avanço medido entre passos seguidos), `funil_sequencia`, `campos`, `campos_anterior`, `campos_erros` (motivo das recusas por campo), `por_aparelho`, `localidade` (fuso e idioma), `valor_por_fonte`, `mapa_calor` (células de cliques),
+`alturas`, `eventos_props`, `config` (modo do projeto) e `site`. O mapa (`mapa_calor`, `alturas`) é a parte mais cara: com `&mapa=0` ele não é calculado, e `&mapa=1` devolve só ele (o painel abre assim).
+
 
 ---
 

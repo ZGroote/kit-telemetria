@@ -416,16 +416,24 @@ Deno.serve(async (req) => {
     return json({ erro: 'período inválido (desde/ate ISO, no máximo 400 dias)' }, 400);
   }
   const projeto = q('projeto');
-
-  const { data, error } = projeto
-    ? await db.rpc('relatorio', {
-      p_projeto: projeto, p_desde: desde.toISOString(), p_ate: ate.toISOString(),
-      p_caminho: q('caminho'), p_fonte: q('fonte'), p_disp: q('disp'),
-    })
-    : await db.rpc('projetos_resumo', { p_desde: desde.toISOString() });
-  if (error) {
-    console.error('relatorio:', error.message);
+  const filtros = { p_projeto: projeto, p_desde: desde.toISOString(), p_ate: ate.toISOString(), p_caminho: q('caminho'), p_fonte: q('fonte'), p_disp: q('disp') };
+  // mapa de calor (PERF-01): só sob demanda. ?mapa=1 devolve só o mapa; ?mapa=0 = relatório sem mapa (painel atual);
+  // sem o parâmetro, o relatório leva o mapa junto, como antes (painéis anteriores)
+  const mapa = projeto && q('mapa') !== '0' ? db.rpc('relatorio_mapa', filtros) : null;
+  if (projeto && q('mapa') === '1') {
+    const { data, error } = await mapa!;
+    if (error) { console.error('relatorio_mapa:', error.message); return json({ erro: 'falha ao consultar' }, 500); }
+    return json(data);
+  }
+  const [{ data, error }, m] = await Promise.all([
+    projeto ? db.rpc('relatorio', filtros) : db.rpc('projetos_resumo', { p_desde: desde.toISOString() }),
+    mapa,
+  ]);
+  if (error || m?.error) {
+    console.error('relatorio:', (error ?? m?.error)!.message);
     return json({ erro: 'falha ao consultar' }, 500);
   }
+  if (m) return json({ ...data, ...m.data });
   return json(!projeto && soProjeto ? (data as { id: string }[]).filter((p) => p.id === soProjeto) : data);
+
 });

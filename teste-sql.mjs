@@ -167,9 +167,13 @@ assert.deepEqual([ct.vezes, +ct.valor], [1, 5000], 'sem duplicar');
 assert.equal((await um(`select criado <= now() - interval '50 minutes' ok from eventos where tipo = 'goal' and dados->>'nome' = 'contrato'`)).ok, true, 'conta na hora da visita');
 assert.equal(+m.valor_por_fonte.find((x) => x.fonte === 'direto' && x.meio === 'direto').valor, 5000);
 assert.deepEqual(m.localidade.find((x) => x.fuso === 'America/Sao_Paulo'), { fuso: 'America/Sao_Paulo', idioma: 'pt-BR', sessoes: 1, conversoes: 1 });
-const cel = m.mapa_calor.filter((x) => x.caminho === '/agendar' && x.disp === 'celular');
+// o mapa não vem no relatório (PERF-01): só em relatorio_mapa
+assert.equal('mapa_calor' in m || 'alturas' in m, false, 'o relatório não calcula o mapa');
+const mp = (await um(`select relatorio_mapa('teste', now() - interval '1 day', now()) x`)).x;
+const cel = mp.mapa_calor.filter((x) => x.caminho === '/agendar' && x.disp === 'celular');
 assert.deepEqual(cel.map((x) => [+x.x, +x.y, x.n]), [[40, 500, 2]], 'os dois cliques caem na mesma célula');
-assert.equal(+m.alturas.find((x) => x.caminho === '/agendar').altura, 2100);
+assert.equal(+mp.alturas.find((x) => x.caminho === '/agendar').altura, 2100);
+
 assert.deepEqual(m.eventos_props.find((x) => x.nome === 'viu-dia'), { nome: 'viu-dia', campo: 'livres', valor: '1-2', vezes: 2, sessoes: 2 });
 assert.deepEqual(m.config, {}); assert.equal(m.site, 'https://teste.invalid');
 
@@ -768,7 +772,74 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   assert.deepEqual([religado.recebido_em, religado.completo, religado.completo_desde], [null, false, null]);
 }
 
+// FUN-02/03: o cenário do plano (100 visitas; 60 viram o produto, 50 reservaram, só 10 depois do produto)
+{
+  await db.exec("insert into projetos(id,nome) values ('funil','Funil'), ('funil2','Funil 2')");
+  const linhas = [];
+  for (let i = 1; i <= 100; i++) {
+    const s = `f${i}`, viu = i <= 60, reservou = i <= 10 || i > 60 && i <= 100;
+    linhas.push(`('funil','${s}','p${s}','view','/','{"disp":"${i % 2 ? 'celular' : 'computador'}","fonte":"${i <= 30 ? 'instagram' : 'google'}","entrada":1}',now() - interval '1 hour')`);
+    if (viu) linhas.push(`('funil','${s}','p${s}','etapa','/p','{"nome":"produto","ordem":1,"seg":10}',now() - interval '1 hour')`);
+    if (reservou) linhas.push(`('funil','${s}','p${s}','etapa','/r','{"nome":"reserva","ordem":2,"seg":${i <= 10 ? 40 : 20}}',now() - interval '1 hour')`);
+  }
+  await db.exec(`insert into eventos(projeto,sessao,pv,tipo,caminho,dados,criado) values ${linhas.join(',')}`);
+  const r = (await um(`select relatorio_periodo('funil', now() - interval '1 day', now()) x`)).x;
+  assert.deepEqual(r.funil.filter((x) => x.ordem >= 0).map((x) => [x.etapa, x.sessoes]), [['produto', 60], ['reserva', 50]], 'alcance de 60 e 50');
+  const t = r.funil_transicoes[0];
+  assert.deepEqual([t.de, t.para, t.elegiveis, t.avancos, t.sem_avanco, t.sem_anterior, t.ordem_desconhecida, +t.mediana_s, t.n_tempo],
+    ['produto', 'reserva', 60, 10, 50, 40, 0, 30, 10], 'avanço 10/60, 50 sem avanço observado, 40 entradas sem a etapa anterior');
+  assert.deepEqual(t.por.fonte, [{ valor: 'google', elegiveis: 30, avancos: 0 }, { valor: 'instagram', elegiveis: 30, avancos: 10 }], 'recorte por origem');
+  assert.deepEqual(t.por.disp.map((x) => x.elegiveis).reduce((a, b) => a + b), 60);
+  assert.deepEqual(r.funil_sequencia, { passos: 2, visitas: 10, ordem_desconhecida: 0 });
+
+  // repetição, empate, volta ao anterior, script antigo (sem seg) e três passos
+  const ev = (s, nome, ordem, seg) => `('funil2','${s}','p${s}','etapa','/','${JSON.stringify(seg == null ? { nome, ordem } : { nome, ordem, seg })}',now() - interval '1 hour')`;
+  await db.exec(`insert into eventos(projeto,sessao,pv,tipo,caminho,dados,criado) values
+    ${['s1', 's2', 's3', 's4'].map((s) => `('funil2','${s}','p${s}','view','/','{"entrada":1}',now() - interval '2 hours')`).join(',')},
+    ${ev('s1', 'a', 1, 5)}, ${ev('s1', 'b', 2, 5)}, ${ev('s1', 'c', 3, 6)},
+    ${ev('s2', 'b', 2, 3)}, ${ev('s2', 'a', 1, 8)},
+    ${ev('s3', 'a', 1, null)}, ${ev('s3', 'b', 2, 9)},
+    ${ev('s4', 'a', 1, 2)}, ${ev('s4', 'a', 1, 7)}, ${ev('s4', 'b', 2, 4)}, ${ev('s4', 'c', 3, 1)}`);
+  const r2 = (await um(`select relatorio_periodo('funil2', now() - interval '1 day', now()) x`)).x;
+  const [ab, bc] = r2.funil_transicoes;
+  // s1 empate = avanço; s4 vale a 1ª vez de "a" (2 < 4); s2 fez "b" antes de "a": sem avanço e sem o anterior; s3 sem relógio
+  assert.deepEqual([ab.elegiveis, ab.avancos, ab.sem_avanco, ab.ordem_desconhecida, ab.sem_anterior], [4, 2, 1, 1, 1]);
+  assert.deepEqual([bc.de, bc.para, bc.elegiveis, bc.avancos, bc.sem_avanco, bc.sem_anterior], ['b', 'c', 4, 1, 3, 1], 's4 fez "c" antes de "b"');
+  assert.deepEqual(r2.funil_sequencia, { passos: 3, visitas: 1, ordem_desconhecida: 0 }, 'só s1 fez a, b e c na ordem');
+}
+
+// PERF-03: relatorio_mapa dá o mesmo que a consulta anterior (join com as aberturas), em ordem estável
+{
+  await db.exec("insert into projetos(id,nome) values ('mapa','Mapa')");
+  const cl = (s, pv, cam, x, y, h = 1800) => `('mapa','${s}','${pv}','clique','${cam}','{"x":${x},"y":${y},"h":${h},"alvo":"b"}',now() - interval '30 minutes')`;
+  await db.exec(`insert into eventos(projeto,sessao,pv,tipo,caminho,dados,criado) values
+    ('mapa','m1','v1','view','/','{"disp":"celular","fonte":"instagram"}',now() - interval '40 minutes'),
+    ('mapa','m1','v1','view','/','{"disp":"computador"}',now() - interval '39 minutes'),
+    ${cl('m1', 'v1', '/', 10, 100)}, ${cl('m1', 'v1', '/', 10.5, 105)}, ${cl('m1', 'v1', '/', 50, 300, 2400)},
+    ('mapa','m1','v2','view','/precos','{}',now() - interval '35 minutes'),
+    ${cl('m1', 'v2', '/precos', 20, 40)}, ${cl('m1', 'v2', '/precos', 20, 41)},
+    ('mapa','m2','v3','view','/','{"disp":"computador"}',now() - interval '35 minutes'),
+    ${cl('m2', 'v3', '/', 10, 100)}, ${cl('m2', 'v3', '/', 90, 900)},
+    ${cl('m3', 'v9', '/', 30, 30)},
+    ('mapa','m4','v4','view','/precos','{"disp":"celular"}',now() - interval '35 minutes'),
+    ${cl('m4', 'v4', '/precos', 20, 40)}`);
+  const antigo = async (fonte = null, disp = null) => (await um(`with e as (select * from eventos_filtrados('mapa', now() - interval '1 day', now(), null, $1, $2)),
+    disp as (select distinct on (pv) pv, coalesce(nullif(dados->>'disp', ''), '—') disp from e where tipo = 'view' and pv is not null order by pv, criado, id),
+    cliques as (select c.caminho, d.disp, c.dados from e c join disp d using (pv) where c.tipo = 'clique' and jsonb_typeof(c.dados->'x') = 'number' and jsonb_typeof(c.dados->'y') = 'number')
+    select jsonb_build_object('mapa_calor', coalesce((select jsonb_agg(t) from (select caminho, disp, round((dados->>'x')::numeric / 2) * 2 x, floor((dados->>'y')::numeric / 20) * 20 y, count(*) n
+      from cliques group by 1, 2, 3, 4 order by n desc, 1, 2, 3, 4 limit 5000) t), '[]'),
+      'alturas', coalesce((select jsonb_agg(x order by x.cliques desc, x.caminho, x.disp) from (select caminho, disp, round((percentile_cont(0.5) within group (order by (dados->>'h')::numeric))::numeric) altura, count(*) cliques
+      from cliques where jsonb_typeof(dados->'h') = 'number' group by 1, 2) x), '[]')) x`, [fonte, disp])).x;
+  const novo = async (fonte = null, disp = null) => (await um(`select relatorio_mapa('mapa', now() - interval '1 day', now(), null, $1, $2) x`, [fonte, disp])).x;
+  for (const [f, d] of [[null, null], ['instagram', null], [null, 'computador'], [null, 'celular']]) assert.deepEqual(await novo(f, d), await antigo(f, d), `mesmo mapa (${f}, ${d})`);
+  const m = await novo();
+  assert.deepEqual(m.mapa_calor.map((c) => [c.caminho, c.disp, +c.x, +c.y, c.n]),
+    [['/', 'celular', 10, 100, 2], ['/precos', '—', 20, 40, 2], ['/', 'celular', 50, 300, 1], ['/', 'computador', 10, 100, 1], ['/', 'computador', 90, 900, 1], ['/precos', 'celular', 20, 40, 1]],
+    'aparelho da 1ª abertura do pv; sem aparelho = —; clique sem abertura fica fora; empate em ordem estável');
+}
+
 // MED-01: a página interna cujo lote chegou antes da entrada marcada não vira a entrada em nenhum relatório
+
 {
   await db.exec("insert into projetos(id,nome,guardar_atribuicao_dias) values ('entr','Entrada',365)");
   await db.exec(`insert into eventos(projeto,sessao,pv,tipo,caminho,dados,criado) values
@@ -819,7 +890,7 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
 }
 
 
-for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado', 'campos_erros', 'metas_desde', 'coleta_registrar',
+for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado', 'campos_erros', 'metas_desde', 'coleta_registrar', 'relatorio_mapa',
   'alertas_verificar', 'alertas_confirmar', 'alertas_novos', 'anuncios_vez', 'anuncios_dados', 'anuncios_salvar', 'anuncios_pendente', 'investimento_conferir', 'investimento_cobertura', 'campanha_da_utm', 'campanhas_mapa', 'anuncio_vincular', 'campanha_apelidar', 'campanhas_identidade', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'investimento_lancar_em', 'campanha_salvar', 'campanhas_tabela', 'negocio_salvar', 'negocios_lista', 'negocios_completo_salvar']) {
   const { rows } = await db.query(`select has_function_privilege('anon', p.oid, 'execute') ok from pg_proc p where proname = $1`, [f]);
   assert.equal(rows[0].ok, false, `anon não pode executar ${f}`);

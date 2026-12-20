@@ -204,7 +204,10 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt
     if (q.method() === 'POST') { config = { ...config, ...corpo }; return json(config); }
     if (u.searchParams.get('config')) return json(config);
     if (!u.searchParams.get('projeto')) return json([{ id: 'meu-site', nome: 'Meu site', sessoes: 8840 }, { id: 'outro', nome: 'Outro', sessoes: 3 }]);
-    return json(REL);
+    // como o servidor: &mapa=1 só o mapa, &mapa=0 sem ele, sem parâmetro tudo junto
+    const { mapa_calor, alturas, ...semMapa } = REL;
+    if (u.searchParams.get('mapa') === '1') return json({ mapa_calor, alturas });
+    return json(u.searchParams.get('mapa') === '0' ? semMapa : REL);
   });
   const pg = await c.newPage();
   await pg.goto(url);
@@ -227,7 +230,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await entrar(t.pg);
   assert.ok(await t.pg.isHidden('#entrar'));
   assert.equal(t.ultimo().chave, 'k1');
-  assert.deepEqual(t.ultimo().params, { projeto: 'meu-site', dias: '30' });
+  assert.deepEqual(t.ultimo().params, { projeto: 'meu-site', dias: '30', mapa: '0' });
   assert.ok((await t.pg.textContent('main')).includes(REL.resumo.sessoes.toLocaleString('pt-BR')), 'número de visitas na tela');
   await t.c.close();
 }
@@ -353,7 +356,9 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.ok((await titulos(t.pg)).includes('Velocidade (Web Vitals)'));
   await aba(t.pg, 'Mapa de calor');
   assert.ok((await titulos(t.pg)).includes('Mapa de calor'));
-  assert.equal(t.pedidos.length, pedidos, 'trocar de aba não busca o relatório de novo');
+  assert.equal(t.pedidos.filter((p) => p.params.mapa !== '1').length, pedidos, 'trocar de aba não busca o relatório de novo');
+  assert.equal(t.pedidos.filter((p) => p.params.mapa === '1').length, 1, 'a aba Mapa pede só o mapa');
+
   // todas as seções de antes continuam em alguma aba
   const todas = new Set();
   for (const [, nome] of await t.pg.$$eval('#abas a', (as) => as.map((x) => [x.hash, x.textContent]))) {
@@ -425,7 +430,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.match(await atencao.locator('li').first().textContent(), /✕/, 'o mais grave primeiro, com ícone além da cor');
   await atencao.getByText(/^Ver todos/).click();
   const todos = await atencao.locator('li').allTextContents();
-  assert.ok(todos.some((x) => /Maior diferença no funil/.test(x)) && todos.some((x) => /Página lenta/.test(x)) && todos.some((x) => /Erros no site/.test(x)));
+  assert.ok(todos.some((x) => /Menor avanço no funil: iniciou o pagamento → comprou/.test(x)) && todos.some((x) => /Página lenta/.test(x)) && todos.some((x) => /Erros no site/.test(x)));
   const pedidosCamp = t.pedidos.filter((p) => p.params.campanhas === '1').length;
   assert.equal(pedidosCamp, 1, 'a Essencial consulta as campanhas uma vez');
   // a taxa de saída compara em pontos percentuais
@@ -576,10 +581,19 @@ for (const largura of [390, 1280]) {
 {
   const t = await abrir(); await entrar(t.pg); await aba(t.pg, 'Conversão');
   const funilSec = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Funil$/ }) });
-  assert.deepEqual(await funilSec.locator('.cards .card span').allTextContents(), ['Maior diferença entre passos', 'Maior diferença em visitas', 'No último passo']);
+  // FUN-02..04: com o funil medido em sequência, o destaque é o menor avanço, com denominador e recorte
+  assert.deepEqual(await funilSec.locator('.cards .card span').allTextContents(), ['Menor avanço entre passos', 'Fizeram todos os passos na ordem', 'No último passo']);
+  assert.match(await funilSec.locator('.cards').textContent(), /18,1%Menor avanço entre passosiniciou o pagamento → comprou \(112 de 620\)104Fizeram todos os passos na ordem1,2% das 8\.970 visitas.*118 de 8\.970 visitas, em qualquer ordem/);
   assert.equal(await funilSec.locator('.cv-passo').count(), 5);
   assert.equal(await funilSec.locator('.cv-perda.cv-pior').count(), 1);
-  assert.match(await funilSec.locator('.cv-perda.cv-pior').textContent(), /✕ maior diferença.*−502.*−81% do passo anterior.*3 min 30 s desde o passo anterior/);
+  const piorTxt = await funilSec.locator('.cv-perda.cv-pior').textContent();
+  assert.match(piorTxt, /✕ menor avanço · 112 de 620 fizeram este passo depois do anterior \(18,1%\) · 508 sem avanço observado · 6 chegaram aqui sem o passo anterior · 3 min 30 s desde o passo anterior \(mediana de 112\)/);
+  assert.ok(!/−|perd|abandon/i.test(piorTxt.split('Ver por')[0]), 'nada de perda inferida');
+  await funilSec.locator('.cv-perda.cv-pior summary').click();
+  assert.match(await funilSec.locator('.cv-perda.cv-pior details').textContent(), /Origem: google 56 de 279 \(20,1%\).*Aparelho: celular 62 de 434.*Denominador: visitas que chegaram ao passo anterior.*o funil mostra onde, não o motivo/);
+  // o primeiro passo (visitou o site → viu um produto) é alcance: não há "antes" para medir
+  assert.ok(!(await funilSec.locator('.cv-perda').first().getAttribute('class')).includes('cv-medido'));
+
   const atr = t.pg.locator('.cv-atritos .card');
   assert.equal(await atr.count(), 4);
   assert.match(await atr.nth(0).textContent(), /53,3%.*cartao.*n = 300.*Maior abandono/, 'pior primeiro');
@@ -600,9 +614,11 @@ for (const largura of [390, 1280]) {
   assert.deepEqual(await ret.locator('.cv-ret').first().locator('.cv-parte > span').allTextContents(), ['topo', 'destaques', 'depoimentos'], 'da mais vista para a menos vista');
   assert.match(await ret.locator('.cv-ret').first().textContent(), /depoimentos33%7 s de permanência/);
   await t.c.close();
-  // passo seguinte com mais visitas (10 → 20, alcance e não sequência): nada de "−-10" nem "20 de 10"
-  const salvoFunil = REL.funil;
+  // passo seguinte com mais visitas (10 → 20, alcance e não sequência): nada de "−-10" nem "20 de 10".
+  // Servidor anterior (sem funil_transicoes): só o alcance, como antes
+  const salvoFunil = REL.funil, salvoTrans = [REL.funil_transicoes, REL.funil_sequencia];
   REL.funil = [{ etapa: 'Produto', ordem: 1, sessoes: 10 }, { etapa: 'Carrinho', ordem: 2, sessoes: 20 }];
+  delete REL.funil_transicoes; delete REL.funil_sequencia;
   const tf = await abrir(); await entrar(tf.pg); await aba(tf.pg, 'Conversão');
   const secF = tf.pg.locator('section', { has: tf.pg.locator('h2', { hasText: /^Funil$/ }) });
   assert.doesNotMatch(await secF.textContent(), /−-|20 de 10/);
@@ -610,7 +626,8 @@ for (const largura of [390, 1280]) {
   assert.deepEqual(await secF.locator('.cards .card span').allTextContents(), ['No último passo'], 'sem diferença para menos, sem os cartões de diferença');
   assert.match(await secF.locator('.cards').textContent(), /^20No último passovisitas, mais que as 10 do primeiro passo$/);
   assert.match(await secF.locator('table').textContent(), /200% \(20 contra 10\)/);
-  REL.funil = salvoFunil; await tf.c.close();
+  REL.funil = salvoFunil; [REL.funil_transicoes, REL.funil_sequencia] = salvoTrans; await tf.c.close();
+
   // 8 campos de 1 visita e 100% não escondem o campo com base (achado 07)
   const salvoCampos = REL.campos;
   REL.campos = [...Array.from({ length: 8 }, (_, i) => ({ caminho: '/f', campo: 'raro' + i, chegaram: 1, pararam: 1, erros: 0 })),
@@ -748,8 +765,14 @@ for (const largura of [390, 1280]) {
     return r.fulfill({ contentType: 'text/html', body: '<!doctype html><html><body style="margin:0"><div id="topo" style="height:100vh">topo</div><div style="height:2000px"></div>' +
       '<script src="/telemetria.js" data-projeto="x" data-endpoint="https://exemplo.com.br/functions/v1/coletar"></script></body></html>' });
   });
-  await entrar(t.pg); await aba(t.pg, 'Mapa de calor');
+  await entrar(t.pg);
+  // PERF-01/03: abrir o painel (Essencial) não pede o mapa; a aba Mapa pede uma vez, com os mesmos filtros
+  assert.ok(t.pedidos.some((p) => p.params.projeto && p.params.mapa === '0'), 'relatório sem mapa');
+  assert.ok(!t.pedidos.some((p) => p.params.mapa === '1'), 'Essencial não calcula o mapa');
+  await aba(t.pg, 'Mapa de calor'); await t.pg.waitForTimeout(200);
+  assert.equal(t.pedidos.filter((p) => p.params.mapa === '1').length, 1);
   assert.equal(await t.pg.locator('.ql-contagem').textContent(), '5.200 cliques nesta página e aparelho');
+
   assert.match(await t.pg.locator('.ql-nota-mapa').textContent(), /não mostra para onde a pessoa olhou/);
   await t.pg.selectOption('main select', { label: REL.alturas.map((a, i) => [a, i]).filter(([a]) => a.disp === 'computador').map(([a]) => `${a.caminho} · ${a.disp} (${a.cliques.toLocaleString('pt-BR')} cliques)`)[0] });
   await t.pg.waitForTimeout(800);

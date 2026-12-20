@@ -4,6 +4,7 @@
 #   e um teste de carga.
 # - "servidor": a versão para VPS (servidor/): as mesmas funções num Deno só, com Postgres comum. Roda o teste.mjs
 #   direto no servidor e depois pelo compose inteiro (Postgres + funções + Caddy com HTTPS), como numa VPS.
+#   Também o teste de leitura (teste-leitura.mjs): tempos do relatório inicial, do mapa e do completo.
 # Versões fixas: dependências no package-lock.json, Deno e Supabase CLI abaixo.
 name: testes
 on: [push, pull_request]
@@ -114,6 +115,9 @@ jobs:
         run: TEL_URL=http://127.0.0.1:8000 TEL_CHAVE=$(cat /tmp/chave) TEL_CHAVE_RESULTADO=crm-$(cat /tmp/chave) TEL_CHAVE_LEITURA=ler-$(cat /tmp/chave) TEL_CHAVE_LEITURA_PROJETO=lerp-$(cat /tmp/chave) TEL_SERVIDOR=1 TEL_ALERTAS=1 node teste.mjs
       - name: Carga no servidor direto
         run: TEL_URL=http://127.0.0.1:8000 node teste-carga.mjs
+      - name: Leitura (relatório inicial, mapa e completo, com volume conhecido)
+        run: TEL_URL=http://127.0.0.1:8000 TEL_CHAVE=$(cat /tmp/chave) node teste-leitura.mjs
+
       - name: Compose completo, como numa VPS (Caddy com HTTPS em localhost)
         working-directory: servidor
         run: |

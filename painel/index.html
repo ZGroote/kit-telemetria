@@ -160,7 +160,9 @@ th button.ordem::after{content:'↕';opacity:.35;font-size:11px}th[aria-sort=asc
 @media print{.ql-controle{display:none!important}.ql-faixas,.ql-pino{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 .cv-funil{list-style:none;margin:12px 0 14px;padding:0;display:grid;gap:4px}.cv-passo>div:first-child{display:flex;justify-content:space-between;gap:8px;font-size:14px}.cv-passo span{color:var(--mut);font-variant-numeric:tabular-nums;white-space:nowrap}
 .cv-trilho{height:10px;background:var(--grade);border-radius:0 4px 4px 0;margin-top:3px}.cv-trilho i{display:block;height:100%;background:var(--marca);border-radius:0 4px 4px 0}
-.cv-perda{font-size:12px;color:var(--mut);padding:2px 0 2px 10px;border-inline-start:2px solid var(--linha)}.cv-perda.cv-pior{border-inline-start-color:var(--z-ruim)}
+.cv-recorte{margin:4px 0}.cv-recorte summary{cursor:pointer;color:var(--cor)}.cv-recorte p{margin:4px 0}
+.cv-perda{font-size:12px;
+color:var(--mut);padding:2px 0 2px 10px;border-inline-start:2px solid var(--linha)}.cv-perda.cv-pior{border-inline-start-color:var(--z-ruim)}
 .cv-ordem{display:block;margin:0 0 8px}.cv-atritos{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:10px;margin:0 0 12px}.cv-atritos .card>span{display:block}
 .cv-ret{border:1px solid var(--linha);border-radius:12px;padding:12px 14px}.cv-ret h3{font-size:14px;margin:0 0 8px}.cv-ret h3 small{font-weight:400}
 .cv-parte{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;margin:0 0 8px;font-size:14px}.cv-parte .cv-trilho{grid-column:1/-1;grid-row:2;margin:0}.cv-parte b{font-variant-numeric:tabular-nums}.cv-parte small{grid-column:1/-1}
@@ -981,7 +983,8 @@ async function carregar() {
   for (const f of FILTROS) if ($('f-' + f).value) qs += `&${f}=${encodeURIComponent($('f-' + f).value)}`;
   relatorio.replaceChildren(h('p', { className: 'vazio' }, 'Carregando…'));
   let r;
-  try { r = await pedir(qs); }
+  // &mapa=0: o mapa de calor só é calculado quando alguém abre a aba Mapa (servidor anterior ignora e manda junto)
+  try { r = await pedir(qs + '&mapa=0'); }
   catch (e) { if (e.message !== 'chave' && n === seq) relatorio.replaceChildren(h('p', { className: 'ruim' }, 'Não consegui buscar: ' + e.message)); return; }
   if (n !== seq) return;
   const L = (k) => r[k] || [];
@@ -1001,6 +1004,15 @@ async function carregar() {
   const pctPasso = (a, b) => N(a) > N(b) && N(b) ? `${pctCurto(a, b)} (${num(a, 0)} ${T('contra', 'vs.')} ${num(b, 0)})` : pct(a, b);   // nunca "20 de 10"
   let pior = -1, menor = 1;   // maior diferença proporcional entre passos seguidos (alcance, não sequência)
   funil.forEach((f, i) => { const p = i && N(funil[i - 1].sessoes); if (p > 0 && N(f.sessoes) / p < menor) { menor = N(f.sessoes) / p; pior = i; } });
+  // Funil em sequência (servidor com funil_transicoes): entre dois passos, quem fez o segundo DEPOIS do primeiro. Aí o
+  // destaque é o menor avanço medido (com base), não a diferença de alcance. Sem o campo (servidor anterior), só alcance.
+  const trans = L('funil_transicoes'), seqF = r.funil_sequencia;
+  const transDe = (i) => i > 1 ? trans.find((t) => t.de === funil[i - 1].etapa && t.para === funil[i].etapa) : null;
+  const taxaAv = (t) => N(t.elegiveis) ? N(t.avancos) / N(t.elegiveis) : null;
+  if (trans.length) {
+    pior = -1; let m = 2;
+    funil.forEach((f, i) => { const t = transDe(i); if (t && N(t.elegiveis) >= BASE && taxaAv(t) < m) { m = taxaAv(t); pior = i; } });
+  }
   const v = r.vitals || {};
   const vit = (titulo, val, txt, bom, ruim, k) => {
     const fx = faixa(val, bom, ruim), teto = ruim * 1.5, pBom = 100 * bom / teto, pRuim = 100 * ruim / teto;
@@ -1097,15 +1109,50 @@ async function carregar() {
         : p < 0 ? T(`+${num(-p, 0)}${N(base) ? ` · +${pctCurto(-p, base)}` : ''} sobre o passo anterior (há quem chegue aqui sem passar por ele)`, `+${num(-p, 0)}${N(base) ? ` · +${pctCurto(-p, base)}` : ''} vs. the previous step (some visits reach it without the previous one)`)
         : T('igual ao passo anterior', 'same as the previous step'); };
     const maisQueTopo = (N(ultimo.sessoes) || 0) > topoFunil;
-    const cards = h('div', { className: 'cards' },
+    // medido em sequência: o texto entre os passos diz quem avançou, quem não avançou e quem chegou sem o anterior
+    const medido = (t) => {
+      const pequena = N(t.elegiveis) < BASE;
+      return [T(`${num(t.avancos, 0)} de ${num(t.elegiveis, 0)} fizeram este passo depois do anterior (${pctCurto(t.avancos, t.elegiveis)})`,
+          `${num(t.avancos, 0)} of ${num(t.elegiveis, 0)} did this step after the previous one (${pctCurto(t.avancos, t.elegiveis)})`),
+        pequena ? T(' · base pequena', ' · small base') : '',
+        T(` · ${num(t.sem_avanco, 0)} sem avanço observado`, ` · ${num(t.sem_avanco, 0)} with no observed progress`),
+        N(t.sem_anterior) > 0 ? T(` · ${num(t.sem_anterior, 0)} chegaram aqui sem o passo anterior`, ` · ${num(t.sem_anterior, 0)} got here without the previous step`) : '',
+        N(t.ordem_desconhecida) > 0 ? T(` · ${num(t.ordem_desconhecida, 0)} sem ordem conhecida (script antigo)`, ` · ${num(t.ordem_desconhecida, 0)} with unknown order (old script)`) : '',
+        t.mediana_s != null ? T(` · ${seg(t.mediana_s)} desde o passo anterior (mediana de ${num(t.n_tempo, 0)})`, ` · ${seg(t.mediana_s)} from the previous step (median of ${num(t.n_tempo, 0)})`) : ''];
+    };
+    // FUN-04: abrir a passagem mostra o recorte das visitas que chegaram ao passo anterior (mesmos filtros do painel)
+    const recorte = (t) => {
+      const dims = [['fonte', T('Origem', 'Source'), (v) => v], ['entrada', T('Página de entrada', 'Landing page'), caminhoNome], ['disp', T('Aparelho', 'Device'), dispositivoNome]];
+      return h('details', { className: 'cv-recorte' }, h('summary', null, T('Ver por origem, página de entrada e aparelho', 'See by source, landing page, and device')),
+        dims.map(([k, nome, fmt]) => (t.por?.[k] || []).length > 0 && h('p', null, h('strong', null, nome + ': '),
+          t.por[k].map((x) => `${fmt(x.valor)} ${num(x.avancos, 0)} ${T('de', 'of')} ${num(x.elegiveis, 0)} (${pctCurto(x.avancos, x.elegiveis)})${N(x.elegiveis) < BASE ? T(', base pequena', ', small base') : ''}`).join(' · '))),
+        h('p', { className: 'dica' }, T('Denominador: visitas que chegaram ao passo anterior no período. O formulário aparece em "Atritos no formulário", com os mesmos filtros. Por que alguém não seguiu depende de investigar a página: o funil mostra onde, não o motivo.',
+          'Denominator: visits that reached the previous step in the period. The form is under "Form friction", with the same filters. Why someone did not continue needs a look at the page: the funnel shows where, not why.')));
+    };
+    const cards = trans.length ? h('div', { className: 'cards' },
+      pior > 0 && card(T('Menor avanço entre passos', 'Lowest progress between steps'), pctCurto(transDe(pior).avancos, transDe(pior).elegiveis),
+        h('small', null, `${funil[pior - 1].etapa} → ${funil[pior].etapa} (${num(transDe(pior).avancos, 0)} ${T('de', 'of')} ${num(transDe(pior).elegiveis, 0)})`)),
+      seqF && card(T('Fizeram todos os passos na ordem', 'Did every step in order'), num(seqF.visitas, 0),
+        h('small', null, T(`${pctCurto(seqF.visitas, topoFunil)} das ${num(topoFunil, 0)} visitas`, `${pctCurto(seqF.visitas, topoFunil)} of ${num(topoFunil, 0)} visits`)
+          + (N(seqF.ordem_desconhecida) > 0 ? T(`; ${num(seqF.ordem_desconhecida, 0)} fizeram todos sem ordem conhecida`, `; ${num(seqF.ordem_desconhecida, 0)} did all with unknown order`) : ''))),
+      card(T('No último passo', 'At the last step'), maisQueTopo ? num(ultimo.sessoes, 0) : pctCurto(ultimo.sessoes, topoFunil), h('small', null, maisQueTopo
+        ? T(`visitas, mais que as ${num(topoFunil, 0)} do primeiro passo`, `visits, more than the ${num(topoFunil, 0)} at the first step`)
+        : T(`${num(ultimo.sessoes, 0)} de ${num(topoFunil, 0)} visitas, em qualquer ordem`, `${num(ultimo.sessoes, 0)} of ${num(topoFunil, 0)} visits, in any order`))))
+    : h('div', { className: 'cards' },
       pior > 0 && card(T('Maior diferença entre passos', 'Largest gap between steps'), pctCurto(perda(pior), funil[pior - 1].sessoes), h('small', null, `${funil[pior - 1].etapa} → ${funil[pior].etapa}`)),
       maiorAbs > 0 && card(T('Maior diferença em visitas', 'Largest gap in visits'), num(perda(maiorAbs), 0), h('small', null, T(`a menos em ${funil[maiorAbs].etapa} que em ${funil[maiorAbs - 1].etapa}`, `fewer at ${funil[maiorAbs].etapa} than at ${funil[maiorAbs - 1].etapa}`))),
       card(T('No último passo', 'At the last step'), maisQueTopo ? num(ultimo.sessoes, 0) : pctCurto(ultimo.sessoes, topoFunil), h('small', null, maisQueTopo
         ? T(`visitas, mais que as ${num(topoFunil, 0)} do primeiro passo`, `visits, more than the ${num(topoFunil, 0)} at the first step`)
         : T(`${num(ultimo.sessoes, 0)} de ${num(topoFunil, 0)} visitas`, `${num(ultimo.sessoes, 0)} of ${num(topoFunil, 0)} visits`))));
     const passos = h('ol', { className: 'cv-funil' }, funil.map((f, i) => {
-      const t = L('tempo_etapas').find((x) => x.etapa === f.etapa);
+      const t = L('tempo_etapas').find((x) => x.etapa === f.etapa), tr = transDe(i);
+      if (tr) return [h('li', { className: 'cv-perda cv-medido' + (i === pior ? ' cv-pior' : '') },
+          i === pior && h('strong', { className: 'ruim' }, '✕ ' + T('menor avanço', 'lowest progress') + ' · '), medido(tr), recorte(tr)),
+        h('li', { className: 'cv-passo' },
+          h('div', null, h('strong', null, f.etapa), h('span', null, `${num(f.sessoes, 0)} · ${pctCurto(f.sessoes, topoFunil)}`)),
+          h('div', { className: 'cv-trilho' }, h('i', { style: `width:${Math.max(N(f.sessoes) ? 0.5 : 0, 100 * (N(f.sessoes) || 0) / maxFunil)}%` })))];
       return [i > 0 && h('li', { className: 'cv-perda' + (i === pior ? ' cv-pior' : ''), 'aria-hidden': 'true' },
+
           i === pior && h('strong', { className: 'ruim' }, '✕ ' + T('maior diferença', 'largest gap') + ' · '),
           entre(i),
           t && T(` · ${seg(t.mediana_s)} desde o passo anterior`, ` · ${seg(t.mediana_s)} from the previous step`)),
@@ -1165,9 +1212,16 @@ async function carregar() {
     const pocos = N(s.sessoes) == null || N(s.sessoes) < BASE;
     let conferindo = true;   // a consulta das campanhas ainda não voltou: "nada fora do normal" ainda não vale
     const nomeDaAba = (id) => { const a = ABAS.find(([x]) => x === id); return T(a[1], a[2]); };
-    if (pior > 0) {
+    if (pior > 0 && transDe(pior)) {
+      const t = transDe(pior);
+      itens.push(['med', T(`Menor avanço no funil: ${t.de} → ${t.para}`, `Lowest funnel progress: ${t.de} → ${t.para}`),
+        T(`Só ${num(t.avancos, 0)} de ${num(t.elegiveis, 0)} visitas fizeram "${t.para}" depois de "${t.de}" (${pctCurto(t.avancos, t.elegiveis)}). Por que as outras não seguiram não aparece aqui: veja origem, página e aparelho no funil e o formulário.`,
+          `Only ${num(t.avancos, 0)} of ${num(t.elegiveis, 0)} visits did "${t.para}" after "${t.de}" (${pctCurto(t.avancos, t.elegiveis)}). Why the others did not continue is not shown here: check source, page, and device in the funnel, and the form.`),
+        'conversao', { titulo: T('Funil', 'Funnel'), sel: '.cv-pior' }, T('Ver no funil', 'See in the funnel')]);
+    } else if (pior > 0) {
       const de = funil[pior - 1], para = funil[pior], perdidos = (N(de.sessoes) || 0) - (N(para.sessoes) || 0);
-      if (N(de.sessoes) >= BASE && perdidos > 0) itens.push(['med', T(`Maior diferença no funil: ${de.etapa} → ${para.etapa}`, `Largest funnel gap: ${de.etapa} → ${para.etapa}`),
+      if (N(de.sessoes) >= BASE && perdidos > 0) itens.push(
+['med', T(`Maior diferença no funil: ${de.etapa} → ${para.etapa}`, `Largest funnel gap: ${de.etapa} → ${para.etapa}`),
         T(`${num(perdidos, 0)} visitas a menos no passo seguinte (${pctCurto(perdidos, de.sessoes)}). O funil conta quem chegou a cada passo, não quem desistiu.`, `${num(perdidos, 0)} fewer visits at the next step (${pctCurto(perdidos, de.sessoes)}). The funnel counts who reached each step, not who gave up.`), 'conversao',
         { titulo: T('Funil', 'Funnel'), sel: '.cv-pior' }, T('Ver no funil', 'See in the funnel')]);
     }
@@ -1404,10 +1458,21 @@ async function carregar() {
     },
     mapa: () => [
       bloco(T('Mapa de calor', 'Heatmap'), T('Onde as pessoas clicam (inclusive fora de botões). Mais vermelho = mais cliques. Role o mapa para ver a página toda. O fundo é a página como está hoje: se ela mudou, os pontos podem não bater; se o fundo não rolar junto, atualize o telemetria.js do site.', 'Where people click, including outside buttons. Redder areas have more clicks. Scroll the map to see the full page. The background shows the current page; if it changed, the points may no longer line up. If the background does not scroll with the map, update the site telemetry.js.'),
-        mapaCalor(r))]
+        mapaSobDemanda())]
+
   };
+  // mapa de calor: vem no relatório (servidor anterior ou demonstração) ou é pedido agora, uma vez por carregamento;
+  // a resposta de um carregamento antigo (outra página, período ou filtro) é descartada
+  function mapaSobDemanda() {
+    if ('mapa_calor' in r) return mapaCalor(r);
+    const caixa = h('div', { className: 'mapa-carregando' }, h('p', { className: 'vazio', role: 'status' }, T('Carregando o mapa…', 'Loading the map…')));
+    pedir(qs + '&mapa=1').then((m) => { if (n === seq) caixa.replaceChildren(...[mapaCalor({ ...m, site: r.site })].flat()); })
+      .catch((e) => { if (n === seq && e.message !== 'chave') caixa.replaceChildren(h('p', { className: 'ruim' }, T('Não consegui buscar o mapa: ', 'Could not load the map: ') + e.message)); });
+    return caixa;
+  }
   const feitas = {};
-  invalidarCampanhas = () => { cacheCampanhas.clear(); delete feitas.campanhas; if (['campanhas','painel'].includes(abaAtual())) desenhar(); };
+  invalidarCampanhas = 
+() => { cacheCampanhas.clear(); delete feitas.campanhas; if (['campanhas','painel'].includes(abaAtual())) desenhar(); };
   desenhar = () => {
     const aba = abaAtual();
     Estudio.ativar(aba === 'painel');
@@ -1826,6 +1891,16 @@ function gerarDemo() {
     nunca_clicados: [{ caminho: '/', alvo: 'Blog' }, { caminho: '/produtos', alvo: T('Ordenar por avaliação', 'Sort by rating') }],
     funil: [{ etapa: T('visitou o site', 'visited the site'), ordem: 0, sessoes }, { etapa: T('viu um produto', 'viewed a product'), ordem: 1, sessoes: 3900 }, { etapa: T('adicionou ao carrinho', 'added to cart'), ordem: 2, sessoes: 1300 },
       { etapa: T('iniciou o pagamento', 'started checkout'), ordem: 3, sessoes: 620 }, { etapa: T('comprou', 'purchased'), ordem: 4, sessoes: 118 }],
+    funil_transicoes: (() => {
+      const por = (e, a) => ({ fonte: [{ valor: 'google', elegiveis: Math.round(e * 0.45), avancos: Math.round(a * 0.5) }, { valor: 'instagram', elegiveis: Math.round(e * 0.35), avancos: Math.round(a * 0.3) }, { valor: 'direto', elegiveis: Math.round(e * 0.2), avancos: Math.round(a * 0.2) }],
+        entrada: [{ valor: '/', elegiveis: Math.round(e * 0.5), avancos: Math.round(a * 0.45) }, { valor: '/produtos/camiseta-basica', elegiveis: Math.round(e * 0.5), avancos: Math.round(a * 0.55) }],
+        disp: [{ valor: 'celular', elegiveis: Math.round(e * 0.7), avancos: Math.round(a * 0.55) }, { valor: 'computador', elegiveis: Math.round(e * 0.3), avancos: Math.round(a * 0.45) }] });
+      const p = (de, para, elegiveis, avancos, sem_anterior, mediana_s) => ({ de, para, elegiveis, avancos, sem_avanco: elegiveis - avancos, ordem_desconhecida: 0, sem_anterior, mediana_s, n_tempo: avancos, por: por(elegiveis, avancos) });
+      return [p(T('viu um produto', 'viewed a product'), T('adicionou ao carrinho', 'added to cart'), 3900, 1180, 120, 95),
+        p(T('adicionou ao carrinho', 'added to cart'), T('iniciou o pagamento', 'started checkout'), 1300, 590, 30, 140),
+        p(T('iniciou o pagamento', 'started checkout'), T('comprou', 'purchased'), 620, 112, 6, 210)];
+    })(),
+    funil_sequencia: { passos: 4, visitas: 104, ordem_desconhecida: 0 },
     entradas_funil: [{ entrada: '/', origem: 'google', sessoes: 760, chegaram_ao_fim: 41 }, { entrada: '/produtos/camiseta-basica', origem: 'instagram', sessoes: 520, chegaram_ao_fim: 38 },
       { entrada: '/produtos', origem: 'direto', sessoes: 340, chegaram_ao_fim: 39 }],
     goals: [{ nome: T('Compra concluída', 'Purchase completed'), vezes: 118, sessoes: 112, taxa: 112 / sessoes * 100, valor: 18432.9 }, { nome: T('Pediu orçamento', 'Requested a quote'), vezes: 54, sessoes: 49, taxa: 49 / sessoes * 100, valor: null },
@@ -1999,10 +2074,12 @@ const MANUAL = [
     ['Use para decidir o que subir ou cortar: uma parte importante com pouco alcance está longe demais do topo; um botão em "Ninguém clicou" talvez não pareça clicável.',
       'Use it to decide what to move up or cut: an important section with low reach is too far down; a button under "No clicks" may not look clickable.']]],
   ['conversao', ['Aba Conversão', 'Conversion tab'], [
-    ['Metas são os objetivos do site (pedir orçamento, chamar no WhatsApp, comprar) e são marcadas no código do site. O funil mostra quantas visitas chegaram a cada passo, contadas em cada um: uma visita pode chegar ao passo 3 sem passar pelo 2. Por isso a diferença entre passos não prova abandono; a maior fica em vermelho como ponto de partida.',
-      'Goals are what you want visitors to do (request a quote, message you on WhatsApp, buy) and are marked in the site code. The funnel shows how many visits reached each step, counted at each one: a visit can reach step 3 without step 2. So the gap between steps does not prove anyone gave up; the largest is in red as a starting point.'],
-    ['Acima do funil, três números: a maior diferença entre passos seguidos (em %), a maior diferença em visitas (em número) e quantas visitas chegaram ao último passo. Entre os passos aparecem a diferença e o tempo mediano desde o passo anterior.',
-      'Above the funnel are three numbers: the largest gap between consecutive steps (in %), the largest gap in visits (in number), and how many visits reached the last step. Between the steps are the gap and the median time from the previous step.'],
+    ['Metas são os objetivos do site (pedir orçamento, chamar no WhatsApp, comprar) e são marcadas no código do site. O funil mostra quantas visitas chegaram a cada passo e, entre dois passos, quantas fizeram o segundo depois do primeiro, quantas não avançaram e quantas chegaram sem o anterior. O menor avanço com base fica em vermelho como ponto de partida; abra a passagem para ver por origem, página e aparelho. O funil mostra onde, não por quê.',
+      'Goals are what you want visitors to do (request a quote, message you on WhatsApp, buy) and are marked in the site code. The funnel shows how many visits reached each step and, between two steps, how many did the second after the first, how many did not continue, and how many arrived without the previous one. The lowest progress with enough base is in red as a starting point; open the step to see it by source, page, and device. The funnel shows where, not why.'],
+
+    ['Acima do funil: o menor avanço entre passos seguidos, quantas visitas fizeram todos os passos na ordem e quantas chegaram ao último passo em qualquer ordem. Entre os passos: quem avançou, sem avanço, quem chegou sem o anterior e o tempo mediano. Com um servidor anterior, só o alcance de cada passo e a diferença entre eles (que não prova desistência).',
+      'Above the funnel: the lowest progress between consecutive steps, how many visits did every step in order, and how many reached the last step in any order. Between the steps: who progressed, no progress, who arrived without the previous step, and the median time. With an older server, only each step\'s reach and the gap between them (which does not prove anyone gave up).'],
+
     ['Atritos no formulário: um cartão por campo, com quantos pararam ali, o período anterior e a diferença em pontos percentuais. Campos com 30 visitas ou mais vêm sempre antes; "Ordenar" troca entre maior taxa de abandono, mais pessoas perdidas e maior piora. "Piorou" marca o campo que subiu 5 p.p. ou mais: um problema novo, mesmo que outro campo ainda tenha mais abandono.',
       'Form friction: one card per field, with how many stopped there, the previous period, and the difference in percentage points. Fields with 30 or more visits always come first; "Sort" switches between highest drop-off rate, most people lost, and biggest increase. "Got worse" marks a field that rose 5 pp or more: a new problem, even if another field still has more drop-off.'],
     ['Formulário mostra até qual campo as pessoas chegaram e onde pararam, com o motivo da recusa mais comum (só o nome do campo, nunca o que foi digitado). Quando 30 visitas ou mais chegam a um campo e 10% ou mais param nele, aparece uma sugestão.',

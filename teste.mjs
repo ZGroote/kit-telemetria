@@ -58,6 +58,14 @@ assert.equal(+secao('topo').tempo_medio_s, 8, 'média de 12 e 4');
 assert.equal(r.cliques.find((x) => x.caminho === c('/a') && x.alvo === 'Contato').cliques, 2);
 assert.ok(r.nunca_clicados.some((x) => x.caminho === c('/a') && x.alvo === 'Ver projetos'));
 assert.ok(!r.nunca_clicados.some((x) => x.caminho === c('/a') && x.alvo === 'Contato'));
+// mapa de calor sob demanda: sem o parâmetro vem junto (painéis anteriores); &mapa=0 não calcula; &mapa=1 só o mapa
+assert.ok(Array.isArray(r.mapa_calor) && Array.isArray(r.alturas), 'compatível com o painel anterior');
+const semMapa = await (await fetch(`${BASE}/relatorio?projeto=teste&dias=1&mapa=0`, { headers: { 'x-chave': CHAVE } })).json();
+assert.ok(!('mapa_calor' in semMapa) && semMapa.paginas, 'relatório sem mapa');
+const soMapa = await (await fetch(`${BASE}/relatorio?projeto=teste&dias=1&mapa=1`, { headers: { 'x-chave': CHAVE } })).json();
+assert.deepEqual(Object.keys(soMapa).sort(), ['alturas', 'mapa_calor']);
+assert.deepEqual(soMapa.mapa_calor, r.mapa_calor);
+
 assert.equal(r.funil.find((x) => x.etapa === `dia${run}`).sessoes, 1);
 assert.equal(r.funil[0].etapa, 'visitou o site');
 assert.ok(r.funil[0].sessoes >= 3, 'primeiro passo = todas as visitas');

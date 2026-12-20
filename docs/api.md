@@ -91,9 +91,12 @@ medições ficam nesse valor ou melhor. Tempos em segundos (`_s`) ou milissegund
 | `secoes` | `caminho`, `secao`, `viram`, `aberturas`, `alcance` (%), `tempo_medio_s`. |
 | `cliques` | `caminho`, `alvo` (texto do botão ou link), `destino` (domínio, nos links), `cliques`, `sessoes`. Os 100 mais clicados. |
 | `nunca_clicados` | `caminho`, `alvo`: apareceram na tela e ninguém clicou. |
-| `mapa_calor` | `caminho`, `disp`, `x` (% da largura), `y` (px desde o topo), `n` (cliques na célula). |
-| `alturas` | `caminho`, `disp`, `altura` (px da página), `cliques`. |
-| `funil` | `etapa`, `ordem`, `sessoes`. |
+| `mapa_calor` | `caminho`, `disp`, `x` (% da largura), `y` (px desde o topo), `n` (cliques na célula). Só sem `&mapa=0`: com `&mapa=0` o relatório não calcula o mapa, e `&mapa=1` devolve só `mapa_calor` e `alturas` (o painel pede assim ao abrir a aba Mapa). |
+| `alturas` | `caminho`, `disp`, `altura` (px da página), `cliques`. Como `mapa_calor`. |
+| `funil` | `etapa`, `ordem`, `sessoes` (alcance: visitas que chegaram ao passo, em qualquer ordem). |
+| `funil_transicoes` | Um item por par de passos seguidos: `de`, `para`, `elegiveis` (chegaram a `de`), `avancos` (fizeram `para` depois de `de`, no relógio do navegador; empate no mesmo segundo conta como depois), `sem_avanco`, `ordem_desconhecida` (script antigo, sem relógio), `sem_anterior` (chegaram a `para` sem `de` antes), `mediana_s` e `n_tempo`, e `por` (`fonte`, `entrada`, `disp`: as 5 maiores, com `valor`, `elegiveis`, `avancos`). Vale a 1ª vez de cada passo na visita; só os passos dentro do período. |
+| `funil_sequencia` | `passos`, `visitas` (fizeram todos na ordem), `ordem_desconhecida`. |
+
 | `tempo_etapas` | `etapa`, `mediana_s` (desde o passo anterior), `n`. |
 | `funil_por_entrada` | `entrada`, `etapa`, `ordem`, `sessoes`. |
 | `entradas_funil` | `entrada`, `origem`, `sessoes`, `chegaram_ao_fim`. |
