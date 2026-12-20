@@ -163,6 +163,11 @@ const pedir = async (qs) => (await fetch(`${BASE}/relatorio?projeto=teste&${qs}`
     assert.equal(await ler('?dias=7'), 200, 'leitura lista os projetos');
     assert.equal(await ler('?projeto=teste&dias=7&fonte=direto&disp=celular&caminho=/'), 200, 'lê o relatório com filtros');
     assert.equal(await ler('?projeto=teste&campanhas=1&dias=1&visao=calendario&toque=primeiro'), 200, 'lê as campanhas');
+    assert.equal(await ler('?projeto=teste&dias=7&mapa=0'), 200, 'relatório sem mapa (o painel pede assim)');
+    assert.equal(await ler('?projeto=teste&dias=7&mapa=1'), 200, 'e o mapa');
+    const tipo = (k) => fetch(`${BASE}/relatorio?projeto=teste&dias=1&mapa=0`, { headers: { 'x-chave': k } }).then((r) => r.headers.get('x-chave-tipo'));
+    assert.deepEqual([await tipo(LE), await tipo(CHAVE)], ['leitura', 'completa'], 'o painel sabe o que a chave pode');
+
     for (const qs of ['?projeto=teste&config=1', '?projeto=teste&atribuicao=1', '?projeto=teste&negocios=1', '?projeto=teste&dias=7&exportar=1']) {
       assert.equal(await ler(qs), 403, `leitura não abre ${qs}`);
     }

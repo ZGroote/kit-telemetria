@@ -31,7 +31,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
 const CANAIS_VALIDOS = ['busca', 'social', 'video', 'offline', 'indicacao', 'direto', 'outro'];
 const diaSP = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(d);
 
-async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt-BR' } = {}) {
+// leituraAntiga: chave de leitura num servidor anterior ao &mapa (recusa o parâmetro); chaveTipo: o x-chave-tipo do servidor
+async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt-BR', leituraAntiga = false, chaveTipo = null } = {}) {
   const c = await navegador.newContext({ locale, acceptDownloads: true });
   const pedidos = [];
   let config = { origens: ['https://exemplo.com.br'], guardar_dias: 400, config: { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off' } };
@@ -52,9 +53,12 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt
   await c.route(API + '**', async (r) => {
     const q = r.request(), u = new URL(q.url()), corpo = q.postData() ? JSON.parse(q.postData()) : null;
     pedidos.push({ metodo: q.method(), params: Object.fromEntries(u.searchParams), chave: q.headers()['x-chave'], idioma: q.headers()['x-idioma'], corpo });
-    const json = (b, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(b), headers: { 'access-control-allow-origin': '*' } });
+    const json = (b, status = 200) => r.fulfill({ status, contentType: 'application/json', body: JSON.stringify(b),
+      headers: { 'access-control-allow-origin': '*', ...(chaveTipo ? { 'x-chave-tipo': chaveTipo, 'access-control-expose-headers': 'x-chave-tipo' } : {}) } });
     if (q.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'x-chave, content-type', 'access-control-allow-methods': 'GET, POST' } });
     if (erro401 || q.headers()['x-chave'] !== chave) return json({ erro: 'chave inválida' }, 401);
+    if (leituraAntiga && u.searchParams.has('mapa')) return json({ erro: 'a chave de leitura só consulta o relatório e as campanhas' }, 403);
+
     if (u.searchParams.get('alertas')) return json({ ok: true });
     if (u.searchParams.get('campanhas')) {
       if (q.method() !== 'GET') return json({ erro: 'use GET' }, 405);
@@ -1789,7 +1793,18 @@ for (const largura of [390, 1280]) {
   assert.match(await t.pg.locator('#atribuicao .atrib-investimentos').textContent(), /Gasto puxado\..*|Meta Ads: 3 campanhas com gasto, 1 lançamentos/s);
   await t.c.close();
 }
+// Chave de leitura num servidor anterior ao &mapa: o 403 do parâmetro não derruba o painel (pede como antes)
+{
+  const t = await abrir({ leituraAntiga: true });
+  await entrar(t.pg); await t.pg.waitForTimeout(300);
+  assert.ok(t.pedidos.some((p) => p.params.mapa === '0') && t.pedidos.some((p) => p.params.projeto && !('mapa' in p.params) && !p.params.campanhas), 'repetiu sem o parâmetro');
+  assert.ok(!(await t.pg.textContent('main')).includes('Não consegui buscar'));
+  await aba(t.pg, 'Mapa de calor');
+  assert.match(await t.pg.locator('.ql-contagem').textContent(), /cliques nesta página/, 'o mapa veio junto, como antes');
+  await t.c.close();
+}
 // Identificação das campanhas: conflito de chave, anúncio sem par ou ambíguo, vínculos e histórico; decidir pede quem
+
 {
   const t = await abrir();
   t.atrib().campanhas = [{ id: 3, canal: 'social', nome: 'BF B', utm_campaign: 'black_friday', proxy: null, inicio: '2026-11-01', fim: null },

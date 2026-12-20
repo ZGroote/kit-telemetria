@@ -50,10 +50,11 @@ function iguais(a: string, b: string) {
 }
 
 Deno.serve(async (req) => {
-  const headers = {
+  const headers: Record<string, string> = {
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'x-chave, content-type, x-idioma',
     'Access-Control-Allow-Methods': 'GET, POST',
+    'Access-Control-Expose-Headers': 'x-chave-tipo',
     'Content-Type': 'application/json; charset=utf-8',
   };
   // x-idioma: en (o painel em inglês): erro e linhas recusadas em inglês; sem ele, português, como sempre
@@ -72,7 +73,8 @@ Deno.serve(async (req) => {
   let soProjeto: string | null = null;
   const leitura = iguais(chave, SEGREDO) ? undefined : LEITURAS.find((l) => iguais(chave, l.chave));
   if (leitura) {
-    const LE = ['projeto', 'dias', 'desde', 'ate', 'caminho', 'fonte', 'disp', 'campanhas', 'visao', 'toque'];
+    const LE = ['projeto', 'dias', 'desde', 'ate', 'caminho', 'fonte', 'disp', 'campanhas', 'visao', 'toque', 'mapa'];
+
     if (req.method !== 'GET' || [...u.searchParams.keys()].some((k) => !LE.includes(k))) {
       return json({ erro: 'a chave de leitura só consulta o relatório e as campanhas' }, 403);
     }
@@ -182,6 +184,9 @@ Deno.serve(async (req) => {
   }
 
   if (!iguais(chave, SEGREDO)) return json({ erro: 'chave inválida' }, 401);
+  // o painel esconde o que a chave não pode gravar (o servidor continua barrando tudo acima)
+  headers['x-chave-tipo'] = leitura ? 'leitura' : 'completa';
+
 
 
   // ---- tabela de campanhas por safra e investimento ----

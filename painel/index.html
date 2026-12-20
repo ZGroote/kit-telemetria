@@ -469,6 +469,8 @@ const apiDe = (v) => { v = v.trim().replace(/\/+$/, '');
     : /\/relatorio$/.test(v) ? v : v + '/functions/v1/relatorio'; };
 let API = PERGUNTAR ? apiDe(ler('tel-servidor') || '') : API_FIXA;
 let chave = ler('tel-chave') || '';
+let CHAVE_TIPO = 'completa';   // "leitura" quando o servidor diz (x-chave-tipo); servidor anterior não diz: completa
+
 let prefs = {}; try { prefs = JSON.parse(ler('tel-prefs')) || {}; } catch (e) {}
 // A primeira demonstração herda só o idioma escolhido antes.
 if (DEMO && !prefs.idioma) {
@@ -820,8 +822,9 @@ async function pedirRede(qs, opcoes) {
   if (r.status === 401) { try { localStorage.removeItem('tel-chave'); } catch (e) {} chave = ''; mostrarEntrar(T('Chave inválida.', 'Invalid key.')); throw new Error('chave'); }
   if (!r.ok) {
     const erro = await r.json().catch(() => null);
-    throw new Error(erro?.erro || 'HTTP ' + r.status);
+    throw Object.assign(new Error(erro?.erro || 'HTTP ' + r.status), { status: r.status });
   }
+  CHAVE_TIPO = r.headers.get('x-chave-tipo') || CHAVE_TIPO;
   const d = await r.json();
   if (qs.includes('campanhas=1')) MOEDA = d?.moeda || 'BRL';
   if (qs.includes('atribuicao=1')) MOEDA = d?.atribuicao?.receita?.moeda || d?.receita?.moeda || MOEDA;
@@ -984,7 +987,8 @@ async function carregar() {
   relatorio.replaceChildren(h('p', { className: 'vazio' }, 'Carregando…'));
   let r;
   // &mapa=0: o mapa de calor só é calculado quando alguém abre a aba Mapa (servidor anterior ignora e manda junto)
-  try { r = await pedir(qs + '&mapa=0'); }
+  // chave de leitura num servidor anterior ao &mapa: ele recusa o parâmetro (403); aí pede como antes
+  try { r = await pedir(qs + '&mapa=0').catch((e) => e.status === 403 ? pedir(qs) : Promise.reject(e)); }
   catch (e) { if (e.message !== 'chave' && n === seq) relatorio.replaceChildren(h('p', { className: 'ruim' }, 'Não consegui buscar: ' + e.message)); return; }
   if (n !== seq) return;
   const L = (k) => r[k] || [];
