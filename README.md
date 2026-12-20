@@ -155,7 +155,8 @@ Nada, no plano gratuito do Supabase. Os limites que importam (confira os valores
 | Pausa por inatividade | projeto grátis com pouca atividade no banco por 7 dias é pausado | cada visita gravada conta como atividade; se o site ficar uma semana sem visitas, abra o projeto no painel do Supabase e clique em *Resume project* (nada é perdido) |
 
 Passou desses limites, ou prefere os dados numa máquina sua? O mesmo kit roda numa VPS (Oracle Cloud na camada
-grátis, Hetzner, DigitalOcean…), sem pausa e sem limite de chamadas: seção **3D**.
+grátis, Hetzner, DigitalOcean…), sem pausa e sem limite de chamadas: seção **3D**. Para levar os dados de um
+para o outro: **3E**.
 
 ---
 
@@ -309,6 +310,45 @@ As três imagens usadas (Postgres, Deno e Caddy) têm versão ARM.
 - Sem limite de chamadas: o banco cresce até o disco da VPS (a limpeza da seção 9 continua valendo). Limites de envio
   por minuto: `LIMITE_VISITANTE` e `LIMITE_IP` no `.env`.
 - O que no Supabase vinha pronto agora é seu: atualizações do sistema da VPS, SSH com chave e os backups.
+
+### 3E. Mudar entre Supabase e VPS (nos dois sentidos)
+
+Leva os dados de uma instalação para a outra: visitas, campanhas, investimentos, negócios e configurações. É diferente
+de restaurar o backup da VPS (3D): aqui só os **dados** vão, porque o Supabase e a VPS têm esquemas de sistema
+diferentes; as tabelas do kit vêm das migrações, que você instala do zero no destino. As duas instalações precisam
+estar na **mesma versão do kit**. Use o `psql` 17 ou mais novo (dumps recentes têm comandos que versões antigas recusam).
+
+**Do Supabase para a VPS:**
+1. Na VPS, instale como na 3D (passo 1), com as mesmas chaves no `.env` (`RELATORIO_CHAVE`, `RESULTADO_CHAVE`,
+   `LEITURA_CHAVE` e as contas de anúncio, se usa). Isso cria o banco com as migrações.
+2. No seu computador, na pasta do kit ligada ao projeto: `npx supabase db dump --data-only -s public -f dados.sql`.
+   Copie o `dados.sql` para a pasta `servidor/` da VPS.
+3. Na VPS, em `servidor/`:
+   ```
+   docker compose stop funcoes
+   docker compose exec -T banco psql -U postgres -v ON_ERROR_STOP=1 < esvaziar.sql
+   docker compose exec -T banco psql -U postgres -v ON_ERROR_STOP=1 --single-transaction -c 'set session_replication_role = replica' -f - < dados.sql
+   docker compose start funcoes
+   ```
+   O `esvaziar.sql` tira os projetos de exemplo da instalação nova e **recusa** um banco que já tem visitas ou negócios.
+   O `session_replication_role = replica` carrega as linhas como estão, sem refazer o que os gatilhos já calcularam.
+
+**Da VPS para o Supabase:**
+1. Crie o projeto e instale como na 3A (migrações, funções e as mesmas chaves nos segredos).
+2. Na VPS, em `servidor/`: `docker compose exec -T banco pg_dump -U postgres --data-only -n public -T public._migracoes > dados.sql`
+   (o `_migracoes` é o controle de migrações da VPS; o Supabase tem o dele).
+3. No seu computador, com a *connection string* do projeto (Supabase → *Connect*):
+   ```
+   psql "SUA-CONNECTION-STRING" -v ON_ERROR_STOP=1 < servidor/esvaziar.sql
+   psql "SUA-CONNECTION-STRING" -v ON_ERROR_STOP=1 --single-transaction -c 'set session_replication_role = replica' -f dados.sql
+   ```
+
+**Nos dois sentidos:**
+- Confira: o [`servidor/conferir.sql`](servidor/conferir.sql) precisa sair com as mesmas linhas na origem e no destino.
+- Depois troque o endereço: `data-endpoint` nos sites, "Endereço do projeto" no painel, a URL do CRM e do monitor.
+  As visitas que chegarem à origem entre o dump e a troca ficam só lá: faça as duas coisas no mesmo dia, com pouco
+  movimento. Desligue a origem só depois que o **Último evento recebido** do destino mostrar visitas novas.
+- O CI faz o caminho inteiro a cada push: Supabase → VPS → Supabase, com o `conferir.sql` e o relatório iguais nas três.
 
 ---
 

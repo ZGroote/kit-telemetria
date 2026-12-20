@@ -31,6 +31,7 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 - `examples/monitorar`: avisa também quando nenhum site manda nada há mais de 24 horas (coleta parada: alertas e importação de gasto param junto), mesmo com sites de pouca visita, e diz o último evento de cada site silencioso. README, seção 9: rotina de operação com os quatro sinais (último evento, monitor externo, sincronização do gasto e dias não conferidos).
 
 - `servidor/conferir.sql`: impressão digital do banco (contagens, receita, investimento, configurações, campanhas, vínculos e permissões, sem dado de visita) para conferir uma restauração. README: restaurar em outra máquina e reversão antes de atualizar. O CI restaura o backup num Postgres novo e confere a impressão e o relatório com a mesma chave.
+- Mudar entre Supabase e VPS nos dois sentidos (README, 3E): dump só dos dados, instalação nova no destino e `servidor/esvaziar.sql`, que tira os projetos de exemplo e recusa um banco com visitas ou negócios. O CI faz Supabase → VPS → Supabase e confere `conferir.sql` e o relatório nas três; o `conferir.sql` deixa de contar o `_migracoes` da VPS.
 
 - `teste.mjs`: matriz de rotas × chaves (sem chave, chave errada, chave do CRM, leitura de outro projeto, inclusive o mapa) e a configuração pública sem nenhuma chave. README: como trocar a chave do CRM e onde as chaves nunca aparecem.
 

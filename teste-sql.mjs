@@ -955,7 +955,18 @@ for (const t of tabelas) for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4
   await db.exec(`update projetos set config = config || '{"x":1}' where id = 'teste'`);
   assert.notDeepEqual(await impressao(db), original, 'mudar uma configuração muda a impressão');
   await db.exec(`update projetos set config = config - 'x' where id = 'teste'`);
+  // RM-01: esvaziar.sql (antes de receber os dados de outra instalação) recusa banco com dados e esvazia o recém-instalado
+  const esvaziar = readFileSync(new URL('./servidor/esvaziar.sql', import.meta.url), 'utf8');
+  await assert.rejects(copia.exec(esvaziar), /já tem visitas ou negócios/);
+  assert.deepEqual(await impressao(copia), original, 'recusa sem apagar nada');
   await copia.close();
+  const nova = new PGlite();
+  await nova.exec('create role anon; create role authenticated;');
+  for (const f of readdirSync(PASTA).filter((f) => f.endsWith('.sql')).sort()) await nova.exec(readFileSync(new URL(f, PASTA), 'utf8'));
+  assert.ok((await nova.query('select count(*)::int n from projetos')).rows[0].n > 0, 'a instalação nova traz os projetos de exemplo');
+  await nova.exec(esvaziar);
+  assert.equal((await nova.query('select count(*)::int n from projetos')).rows[0].n, 0, 'esvaziada para receber os dados');
+  await nova.close();
 }
 // OPS-01: a lista de projetos diz quando chegou o último evento, mesmo fora do período
 {

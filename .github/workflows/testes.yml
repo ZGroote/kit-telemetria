@@ -60,6 +60,9 @@ jobs:
       - uses: supabase/setup-cli@v3
         with:
           version: 3.4.0
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: 2.9.6
       - name: Supabase local com as migrações
         run: |
           supabase init
@@ -78,8 +81,42 @@ jobs:
         run: TEL_URL=http://127.0.0.1:54321 TEL_CHAVE=$(grep RELATORIO_CHAVE /tmp/funcoes.env | cut -d= -f2) TEL_CHAVE_RESULTADO=$(grep RESULTADO_CHAVE /tmp/funcoes.env | cut -d= -f2) TEL_CHAVE_LEITURA=$(grep LEITURA_CHAVE /tmp/funcoes.env | cut -d= -f2 | cut -d, -f1) TEL_CHAVE_LEITURA_PROJETO=$(grep LEITURA_CHAVE /tmp/funcoes.env | cut -d, -f2 | cut -d':' -f2) TEL_ALERTAS=host.docker.internal node teste.mjs
       - name: Carga (300 envios, 30 ao mesmo tempo)
         run: TEL_URL=http://127.0.0.1:54321 node teste-carga.mjs
+      - name: Mudar de Supabase para VPS e voltar (README, 3E; conferir.sql e relatório iguais nas três)
+        run: |
+          SB=postgresql://postgres:postgres@127.0.0.1:54322/postgres VPS=postgresql://postgres:vps@127.0.0.1:5433/postgres
+          CHAVE=$(grep RELATORIO_CHAVE /tmp/funcoes.env | cut -d= -f2)
+          # psql 17 atual (o do runner pode não entender os dumps novos)
+          p() { docker run --rm -i --network host postgres:17-alpine psql -v ON_ERROR_STOP=1 "$@"; }
+          lista() { for i in $(seq 30); do curl -sf -H "x-chave: $CHAVE" "$1/functions/v1/relatorio?dias=3650" && return 0; sleep 2; done; return 1; }
+          a=$(p "$SB" -tA < servidor/conferir.sql); l1=$(lista http://127.0.0.1:54321)
+          echo "$a"; echo "$a" | grep -Eq '^linhas eventos [1-9]' && echo "$a" | grep -Eq '^linhas negocios [1-9]'
+          # ida: só os dados do Supabase; VPS instalada do zero (as migrações rodam ao subir), esvaziada e carregada
+          supabase db dump --local --data-only -s public -f /tmp/de-supabase.sql
+          docker run -d --name vps -e POSTGRES_PASSWORD=vps -p 5433:5432 postgres:17-alpine
+          for i in $(seq 30); do docker exec vps pg_isready -U postgres > /dev/null 2>&1 && break; sleep 2; done
+          subir() {
+            (cd servidor && DATABASE_URL=$VPS RELATORIO_CHAVE=$CHAVE PORTA=8001 ALERTAS_MINUTOS=0 \
+              nohup deno run --config deno.json --frozen --allow-net --allow-env --allow-read main.ts >> /tmp/vps.log 2>&1 & echo $! > /tmp/vps.pid)
+            for i in $(seq 60); do curl -sf "http://127.0.0.1:8001/functions/v1/coletar?projeto=teste" > /dev/null && return 0; sleep 2; done
+            cat /tmp/vps.log; return 1
+          }
+          subir && kill "$(cat /tmp/vps.pid)" && sleep 2
+          p "$VPS" < servidor/esvaziar.sql
+          p "$VPS" --single-transaction -c 'set session_replication_role = replica' -f - < /tmp/de-supabase.sql > /dev/null
+          subir
+          b=$(p "$VPS" -tA < servidor/conferir.sql); diff <(echo "$a") <(echo "$b")
+          l2=$(lista http://127.0.0.1:8001); [ -n "$l1" ] && [ "$l1" = "$l2" ] || { echo "$l1"; echo "$l2"; exit 1; }
+          # volta: só os dados da VPS (sem o controle de migrações dela); Supabase refeito do zero, esvaziado e carregado
+          docker exec vps pg_dump -U postgres --data-only -n public -T public._migracoes > /tmp/de-vps.sql
+          supabase db reset
+          p "$SB" < servidor/esvaziar.sql
+          p "$SB" --single-transaction -c 'set session_replication_role = replica' -f - < /tmp/de-vps.sql > /dev/null
+          c=$(p "$SB" -tA < servidor/conferir.sql); diff <(echo "$a") <(echo "$c")
+          l3=$(lista http://127.0.0.1:54321); [ "$l1" = "$l3" ] || { echo "$l1"; echo "$l3"; exit 1; }
+          # esvaziar.sql recusa um banco com dados
+          ! p "$SB" < servidor/esvaziar.sql 2> /dev/null
       - if: failure()
-        run: cat /tmp/funcoes.log
+        run: cat /tmp/funcoes.log; cat /tmp/vps.log 2>/dev/null || true
 
   servidor:
     runs-on: ubuntu-latest

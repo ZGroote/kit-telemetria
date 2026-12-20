@@ -4,7 +4,7 @@
 --   docker compose exec -T banco psql -U postgres -tA < conferir.sql
 select linha from (
   select 'linhas ' || c.relname || ' ' || (xpath('/row/n/text()', query_to_xml(format('select count(*) n from public.%I', c.relname), false, true, '')))[1]::text linha
-    from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relkind = 'r' and c.relpersistence = 'p'   -- sem as UNLOGGED (limites por minuto)
+    from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relkind = 'r' and c.relpersistence = 'p' and c.relname <> '_migracoes'   -- sem as UNLOGGED (limites por minuto) e o controle de migrações da VPS
   union all select 'receita dos negocios ' || coalesce(sum(receita), 0) from public.negocios
   union all select 'investimento ativo ' || coalesce(sum(valor), 0) from public.investimentos where substituido_por is null
   union all select 'projetos e configuracoes ' || md5(coalesce(string_agg(to_jsonb(p)::text, '|' order by id), '')) from public.projetos p
