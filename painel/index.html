@@ -1831,6 +1831,13 @@ function gerarDemo() {
         },
         guardar_atribuicao_dias: 730,
         negocios: { recebido_em: dia(-1) + 'T13:00:00Z', completo_desde: dia(-90), completo_ate: dia(0) },
+        identidade: {
+          conflitos: [],
+          variantes: [{ valor: 'black friday', visitas: 31, campanha: 1 }, { valor: 'Frete_Gratis', visitas: 4, campanha: 2 }],
+          vinculos: [{ plataforma: 'meta', externo: '23851', nome: 'Black Friday', campanha: 1, origem: 'nome', por: 'Meta Ads (automático)', em: iso(30, 8) },
+            { plataforma: 'google', externo: '771', nome: T('Busca - Frete grátis', 'Search - Free shipping'), campanha: 2, origem: 'manual', por: 'Marketing', em: iso(18, 10) }],
+          decisoes: [{ tipo: 'vinculo', chave: 'google:771', de: null, para: 2, por: 'Marketing', em: iso(18, 10) }]
+        },
         campanhas: [
           { id: 1, canal: 'social', nome: 'Black Friday Instagram', utm_campaign: 'black-friday', proxy: '/ig', inicio: dia(-40), fim: dia(-10), contatos: 40 },
           { id: 2, canal: 'busca', nome: T('Frete grátis busca', 'Free shipping search'), utm_campaign: 'frete-gratis', proxy: T('cupom FRETE', 'FREESHIP code'), inicio: dia(-20), fim: null, contatos: 14 },
@@ -2288,6 +2295,10 @@ function abaCampanhas(projeto, per, n, feitas) {
           return `${c.nome} (${ds.join(', ')}${k.dias_pendentes > ds.length ? T(` e mais ${num(k.dias_pendentes - ds.length, 0)}`, ` and ${num(k.dias_pendentes - ds.length, 0)} more`) : ''})`; }).join('; '),
         T('. Lance o gasto desses dias em ', '. Enter the spend for those days in '), linkConfig(T('Configurações', 'Settings')),
         T(` (sem gasto, lance ${moeda(0)}) ou espere a importação dos anúncios conferir.`, ` (no spend: enter ${moeda(0)}) or wait for the ad import to check them.`)),
+      linhas.some((c) => c.identidade) && h('p', { className: 'aviso identidade-conflito', role: 'note' },
+        T(`Duas campanhas com a mesma utm_campaign (sem maiúscula, acento, espaço, "-" e "_"): ${linhas.filter((c) => c.identidade).map((c) => c.nome).join(', ')}. ${num(Math.max(...linhas.filter((c) => c.identidade).map((c) => N(c.identidade.visitas_sem_destino) || 0)), 0)} visitas com uma variante ficaram sem campanha, e o retorno delas fica suspenso até decidir em `,
+          `Two campaigns share the same utm_campaign (ignoring case, accents, spaces, "-" and "_"): ${linhas.filter((c) => c.identidade).map((c) => c.nome).join(', ')}. ${num(Math.max(...linhas.filter((c) => c.identidade).map((c) => N(c.identidade.visitas_sem_destino) || 0)), 0)} visits with a variant were left unassigned, and their return is on hold until you decide in `),
+        linkConfig(T('Configurações → Atribuição', 'Settings → Attribution')), '.'),
       tc?.estado === 'desconhecida' && h('p', { className: 'aviso gasto-incompleto', role: 'note' },
         T('Não deu para conferir os dias de gasto (o banco precisa da migração 20261217000000_cobertura_gasto.sql): retorno e custos ficam indisponíveis.',
           'Spend days could not be checked (the database needs migration 20261217000000_cobertura_gasto.sql), so return and costs are unavailable.')),
@@ -2688,7 +2699,8 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     campanhas: Array.isArray(dados?.campanhas) ? [...dados.campanhas] : [],
     investimentos: Array.isArray(dados?.investimentos) ? [...dados.investimentos] : [],
     negocios: dados?.negocios || {},
-    anuncios: dados?.anuncios || null
+    anuncios: dados?.anuncios || null,
+    identidade: dados?.identidade || null
   };
   const atrib = estado.atribuicao, rec = atrib.receita || {}, hoje = dataIso();
   const configurada = Array.isArray(atrib.conversoes) && atrib.conversoes.length > 0;
@@ -2939,6 +2951,60 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
       h('ul', null, linhaAnuncio('meta', 'Meta Ads'), linhaAnuncio('google', 'Google Ads')), h('div', { className: 'config-acoes' }, puxar, estadoAn, avisos.anuncios ? h('span', { className: 'bom' }, avisos.anuncios) : ''))
     : h('p', { className: 'dica' }, T('Para puxar o gasto do Meta Ads e do Google Ads sem digitar, configure as contas nos segredos das funções ', 'To pull Meta Ads and Google Ads spend without typing it, set up the accounts in the function secrets '),
       h('a', { href: 'https://github.com/ZGroote/kit-telemetria#investimento-do-meta-ads-e-do-google-ads', target: '_blank', rel: 'noopener' }, T('(como)', '(how)')), '.');
+  // Identificação das campanhas: a mesma regra para visita, negócio e gasto (README, "Identificação das campanhas").
+  // Conflito (duas campanhas com a mesma chave) e anúncio sem par se resolvem aqui; cada decisão fica no histórico.
+  const idt = estado.identidade, porId = h('input', { type: 'text', maxLength: 80, 'aria-label': T('Quem decide', 'Who decides'), placeholder: T('Seu nome', 'Your name') });
+  const estadoId = h('span', { className: 'dica', role: 'status' }, avisos.identidade || '');
+  const nomeCamp = (id) => id == null ? T('nenhuma', 'none') : nomeCampanha(id);
+  const decidir = async (corpo) => {
+    if (DEMO) { estadoId.className = 'dica'; estadoId.textContent = T('Modo demonstração: nada é salvo.', 'Demo mode: nothing is saved.'); return; }
+    const por = porId.value.trim();
+    if (!por) { estadoId.className = 'ruim'; estadoId.textContent = T('Escreva quem decide (fica no histórico).', 'Enter who decides (it goes in the history).'); porId.focus(); return; }
+    const k = Object.keys(corpo)[0];
+    try {
+      await pedir(qs + '&atribuicao=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ [k]: { ...corpo[k], por } }) }); invalidarCampanhas?.();
+      const novo = await pedir(qs + '&atribuicao=1');
+      if (n === seqConfig) montarAtribuicao(caixa, novo, qs, n, { identidade: T('Decisão salva.', 'Decision saved.') });
+    } catch (err) { if (n === seqConfig && err.message !== 'chave') { estadoId.className = 'ruim'; estadoId.textContent = err.message; } }
+  };
+  const escolha = (ids, atual, nenhuma) => h('select', null, nenhuma && h('option', { value: '' }, nenhuma),
+    ids.map((id) => h('option', { value: id, selected: Number(id) === Number(atual) }, nomeCamp(id))));
+  const pendAn = ['meta', 'google'].flatMap((pl) => [...(resAn[pl]?.ambiguos || []), ...(resAn[pl]?.sem_vinculo || [])].map((x) => ({ ...x, plataforma: pl })));
+  const nomePlat = (pl) => pl === 'meta' ? 'Meta Ads' : 'Google Ads', todas = estado.campanhas.map((c) => c.id);
+  const blocoIdentidade = idt && h('div', { className: 'atrib-identidade' },
+    h('h3', null, T('Identificação das campanhas', 'Campaign identification')),
+    h('p', { className: 'dica' }, T('Visita, negócio e gasto vão para a campanha com a utm_campaign idêntica; senão, para a única com a mesma chave (sem diferença de maiúscula, acento, espaço, "-" e "_"). O gasto dos anúncios fica ligado pelo ID da campanha na plataforma: renomear o anúncio não muda o destino.',
+      'Visits, deals, and spend go to the campaign with the identical utm_campaign; otherwise, to the only one with the same key (ignoring case, accents, spaces, "-" and "_"). Ad spend stays linked by the campaign ID on the platform: renaming the ad does not change where it goes.')),
+    (idt.conflitos?.length || pendAn.length || idt.vinculos?.length) ? h('label', null, T('Quem decide ', 'Who decides '), porId) : '',
+    idt.conflitos?.length > 0 && h('ul', { className: 'id-conflitos' }, idt.conflitos.map((k) => {
+      const ids = k.campanhas.map((c) => c.id), sel = escolha(ids, k.decisao?.campanha, T('Nenhuma (deixar sem campanha)', 'None (leave unassigned)'));
+      return h('li', { className: k.decisao ? '' : 'med' },
+        T(`Mesma chave "${k.chave}": ${k.campanhas.map((c) => c.utm_campaign).join(' e ')}. `, `Same key "${k.chave}": ${k.campanhas.map((c) => c.utm_campaign).join(' and ')}. `),
+        k.variantes?.length ? T(`Variantes sem destino: ${k.variantes.slice(0, 5).map((v) => `"${v.valor}" (${num(v.visitas, 0)} visitas)`).join(', ')}. `,
+          `Unassigned variants: ${k.variantes.slice(0, 5).map((v) => `"${v.valor}" (${num(v.visitas, 0)} visits)`).join(', ')}. `) : '',
+        k.decisao ? T(`Vão para ${nomeCamp(k.decisao.campanha)} (decidido por ${k.decisao.por} em ${diaBR(String(k.decisao.em).slice(0, 10))}). `, `They go to ${nomeCamp(k.decisao.campanha)} (decided by ${k.decisao.por} on ${diaBR(String(k.decisao.em).slice(0, 10))}). `)
+          : T('Até decidir, não vão para nenhuma e o retorno das duas fica suspenso. ', 'Until you decide, they go to neither, and return for both is on hold. '),
+        T('Vão para ', 'Send to '), sel, ' ', h('button', { type: 'button', className: 'mini', onclick: () => decidir({ apelido: { valor: k.chave, campanha: sel.value ? Number(sel.value) : null } }) }, T('Salvar', 'Save')));
+    })),
+    pendAn.length > 0 && h('ul', { className: 'id-anuncios' }, pendAn.map((x) => {
+      const sel = escolha(x.candidatos || todas, null, T('Escolha a campanha', 'Choose the campaign'));
+      return h('li', { className: 'med' }, h('strong', null, `${nomePlat(x.plataforma)} · ${x.nome}`), ` (${moeda(x.valor)}) `,
+        x.candidatos ? T('serve a mais de uma campanha do kit: não foi lançado. ', 'matches more than one kit campaign: not entered. ')
+          : T('sem campanha do kit com esse nome: não foi lançado. ', 'no kit campaign with this name: not entered. '),
+        T('Ligar a ', 'Link to '), sel, ' ', h('button', { type: 'button', className: 'mini', onclick: () => sel.value && decidir({ vinculo: { plataforma: x.plataforma, externo: x.id, nome: x.nome, campanha: Number(sel.value) } }) }, T('Ligar', 'Link')));
+    })),
+    idt.vinculos?.length > 0 && h('details', null, h('summary', null, T(`Anúncios ligados (${idt.vinculos.length})`, `Linked ads (${idt.vinculos.length})`)),
+      h('ul', { className: 'id-vinculos' }, idt.vinculos.map((v) => {
+        const sel = escolha(todas, v.campanha, T('Desligar', 'Unlink'));
+        return h('li', null, `${nomePlat(v.plataforma)} · ${v.nome || v.externo} → `, h('strong', null, nomeCamp(v.campanha)),
+          v.origem === 'manual' ? T(` (por ${v.por})`, ` (by ${v.por})`) : T(' (pelo nome)', ' (by name)'), ' · ', sel, ' ',
+          h('button', { type: 'button', className: 'mini', onclick: () => decidir({ vinculo: { plataforma: v.plataforma, externo: v.externo, nome: v.nome, campanha: sel.value ? Number(sel.value) : null } }) }, T('Trocar', 'Change')));
+      }))),
+    idt.variantes?.length > 0 && h('details', null, h('summary', null, T(`Variantes de utm_campaign reconhecidas (${idt.variantes.length})`, `Recognized utm_campaign variants (${idt.variantes.length})`)),
+      h('ul', null, idt.variantes.slice(0, 20).map((v) => h('li', null, `"${v.valor}" → ${nomeCamp(v.campanha)} (${T(`${num(v.visitas, 0)} visitas`, `${num(v.visitas, 0)} visits`)})`)))),
+    idt.decisoes?.length > 0 && h('details', null, h('summary', null, T('Histórico das decisões', 'Decision history')),
+      h('ul', null, idt.decisoes.map((d) => h('li', null, `${diaBR(String(d.em).slice(0, 10))} · ${d.por}: ${d.tipo === 'apelido' ? T(`chave "${d.chave}"`, `key "${d.chave}"`) : d.chave} · ${nomeCamp(d.de)} → ${nomeCamp(d.para)}`)))),
+    estadoId);
   const btnInv = h('button', { type: 'submit', disabled: !temCampanhas }, T('Lançar investimento', 'Add investment'));
   const estadoInv = h('span', { className: 'dica', role: 'status' }, avisos.investimento || '');
   const cancelarInv = h('button', { type: 'button', hidden: true, onclick: () => {
@@ -3175,7 +3241,7 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     avisoNaoConfigurada,
     h('fieldset', { className: 'atrib-regras' }, h('legend', null, T('Configuração de atribuição', 'Attribution setup')), formRegra),
     h('fieldset', { className: 'atrib-retencao' }, h('legend', null, T('Retenção da atribuição', 'Attribution retention')), avisoSemPrazo, formPrazo),
-    h('fieldset', { className: 'atrib-campanhas' }, h('legend', null, T('Campanhas', 'Campaigns')), tabCampanhas, avisoCamp, formCamp),
+    h('fieldset', { className: 'atrib-campanhas' }, h('legend', null, T('Campanhas', 'Campaigns')), tabCampanhas, avisoCamp, formCamp, blocoIdentidade),
     h('fieldset', { className: 'atrib-investimentos' }, h('legend', null, T('Investimentos', 'Investments')), blocoAnuncios, tabInvestimentos, avisoInv, formInv),
     h('fieldset', { className: 'atrib-negocios' }, h('legend', null, T('Negócios do CRM', 'CRM deals')),
       h('p', { className: 'dica' }, T('O CRM manda cada negócio (ID, códigos das visitas, estágio, data, receita) para ', 'The CRM sends each deal (ID, visit codes, stage, date, revenue) to '), h('code', null, 'POST ?projeto=…&negocio=1'),

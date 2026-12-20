@@ -35,7 +35,7 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt
   const c = await navegador.newContext({ locale, acceptDownloads: true });
   const pedidos = [];
   let config = { origens: ['https://exemplo.com.br'], guardar_dias: 400, config: { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off' } };
-  let atrib = { atribuicao: {}, guardar_atribuicao_dias: null, campanhas: [], investimentos: [], negocios: { recebido_em: null, completo_desde: null, completo_ate: null }, moedaTravada: false, anuncios: null };
+  let atrib = { atribuicao: {}, guardar_atribuicao_dias: null, campanhas: [], investimentos: [], negocios: { recebido_em: null, completo_desde: null, completo_ate: null }, moedaTravada: false, anuncios: null, identidade: null };
   let campanhasRoi = {
     cobertura: { estado: 'completa', desde: '2026-01-01', metas: true },
     contatos_configurados: true,
@@ -98,9 +98,10 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt
         return { ...cp, contatos: conf ? (cp._contatos ?? 5) : null };
       };
       if (q.method() === 'GET') {
-        return json({ atribuicao: atrib.atribuicao, guardar_atribuicao_dias: atrib.guardar_atribuicao_dias, campanhas: atrib.campanhas.map(campComContatos), investimentos: atrib.investimentos, negocios: atrib.negocios, anuncios: atrib.anuncios });
+        return json({ atribuicao: atrib.atribuicao, guardar_atribuicao_dias: atrib.guardar_atribuicao_dias, campanhas: atrib.campanhas.map(campComContatos), investimentos: atrib.investimentos, negocios: atrib.negocios, identidade: atrib.identidade, anuncios: atrib.anuncios });
       }
       if (q.method() !== 'POST' || !corpo || typeof corpo !== 'object') return json({ erro: 'pedido inválido' }, 400);
+      if (corpo.apelido || corpo.vinculo) { (atrib.decisoes ??= []).push(corpo); return json(corpo); }
       if (corpo.anuncios_puxar) {
         atrib.anuncios = { ...atrib.anuncios, tentativa: '2026-12-12T15:00:00Z', resultado: { meta: { campanhas: 3, lancados: 1, sem_par: [], dias_com_manual: [] } } };
         return json({ anuncios: atrib.anuncios });
@@ -1757,6 +1758,55 @@ for (const largura of [390, 1280]) {
   await inv.locator('button:text-is("Puxar agora")').click(); await t.pg.waitForTimeout(300);
   assert.ok(t.pedidos.some((p) => p.metodo === 'POST' && p.corpo?.anuncios_puxar === true), 'pediu ao servidor');
   assert.match(await t.pg.locator('#atribuicao .atrib-investimentos').textContent(), /Gasto puxado\..*|Meta Ads: 3 campanhas com gasto, 1 lançamentos/s);
+  await t.c.close();
+}
+// Identificação das campanhas: conflito de chave, anúncio sem par ou ambíguo, vínculos e histórico; decidir pede quem
+{
+  const t = await abrir();
+  t.atrib().campanhas = [{ id: 3, canal: 'social', nome: 'BF B', utm_campaign: 'black_friday', proxy: null, inicio: '2026-11-01', fim: null },
+    { id: 7, canal: 'social', nome: 'BF A', utm_campaign: 'black-friday', proxy: null, inicio: '2026-11-01', fim: null }];
+  t.atrib().identidade = {
+    conflitos: [{ chave: 'black-friday', campanhas: [{ id: 3, nome: 'BF B', utm_campaign: 'black_friday' }, { id: 7, nome: 'BF A', utm_campaign: 'black-friday' }], decisao: null,
+      variantes: [{ valor: 'black friday', visitas: 12 }] }],
+    variantes: [], vinculos: [{ plataforma: 'meta', externo: '55', nome: 'Black Friday antiga', campanha: 7, origem: 'manual', por: 'Ana', em: '2026-12-10T10:00:00Z' }],
+    decisoes: [{ tipo: 'vinculo', chave: 'meta:55', de: null, para: 7, por: 'Ana', em: '2026-12-10T10:00:00Z' }] };
+  t.atrib().anuncios = { meta: true, google: false, tentativa: '2026-12-12T09:00:00Z', resultado: { em: new Date().toISOString(),
+    meta: { campanhas: 2, lancados: 0, sem_par: ['Black Friday'], dias_com_manual: [], ambiguos: [{ id: '91', nome: 'Black Friday', valor: 100, candidatos: [3, 7] }], sem_vinculo: [] } } };
+  await entrar(t.pg);
+  await t.pg.click('text=Configurações'); await t.pg.waitForTimeout(300);
+  const bloco = t.pg.locator('#atribuicao .atrib-identidade');
+  const txt = await bloco.textContent();
+  assert.match(txt, /Mesma chave "black-friday": black_friday e black-friday\. Variantes sem destino: "black friday" \(12 visitas\)\. Até decidir, não vão para nenhuma/);
+  assert.match(txt, /Meta Ads · Black Friday \(R\$\s100,00\) serve a mais de uma campanha do kit: não foi lançado/);
+  assert.ok(!/act_|EAA/.test(await t.pg.locator('#atribuicao').textContent()), 'a conta de anúncios não aparece');
+  // sem nome: não manda; com nome: manda a decisão com quem decidiu
+  await bloco.locator('.id-conflitos button').click(); await t.pg.waitForTimeout(150);
+  assert.match(await bloco.locator('[role=status]').textContent(), /Escreva quem decide/);
+  assert.equal(t.atrib().decisoes, undefined);
+  await bloco.locator('input').fill('Bia');
+  await bloco.locator('.id-conflitos select').selectOption('7');
+  await bloco.locator('.id-conflitos button').click(); await t.pg.waitForTimeout(300);
+  assert.deepEqual(t.atrib().decisoes, [{ apelido: { valor: 'black-friday', campanha: 7, por: 'Bia' } }]);
+  // anúncio ambíguo: só as duas candidatas na lista; ligar manda plataforma, ID e campanha (sem conta)
+  const bloco2 = t.pg.locator('#atribuicao .atrib-identidade');
+  await bloco2.locator('input').fill('Bia');
+  assert.deepEqual(await bloco2.locator('.id-anuncios option').allTextContents(), ['Escolha a campanha', 'BF B', 'BF A']);
+  await bloco2.locator('.id-anuncios select').selectOption('3');
+  await bloco2.locator('.id-anuncios button').click(); await t.pg.waitForTimeout(300);
+  assert.deepEqual(t.atrib().decisoes[1], { vinculo: { plataforma: 'meta', externo: '91', nome: 'Black Friday', campanha: 3, por: 'Bia' } });
+  assert.match(await t.pg.locator('#atribuicao .atrib-identidade').textContent(), /Anúncios ligados \(1\).*Black Friday antiga → BF A \(por Ana\).*Histórico das decisões.*10\/12\/2026 · Ana: meta:55 · nenhuma → BF A/s);
+  await t.c.close();
+}
+// Aba Campanhas: campanha em conflito de identidade avisa e não mostra retorno
+{
+  const t = await abrir();
+  t.definirCampanhas({ cobertura: { estado: 'completa', desde: '2026-01-01', metas: true }, contatos_configurados: true,
+    campanhas: [{ id: 7, nome: 'BF A', canal: 'social', utm_campaign: 'black-friday', proxy: null, inicio: '2026-11-01', fim: null, visitas: 40, contatos: 4, contatos_pos_campanha: 0,
+      investimento: 100, rateado: false, custo_por_contato: null, identidade: { estado: 'conflito', chave: 'black-friday', visitas_sem_destino: 12, campanhas: [3, 7] } }],
+    total: { visitas: 40, contatos: 4, investimento: 100, custo_por_contato: null, campanhas_em_conflito: [7] } });
+  await entrar(t.pg); await aba(t.pg, 'Campanhas'); await t.pg.waitForTimeout(250);
+  assert.match(await t.pg.locator('section.campanhas-roi .identidade-conflito').textContent(),
+    /Duas campanhas com a mesma utm_campaign .*: BF A\. 12 visitas com uma variante ficaram sem campanha, e o retorno delas fica suspenso até decidir em Configurações → Atribuição\./);
   await t.c.close();
 }
 await navegador.close();

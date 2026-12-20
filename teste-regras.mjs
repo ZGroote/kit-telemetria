@@ -256,7 +256,7 @@ assert.deepEqual(R.limpar(R.TIPOS.view, { entrada: 1 }), { entrada: 1 }, 'a marc
   assert.deepEqual([linhas.campanhas[1].investimento, linhas.campanhas[1].rateado, linhas.campanhas[1].custo_por_contato], [null, false, null],
     'investimento não lançado é null (não R$ 0) e não tem custo por contato');
   assert.equal(linhas.campanhas[2].custo_por_contato, null, 'nunca divide por zero');
-  assert.deepEqual({ ...linhas.total, cobertura_investimento: undefined }, { cobertura_investimento: undefined, visitas: 16, contatos: 6, contatos_pos_campanha: 3, investimento: 10, campanhas_sem_investimento: 2, custo_por_contato: null },
+  assert.deepEqual({ ...linhas.total, cobertura_investimento: undefined, campanhas_em_conflito: undefined }, { cobertura_investimento: undefined, campanhas_em_conflito: undefined, visitas: 16, contatos: 6, contatos_pos_campanha: 3, investimento: 10, campanhas_sem_investimento: 2, custo_por_contato: null },
     'total não divide R$ 10 pelos contatos de campanhas sem investimento lançado');
   // lançar R$ 0 é zero declarado: custo por contato R$ 0,00
   const zero = montar(cams, periodo, [{ campanha: 1, valor: 0, rateado: false }, { campanha: 2, valor: 10, rateado: true }, { campanha: 3, valor: 5, rateado: false }]);
@@ -555,7 +555,9 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   const res = await A.importarAnuncios(dbFalso, 'loja', '2026-12-12', env({ META_ANUNCIOS: 'loja:act_22:EAAbc', GOOGLE_ANUNCIOS: 'loja:1234567890', ...google }), fTudo);
   const lancou = rpcs.filter(([f]) => f === 'investimento_lancar_em').map(([, a]) => [a.p_inicio, a.p_valor, a.p_substitui, a.p_lancado_por]);
   assert.deepEqual(lancou, [['2026-12-05', 12.3, 9, A.LANCADO_POR.meta], ['2026-12-06', 1, null, A.LANCADO_POR.meta]], 'corrige o dia 5 (1 → 12,30) e lança o 6');
-  assert.deepEqual(res.meta, { desde: '2026-12-05', campanhas: 1, lancados: 2, sem_par: [], dias_com_manual: [] });
+  assert.deepEqual(res.meta, { desde: '2026-12-05', campanhas: 1, lancados: 2, sem_par: [], dias_com_manual: [], ambiguos: [], sem_vinculo: [], vinculados: 1 });
+  assert.deepEqual(rpcs.filter(([f]) => f === 'anuncio_vincular').map(([, a]) => [a.p_conta, a.p_externo, a.p_campanha, a.p_origem]), [['act_22', '9', 1, 'nome']],
+    'achou pelo nome: guarda o vínculo pelo ID da conta e da campanha');
   const conf = rpcs.filter(([f]) => f === 'investimento_conferir').map(([, a]) => a);
   assert.deepEqual(conf, [{ p_projeto: 'loja', p_fonte: 'meta', p_lancado_por: A.LANCADO_POR.meta, p_desde: '2026-12-05', p_ate: '2026-12-11', p_campanhas: [1] }],
     'a Meta, que veio inteira, confere a janela; o Google, com erro, não');
@@ -571,5 +573,53 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   assert.equal(A.CREDENCIAL_RE.test('Meta: 500 Service temporarily unavailable'), false, 'instabilidade não é credencial');
   assert.deepEqual(rpcs.at(-1)[0], 'anuncios_salvar');
   assert.ok(!JSON.stringify(rpcs).includes('EAAbc'), 'token nunca vai ao banco');
+}
+// Identidade da campanha (CAM-01 a CAM-03): uma regra para visita, negócio e gasto; nunca depende da ordem das linhas
+{
+  const A = await import(new URL('./supabase/functions/_shared/anuncios.ts', import.meta.url));
+  for (const [v, k] of [['Black Friday', 'black-friday'], [' BLACK_FRIDAY ', 'black-friday'], ['black--friday', 'black-friday'], ['Promoção Natal', 'promocao-natal'],
+    ['PROMOÇÃO_NATAL', 'promocao-natal'], ['-natal-', 'natal'], ['natal.26', 'natal.26'], ['', null], ['  ', null], [null, null], ['___', null]]) assert.equal(R.chaveCampanha(v), k, String(v));
+  const bf = { id: 7, utm_campaign: 'black-friday' }, bf2 = { id: 3, utm_campaign: 'black_friday' }, natal = { id: 9, utm_campaign: 'natal' };
+  assert.deepEqual(R.resolverCampanha('Black Friday', [bf, natal]), { campanha: 7 }, 'uma campanha: Black Friday liga a black-friday');
+  for (const lista of [[bf, bf2, natal], [natal, bf2, bf]]) {
+    assert.deepEqual(R.resolverCampanha('Black Friday', lista), { campanha: null, candidatos: [3, 7] }, 'duas com a mesma chave: nenhuma, nos dois sentidos');
+    assert.deepEqual(R.resolverCampanha('BLACK_friday', lista), { campanha: 3 }, 'a idêntica (sem maiúscula) vai para ela');
+    assert.deepEqual(R.resolverCampanha('Black Friday', lista, [{ chave: 'black-friday', campanha: 7 }]), { campanha: 7 }, 'decisão salva');
+  }
+  assert.deepEqual(R.resolverCampanha('outra', [bf]), { campanha: null, candidatos: [] });
+  // gasto: R$ 100 de "Black Friday" em black-friday; com black_friday também cadastrada, não lança e pede revisão
+  const g = (nome, valor, id = '55', conta = 'act_1') => ({ plataforma: 'meta', conta, id, nome, dia: '2026-12-05', valor, moeda: 'BRL' });
+  const um = A.planoAnuncios('meta', [g('Black Friday', 100)], [bf, natal], [], 'BRL');
+  assert.deepEqual([um.lancar.map((x) => [x.campanha, x.valor]), um.vincular], [[[7, 100]], [{ conta: 'act_1', externo: '55', nome: 'Black Friday', campanha: 7 }]]);
+  const planos = [[bf, bf2, natal], [natal, bf2, bf]].map((lista) => A.planoAnuncios('meta', [g('Black Friday', 100)], lista, [], 'BRL'));
+  for (const p of planos) assert.deepEqual([p.lancar, p.vincular, p.ambiguos], [[], [], [{ conta: 'act_1', id: '55', nome: 'Black Friday', valor: 100, candidatos: [3, 7] }]]);
+  // com vínculo: o anúncio renomeado continua indo para a mesma campanha; o mesmo ID em outra conta é outra campanha
+  const vinc = [{ plataforma: 'meta', conta: 'act_1', externo: '55', campanha: 7 }, { plataforma: 'meta', conta: 'act_2', externo: '55', campanha: 9 }];
+  const renomeado = A.planoAnuncios('meta', [g('Black Friday 2026 - Conversão', 100), g('Qualquer nome', 40, '55', 'act_2')], [bf, bf2, natal], [], 'BRL', vinc);
+  assert.deepEqual([renomeado.lancar.map((x) => [x.campanha, x.valor]), renomeado.vincular, renomeado.ambiguos], [[[7, 100], [9, 40]], [], []]);
+  assert.deepEqual(A.planoAnuncios('google', [{ ...g('Natal', 5), plataforma: 'google' }], [natal], [], 'BRL', vinc).vincular.length, 1, 'vínculo da Meta não vale para o Google');
+  // receita e retorno: campanha em conflito com visitas sem destino fica sem retorno (e o total também); sem alerta de "sem visita"
+  const per = { cobertura: { estado: 'completa', desde: '2026-01-01', metas: true }, contatos_configurados: true,
+    campanhas: [{ campanha: 3, visitas: 0, contatos: 0, contatos_pos_campanha: 0 }, { campanha: 7, visitas: 40, contatos: 4, contatos_pos_campanha: 0 }],
+    negocios: { configurado: true, recebido_em: '2026-12-01T00:00:00Z', completo: true, cobertura: { fechados: 30, medidos: 30, declarados: 0, sem_origem: 0 },
+      campanhas: { '7': { fechamentos: 30, receita: 1000, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } } },
+      sem_campanha: { fechamentos: 0, receita: 0, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } }, declarados: [],
+      sem_origem: { fechamentos: 0, receita: 0 }, codigo_sem_origem: { fechamentos: 0, receita: 0 }, maturacao: { janela_dias: 30, em_maturacao: false, abertos: 0 } } };
+  const cams = [{ id: 3, nome: 'BF B', canal: 'social', utm_campaign: 'black_friday', proxy: null, inicio: '2026-01-01', fim: null },
+    { id: 7, nome: 'BF A', canal: 'social', utm_campaign: 'black-friday', proxy: null, inicio: '2026-01-01', fim: null }];
+  const inv = [{ campanha: 3, valor: 50, rateado: false }, { campanha: 7, valor: 100, rateado: false }];
+  const cob = [{ campanha: 3, previstos: 30, verificados: 30 }, { campanha: 7, previstos: 30, verificados: 30 }];
+  const livre = R.montarCampanhas(cams, per, inv, cob);
+  assert.equal(livre.campanhas.find((c) => c.id === 7).retorno, 10);
+  const conflito = R.montarCampanhas(cams, { ...per, conflitos: [{ chave: 'black-friday', campanhas: [3, 7], visitas: 12 }] }, inv, cob);
+  const l7 = conflito.campanhas.find((c) => c.id === 7);
+  assert.deepEqual([l7.retorno, l7.custo_por_ganho, l7.custo_por_contato, l7.investimento, l7.receita], [null, null, null, 100, 1000], 'observado fica; retorno suspenso');
+  assert.deepEqual(l7.identidade, { estado: 'conflito', chave: 'black-friday', visitas_sem_destino: 12, campanhas: [3, 7] });
+  assert.deepEqual([conflito.total.retorno, conflito.total.campanhas_em_conflito], [null, [7, 3]]);
+  assert.equal(R.montarCampanhas(cams, { ...per, conflitos: [{ chave: 'black-friday', campanhas: [3, 7], visitas: 0 }] }, inv, cob).campanhas.find((c) => c.id === 7).retorno, 10,
+    'conflito sem visita perdida no período não suspende');
+  const al = R.alertasCampanhas(conflito, inv, null, 30);
+  assert.equal(al.avaliados.some((x) => x.regra === 'campanha_sem_visita'), false, 'BF B com 0 visitas, mas em conflito: indeterminado');
+  assert.equal(R.alertasCampanhas(livre, inv, null, 30).ativos.some((x) => x.regra === 'campanha_sem_visita' && x.chave === '3'), true, 'sem conflito: avisa');
 }
 console.log('ok — regras conferem');

@@ -5,6 +5,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 
 const PASTA = new URL('./supabase/migrations/', import.meta.url);
+const R = await import(new URL('./supabase/functions/_shared/regras.ts', import.meta.url));
 
 // As migrações também rodam num Postgres comum (servidor/, VPS): nada que só exista no Supabase (AGENTS.md, regra 11).
 // Uma função plpgsql que chamasse auth.uid() seria criada sem erro e só quebraria na VPS na hora de rodar.
@@ -302,6 +303,77 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   await assert.rejects(db.query(`select investimento_conferir('cob','tiktok','x',${H}-2,${H}-1,'{}')`), /parametro invalido/);
   await assert.rejects(db.query(`select investimento_conferir('cob','meta','x',${H}-1,${H}-2,'{}')`), /parametro invalido/);
   assert.deepEqual((await um(`select anuncios_dados('cob', ${H}-7, ${H}-1) x`)).x.campanhas.find((c) => c.id === ca).inicio, await dia(30));
+}
+
+// identidade da campanha: a regra do SQL é a mesma do regras.ts; visitas variantes vão para a única campanha da chave;
+// duas campanhas com a mesma chave não dependem da ordem; decisões e vínculos ficam no histórico
+{
+  // mesma chave nos dois lados, em casos fixos e em textos aleatórios com acento, espaço, "-", "_" e "."
+  let semente = 7;
+  const aleat = (n) => { semente = (Math.imul(semente, 1103515245) + 12345) >>> 0; return semente % n; };
+  const letras = 'aAbBçÇãÃéÉõÕüÜ -_.19';
+  const textos = ['Black Friday', ' BLACK_FRIDAY ', 'black--friday', 'Promoção Natal', 'PROMOÇÃO_NATAL', '-natal-', 'natal.26', '', '   ', '___', 'Açaí Ñandu',
+    ...Array.from({ length: 300 }, () => Array.from({ length: 1 + aleat(12) }, () => letras[aleat(letras.length)]).join(''))];
+  const { rows } = await db.query('select t, campanha_chave(t) k from unnest($1::text[]) t', [textos]);
+  for (const r of rows) assert.equal(r.k, R.chaveCampanha(r.t), `chave de ${JSON.stringify(r.t)}`);
+
+  const H = '(now() at time zone fuso())::date', sp = (d) => `((current_date-${d})::timestamp + interval '12 hours') at time zone 'America/Sao_Paulo'`;
+  await db.exec("insert into projetos(id,nome,guardar_atribuicao_dias) values ('ident','Identidade',365)");
+  const camp = async (utm) => (await um(`select campanha_salvar('ident',null,'social',$1,$1,null,${H}-60,null) x`, [utm])).x.id;
+  const bf = await camp('black-friday'), natal = await camp('natal');
+  await assert.rejects(db.query(`select campanha_salvar('ident',null,'social','BF 2','black_friday',null,${H}-60,null)`), /utm_campaign ambigua: black-friday/, 'cadastro novo ambíguo é recusado');
+  const visita = (s, utm, d = 5) => db.exec(`insert into visitas_origem(projeto,sessao,entrada,fonte,meio,campanha) values ('ident','${s}',${sp(d)},'facebook','social',${utm == null ? 'null' : `'${utm}'`})`);
+  await visita('i1', 'black-friday'); await visita('i2', 'black friday'); await visita('i3', 'black_friday'); await visita('i4', 'natal'); await visita('i5', 'outra');
+  const periodo = async () => (await um(`select campanhas_periodo('ident',current_date-10,current_date) x`)).x;
+  let per = await periodo();
+  assert.equal(per.campanhas.find((c) => c.campanha === bf).visitas, 3, '"black friday" e "black_friday" vão para black-friday (única com a chave)');
+  assert.deepEqual(per.sem_campanha.map((x) => x.campanha), ['outra']);
+  // conflito antigo (cadastrado antes da regra): black_friday entra direto na tabela
+  const bf2 = (await um(`insert into campanhas(projeto,canal,nome,utm_campaign,inicio) values ('ident','social','BF 2','black_friday',${H}-60) returning id`)).id;
+  per = await periodo();
+  assert.deepEqual([per.campanhas.find((c) => c.campanha === bf).visitas, per.campanhas.find((c) => c.campanha === bf2).visitas], [1, 1], 'cada idêntica na sua');
+  assert.deepEqual(per.sem_campanha.map((x) => x.campanha).sort(), ['black friday', 'outra'], 'a variante fica sem campanha, não na primeira da lista');
+  const tab = async () => (await um(`select campanhas_tabela('ident',current_date-10,current_date,'safra','ultimo') x`)).x;
+  assert.deepEqual((await tab()).conflitos, [{ chave: 'black-friday', campanhas: [bf, bf2], visitas: 1 }]);
+  // a função do SQL e a do regras.ts decidem igual, valor a valor
+  const lista = (await um(`select jsonb_agg(jsonb_build_object('id', id, 'utm_campaign', utm_campaign)) x from campanhas where projeto='ident'`)).x;
+  const confere = async (apelidos = []) => { for (const v of ['black-friday', 'Black Friday', 'BLACK_FRIDAY', 'black_friday', 'natal', 'Natal ', 'outra', '']) {
+    assert.equal((await um('select campanha_da_utm($1,$2) c', ['ident', v])).c, R.resolverCampanha(v, lista, apelidos).campanha, `destino de ${JSON.stringify(v)}`); } };
+  await confere();
+  let ident = (await um(`select campanhas_identidade('ident') x`)).x;
+  assert.deepEqual(ident.conflitos.map((k) => [k.chave, k.campanhas.map((c) => c.id), k.decisao, k.variantes]), [['black-friday', [bf, bf2], null, [{ valor: 'black friday', visitas: 1 }]]]);
+  // decidir: a variante vai para a escolhida, entra no histórico; só entre as campanhas da chave; desfazer volta o conflito
+  await assert.rejects(db.query(`select campanha_apelidar('ident','Black Friday',$1,'Ana')`, [natal]), /campanha nao encontrada/);
+  await um(`select campanha_apelidar('ident','Black Friday',$1,'Ana') x`, [bf2]);
+  await confere([{ chave: 'black-friday', campanha: bf2 }]);
+  assert.deepEqual([(await tab()).conflitos, (await periodo()).campanhas.find((c) => c.campanha === bf2).visitas], [[], 2]);
+  await um(`select campanha_apelidar('ident','black-friday',null,'Bia') x`);
+  assert.equal((await tab()).conflitos.length, 1, 'desfeita: conflito de volta');
+  ident = (await um(`select campanhas_identidade('ident') x`)).x;
+  assert.deepEqual(ident.decisoes.map((d) => [d.tipo, d.chave, d.de, d.para, d.por]), [['apelido', 'black-friday', bf2, null, 'Bia'], ['apelido', 'black-friday', null, bf2, 'Ana']]);
+  // vínculo do anúncio: a importação não troca o que existe; a decisão manual troca e fica no histórico; ID igual em outra conta é outro
+  const vinc = (conta, ext, nome, c, origem, por) => um(`select anuncio_vincular('ident','meta',$1,$2,$3,$4,$5,$6) x`, [conta, ext, nome, c, origem, por]);
+  await vinc('act_1', '55', 'Black Friday', bf, 'nome', 'Meta Ads (automático)');
+  assert.equal((await vinc('act_1', '55', 'BF renomeada', natal, 'nome', 'Meta Ads (automático)')).x.campanha, bf, 'pelo nome nunca troca');
+  await vinc('act_2', '55', 'Outra conta', natal, 'nome', 'Meta Ads (automático)');
+  assert.equal((await vinc('act_1', '55', null, bf2, 'manual', 'Ana')).x.campanha, bf2);
+  await vinc('act_1', '55', null, null, 'manual', 'Ana');
+  ident = (await um(`select campanhas_identidade('ident') x`)).x;
+  assert.deepEqual(ident.vinculos.map((v) => [v.conta, v.externo, v.campanha, v.origem]), [['act_2', '55', natal, 'nome']]);
+  assert.deepEqual(ident.decisoes.slice(0, 2).map((d) => [d.tipo, d.chave, d.de, d.para]), [['vinculo', 'meta:act_1:55', bf2, null], ['vinculo', 'meta:act_1:55', bf, bf2]]);
+  await assert.rejects(vinc('act_1', '56', 'x', 999999, 'manual', 'Ana'), /campanha nao encontrada/);
+  await assert.rejects(vinc('act_1', '56', 'x', null, 'nome', 'Ana'), /parametro invalido/);
+  // gasto de duas plataformas: o dia só fica conferido com as duas resolvidas; lançamento manual vale o dia inteiro
+  await um(`select anuncio_vincular('ident','meta','act_1','70','Natal',$1,'nome','Meta Ads (automático)') x`, [natal]);
+  await um(`select anuncio_vincular('ident','google','111','80','Natal',$1,'nome','Google Ads (automático)') x`, [natal]);
+  await um(`select investimento_conferir('ident','meta','Meta Ads (automático)',${H}-3,${H}-1,'{}') n`);
+  const cobN = async () => (await um(`select investimento_cobertura('ident',${H}-3,${H}-1) x`)).x.find((x) => x.campanha === natal);
+  let k = await cobN();
+  assert.deepEqual([k.previstos, k.verificados, k.fontes, k.fontes_pendentes], [3, 0, ['google', 'meta'], ['google']], 'só a Meta conferiu: nenhum dia completo');
+  await um(`select investimento_lancar('ident',$1,${H}-1,${H}-1,0,'Ana',null,null,'ident-zero') x`, [natal]);
+  await um(`select investimento_conferir('ident','google','Google Ads (automático)',${H}-2,${H}-2,'{}') n`);
+  k = await cobN();
+  assert.deepEqual([k.verificados, k.pendentes, k.fontes_pendentes], [2, [(await um(`select (${H}-3)::text d`)).d], ['google']], 'dia 2: as duas; dia 1: manual; dia 3: falta o Google');
 }
 
 // atribuição: identidade imutável, escopo por projeto, idempotência e correção concorrente.
@@ -685,7 +757,7 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
 }
 
 for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado', 'campos_erros',
-  'alertas_verificar', 'alertas_confirmar', 'alertas_novos', 'anuncios_vez', 'anuncios_dados', 'anuncios_salvar', 'anuncios_pendente', 'investimento_conferir', 'investimento_cobertura', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'investimento_lancar_em', 'campanha_salvar', 'campanhas_tabela', 'negocio_salvar', 'negocios_lista', 'negocios_completo_salvar']) {
+  'alertas_verificar', 'alertas_confirmar', 'alertas_novos', 'anuncios_vez', 'anuncios_dados', 'anuncios_salvar', 'anuncios_pendente', 'investimento_conferir', 'investimento_cobertura', 'campanha_da_utm', 'campanhas_mapa', 'anuncio_vincular', 'campanha_apelidar', 'campanhas_identidade', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'investimento_lancar_em', 'campanha_salvar', 'campanhas_tabela', 'negocio_salvar', 'negocios_lista', 'negocios_completo_salvar']) {
   const { rows } = await db.query(`select has_function_privilege('anon', p.oid, 'execute') ok from pg_proc p where proname = $1`, [f]);
   assert.equal(rows[0].ok, false, `anon não pode executar ${f}`);
 }

@@ -5,16 +5,19 @@
 //   GOOGLE_ANUNCIOS=projeto:1234567890[,projeto2:...]                    (ID da conta, só números)
 //   GOOGLE_ADS_DEV_TOKEN, GOOGLE_ADS_CLIENT_ID, GOOGLE_ADS_CLIENT_SECRET, GOOGLE_ADS_REFRESH_TOKEN e, com conta de
 //   administrador (MCC), GOOGLE_ADS_LOGIN_CUSTOMER_ID.
-// Par: a campanha do anúncio casa com a do kit quando o nome dela é o utm_campaign da campanha do kit, sem diferença
-// de maiúscula, acento nem entre espaço, "-" e "_" ("Black Friday" = black-friday). Use {{campaign.name}} no utm_campaign dos anúncios da Meta para casar sozinho.
+// Par: a campanha do anúncio fica ligada à do kit pelo ID dela na plataforma e na conta (anuncio_vinculos). Sem
+// vínculo, a primeira vez acha pelo nome, com a mesma regra das visitas (regras.ts, resolverCampanha: "Black Friday" =
+// black-friday) e guarda o vínculo; renomear depois não muda o destino. Nome que serve a duas campanhas do kit fica
+// para revisão (não lança); dá para ligar à mão no painel.
+import { resolverCampanha } from './regras.ts';
 
 export type Plataforma = 'meta' | 'google';
-export type Gasto = { plataforma: Plataforma; id: string; nome: string; dia: string; valor: number; moeda: string };
+export type Gasto = { plataforma: Plataforma; conta: string; id: string; nome: string; dia: string; valor: number; moeda: string };
+export type Vinculo = { plataforma: Plataforma; conta: string; externo: string; campanha: number };
 export type CampanhaKit = { id: number; utm_campaign: string | null; inicio?: string };
 export type Lancamento = { id: number; campanha: number; inicio: string; fim: string; valor: number; lancado_por: string };
 export type Contas = { meta?: { conta: string; token: string }; google?: { cliente: string } };
 
-export const nomeCampanha = (v: string) => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[\s_-]+/g, '-');
 export const META_VERSAO = 'v27.0';
 export const GOOGLE_VERSAO = 'v26';
 export const LANCADO_POR: Record<Plataforma, string> = { meta: 'Meta Ads (automático)', google: 'Google Ads (automático)' };
@@ -64,7 +67,7 @@ export async function gastoMeta(conta: string, token: string, desde: string, ate
   for (let paginas = 0; url && paginas < 50; paginas++) {
     // token no cabeçalho, não na URL (não aparece em log de proxy)
     const d = await json(await buscar(url, { headers: { Authorization: `Bearer ${token}` } }), 'Meta');
-    for (const x of d.data ?? []) saida.push({ plataforma: 'meta', id: String(x.campaign_id), nome: String(x.campaign_name ?? ''), dia: String(x.date_start), valor: Number(x.spend) || 0, moeda: String(x.account_currency ?? '') });
+    for (const x of d.data ?? []) saida.push({ plataforma: 'meta', conta, id: String(x.campaign_id), nome: String(x.campaign_name ?? ''), dia: String(x.date_start), valor: Number(x.spend) || 0, moeda: String(x.account_currency ?? '') });
     url = d.paging?.next ?? null;
   }
   // parar antes da última página deixaria dias somados pela metade: sem todas, nada é lançado nem conferido
@@ -85,7 +88,7 @@ export async function gastoGoogle(cliente: string, env: (k: string) => string | 
   for (let n = 0; n < 50; n++) {
     const d = await json(await buscar(`https://googleads.googleapis.com/${GOOGLE_VERSAO}/customers/${cliente}/googleAds:search`,
       { method: 'POST', headers, body: JSON.stringify(pagina ? { query, pageToken: pagina } : { query }) }), 'Google Ads');
-    for (const x of d.results ?? []) saida.push({ plataforma: 'google', id: String(x.campaign?.id), nome: String(x.campaign?.name ?? ''), dia: String(x.segments?.date),
+    for (const x of d.results ?? []) saida.push({ plataforma: 'google', conta: cliente, id: String(x.campaign?.id), nome: String(x.campaign?.name ?? ''), dia: String(x.segments?.date),
       valor: Math.round(Number(x.metrics?.costMicros ?? 0) / 1e4) / 100, moeda: String(x.customer?.currencyCode ?? '') });
     pagina = d.nextPageToken;
     if (!pagina) return saida;
@@ -93,17 +96,30 @@ export async function gastoGoogle(cliente: string, env: (k: string) => string | 
   throw new Error('Google Ads: resposta com mais de 50 páginas; a janela não foi conferida');
 }
 
-// O que lançar: um lançamento por campanha do kit e dia, somando as campanhas do anúncio que casam com ela.
-// Valor igual ao já lançado: nada. Diferente: corrige (substitui), com motivo. Dia com lançamento manual da mesma
-// campanha: não lança (contaria duas vezes) e avisa.
-export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas: CampanhaKit[], lancamentos: Lancamento[], moeda: string) {
+// O que lançar: um lançamento por campanha do kit e dia, somando as campanhas do anúncio ligadas a ela (pelo vínculo
+// ou, sem vínculo, pelo nome; o vínculo novo sai em "vincular"). Valor igual ao já lançado: nada. Diferente: corrige
+// (substitui), com motivo. Dia com lançamento manual da mesma campanha: não lança (contaria duas vezes) e avisa.
+type Pendente = { conta: string; id: string; nome: string; valor: number; candidatos?: number[] };
+export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas: CampanhaKit[], lancamentos: Lancamento[], moeda: string,
+  vinculos: Vinculo[] = [], apelidos: { chave: string; campanha: number }[] = []) {
   const outra = gastos.find((g) => g.moeda && g.moeda !== moeda);
-  if (outra) return { lancar: [], sem_par: [], manuais: [], casadas: [], erro: `a conta de anúncios está em ${outra.moeda} e o projeto em ${moeda}` };
-  const porUtm = new Map(campanhas.filter((c) => c.utm_campaign).map((c) => [nomeCampanha(c.utm_campaign!), c.id]));
+  if (outra) return { lancar: [], sem_par: [], manuais: [], casadas: [], vincular: [], ambiguos: [], sem_vinculo: [], erro: `a conta de anúncios está em ${outra.moeda} e o projeto em ${moeda}` };
+  const ligado = new Map(vinculos.filter((v) => v.plataforma === plataforma).map((v) => [`${v.conta}|${v.externo}`, Number(v.campanha)]));
   const somas = new Map<string, number>(), semPar = new Set<string>(), casadas = new Set<number>();
+  const vincular = new Map<string, { conta: string; externo: string; nome: string; campanha: number }>(), pendentes = new Map<string, Pendente>();
   for (const g of gastos) {
-    const c = porUtm.get(nomeCampanha(g.nome));
-    if (c == null) { if (g.valor > 0) semPar.add(g.nome || g.id); continue; }
+    const chaveExt = `${g.conta}|${g.id}`;
+    let c = ligado.get(chaveExt) ?? vincular.get(chaveExt)?.campanha ?? null;
+    if (c == null) {
+      const r = resolverCampanha(g.nome, campanhas, apelidos);
+      if (r.campanha != null) { c = r.campanha; vincular.set(chaveExt, { conta: g.conta, externo: g.id, nome: g.nome, campanha: c }); }
+      else {
+        const p = pendentes.get(chaveExt) ?? { conta: g.conta, id: g.id, nome: g.nome, valor: 0, ...(r.candidatos.length > 1 ? { candidatos: r.candidatos } : {}) };
+        p.valor = Math.round((p.valor + g.valor) * 100) / 100; pendentes.set(chaveExt, p);
+        if (g.valor > 0) semPar.add(g.nome || g.id);
+        continue;
+      }
+    }
     casadas.add(c);
     const k = `${c}|${g.dia}`;
     somas.set(k, Math.round(((somas.get(k) ?? 0) + g.valor) * 100) / 100);
@@ -121,7 +137,9 @@ export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas
     lancar.push({ campanha, dia, valor, chave: `${plataforma}:${campanha}:${dia}:${valor.toFixed(2)}:${antes?.id ?? 0}`, substitui: antes?.id ?? null });
   }
   lancar.sort((a, b) => a.dia.localeCompare(b.dia) || a.campanha - b.campanha);
-  return { lancar, sem_par: [...semPar].sort(), manuais: [...manuais].sort(), casadas: [...casadas].sort((a, b) => a - b), erro: null as string | null };
+  const pend = [...pendentes.values()].filter((p) => p.valor > 0 || p.candidatos).sort((a, b) => b.valor - a.valor || a.nome.localeCompare(b.nome));
+  return { lancar, sem_par: [...semPar].sort(), manuais: [...manuais].sort(), casadas: [...casadas].sort((a, b) => a - b), vincular: [...vincular.values()],
+    ambiguos: pend.filter((p) => p.candidatos), sem_vinculo: pend.filter((p) => !p.candidatos), erro: null as string | null };
 }
 
 // Erro de acesso (token vencido, revogado ou sem permissão): o painel diz para trocar o segredo, não para esperar
@@ -138,6 +156,7 @@ export async function importarAnuncios(db: Banco, projeto: string, hoje: string,
   const { data: d, error: erro } = await db.rpc('anuncios_dados', { p_projeto: projeto, p_desde: new Date(Date.parse(`${hoje}T00:00:00Z`) - MAX_DIAS * 864e5).toISOString().slice(0, 10), p_ate: ate });   // lançamentos até onde a janela pode voltar
   if (erro) throw erro;
   const moeda = d.moeda ?? 'BRL', campanhas: CampanhaKit[] = d.campanhas ?? [], lancamentos = (d.lancamentos ?? []).map((x: Lancamento) => ({ ...x, valor: Number(x.valor) }));
+  const vinculos: Vinculo[] = d.vinculos ?? [], apelidos = d.apelidos ?? [];
   const inicios = campanhas.filter((c) => c.utm_campaign && c.inicio).map((c) => String(c.inicio)).sort();
   for (const plataforma of ['meta', 'google'] as const) {
     if (!contas[plataforma]) continue;
@@ -147,8 +166,14 @@ export async function importarAnuncios(db: Banco, projeto: string, hoje: string,
       const { desde } = janelaAnuncios(hoje, pend, inicios[0] ?? null);
       const gastos = plataforma === 'meta' ? await gastoMeta(contas.meta!.conta, contas.meta!.token, desde, ate, buscar)
         : await gastoGoogle(contas.google!.cliente, env, desde, ate, buscar);
-      const plano = planoAnuncios(plataforma, gastos, campanhas, lancamentos, moeda);
+      const plano = planoAnuncios(plataforma, gastos, campanhas, lancamentos, moeda, vinculos, apelidos);
       if (plano.erro) { resultado[plataforma] = { erro: plano.erro }; continue; }
+      // vínculo antes do lançamento: a próxima vez acha pelo ID, mesmo que o anúncio mude de nome
+      for (const v of plano.vincular) {
+        const { error } = await db.rpc('anuncio_vincular', { p_projeto: projeto, p_plataforma: plataforma, p_conta: v.conta, p_externo: v.externo,
+          p_nome: v.nome, p_campanha: v.campanha, p_origem: 'nome', p_por: LANCADO_POR[plataforma] });
+        if (error) throw error;
+      }
       let lancados = 0;
       for (const x of plano.lancar) {
         const { error } = await db.rpc('investimento_lancar_em', { p_moeda: moeda, p_projeto: projeto, p_campanha: x.campanha, p_inicio: x.dia, p_fim: x.dia,
@@ -161,7 +186,10 @@ export async function importarAnuncios(db: Banco, projeto: string, hoje: string,
       const { error: ec } = await db.rpc('investimento_conferir', { p_projeto: projeto, p_fonte: plataforma, p_lancado_por: LANCADO_POR[plataforma],
         p_desde: desde, p_ate: ate, p_campanhas: plano.casadas });
       if (ec) throw ec;
-      resultado[plataforma] = { desde, campanhas: new Set(gastos.map((g) => g.id)).size, lancados, sem_par: plano.sem_par.slice(0, 20), dias_com_manual: plano.manuais };
+      resultado[plataforma] = { desde, campanhas: new Set(gastos.map((g) => g.id)).size, lancados, sem_par: plano.sem_par.slice(0, 20), dias_com_manual: plano.manuais,
+        // sem a conta: o ID dela não vai ao banco do resultado nem ao painel (ligar à mão usa a conta dos segredos)
+        ambiguos: plano.ambiguos.slice(0, 20).map(({ conta: _, ...x }) => x), sem_vinculo: plano.sem_vinculo.slice(0, 20).map(({ conta: _, ...x }) => x),
+        vinculados: plano.vincular.length };
     } catch (err) {
       // o texto vai para o banco e para o painel: tira qualquer segredo que a plataforma tenha ecoado
       const segredos = [contas.meta?.token, ...['GOOGLE_ADS_DEV_TOKEN', 'GOOGLE_ADS_CLIENT_SECRET', 'GOOGLE_ADS_REFRESH_TOKEN'].map(env)].filter((x): x is string => !!x && x.length >= 6);

@@ -595,6 +595,12 @@ investimento**:
   `utm_campaign` e o canal não mudam depois de criados; para mudar, crie outra campanha, e assim as visitas antigas
   não trocam de campanha. Evite datas e números longos na `utm_campaign` (`natal26`, não `natal-2026-12-24`): a
   coleta os mascara, e o cadastro recusa.
+- **Identificação das campanhas:** visita, negócio e gasto dos anúncios seguem a mesma regra. Vão para a campanha com a
+  `utm_campaign` idêntica (sem diferença de maiúscula); senão, para a única campanha com a mesma **chave** (sem
+  maiúscula, acento, espaço, `-` e `_`: "Black Friday", `black_friday` e `black-friday` têm a mesma). O cadastro recusa
+  uma campanha nova com a chave de outra. Se duas já dividem a chave (cadastradas antes desta regra), a variante não vai
+  para nenhuma, nunca para "a primeira da lista": o painel avisa, o retorno das duas fica suspenso e você decide em
+  Configurações → Atribuição para qual ela vai. Cada decisão fica no histórico, com quem decidiu.
 - **Investimentos**: valor por campanha e período. Uma correção vira um lançamento novo com motivo, e o anterior fica
   no histórico. No relatório, um período que corta o lançamento recebe a parte proporcional aos dias. Cada
   lançamento leva uma `chave`: reenviar o mesmo lançamento (a internet caiu no meio) não duplica, e a mesma chave
@@ -670,9 +676,12 @@ como investimento (o mesmo das Configurações, com "Meta Ads (automático)" ou 
 - **Dias conferidos:** quando a plataforma responde até a última página e tudo é lançado, cada dia da janela fica
   conferido para as campanhas dela, inclusive os sem gasto (zero comprovado, não "esqueceram de lançar"). Resposta
   incompleta (mais de 50 páginas, erro no meio) não confere nem lança nada.
-- **Par:** a campanha do anúncio casa com a campanha do kit cujo `utm_campaign` é o nome dela, sem diferença de maiúscula,
-  acento nem entre espaço, `-` e `_` ("Black Friday" casa com `black-friday`). Na Meta, use `utm_campaign={{campaign.name}}`
-  nos parâmetros de URL e cadastre a campanha no kit com esse nome. Campanha com gasto e sem par aparece no painel.
+- **Par:** a campanha do anúncio fica ligada à do kit pelo **ID dela na plataforma** (e na conta). Na primeira vez, o kit
+  acha pelo nome, com a regra acima ("Black Friday" vai para `black-friday`), e guarda o vínculo: renomear o anúncio
+  depois não muda o destino do gasto. Nome que serve a duas campanhas do kit, ou a nenhuma, não é lançado e aparece em
+  Configurações → Atribuição para ligar à mão. Nos parâmetros de URL do anúncio, prefira a `utm_campaign` escrita
+  (`utm_campaign=black-friday`) a `{{campaign.name}}`: com o nome da plataforma, renomear o anúncio muda a `utm_campaign`
+  das visitas novas, e elas deixam de casar com a campanha do kit.
 - **Correções:** a Meta e o Google ajustam o gasto dos últimos dias; quando o valor muda, o kit lança uma correção (o
   histórico fica). Dia que já tem investimento digitado à mão para a campanha não recebe o automático (contaria duas vezes).
 - **Moeda:** a conta de anúncios precisa estar na moeda do projeto; se não estiver, o kit não lança e avisa.
@@ -897,8 +906,9 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 - Configurações: `GET ?projeto=loja&config=1` lê; `POST ?projeto=loja` com `{ origens, guardar_dias, config, alertas }` (JSON) salva. Os dois exigem a mesma chave. `alertas` é `{ webhook, painel }` (`webhook` vazio desliga).
 - Teste dos alertas: `POST ?projeto=loja&alertas=teste` manda uma mensagem ao webhook salvo.
 - Resultado do CRM: `POST ?projeto=loja&resultado=1` com `{ visita, nome, valor }` (veja "Ligar com o CRM").
+- Identificação das campanhas: o `GET ?projeto=loja&atribuicao=1` traz `identidade` (`conflitos`, `variantes`, `vinculos`, `decisoes`); `POST ?projeto=loja&atribuicao=1` com `{ apelido: { valor, campanha, por } }` decide para qual campanha vai uma chave que duas dividem (`campanha: null` desfaz) e `{ vinculo: { plataforma, externo, nome, campanha, por } }` liga uma campanha do anúncio (`campanha: null` desliga; a conta vem dos segredos).
 - Atribuição: `GET ?projeto=loja&atribuicao=1` devolve `{ atribuicao, guardar_atribuicao_dias, campanhas, investimentos }`; `POST ?projeto=loja&atribuicao=1` com exatamente um de `{ atribuicao }`, `{ guardar_atribuicao_dias }`, `{ campanha }` ou `{ investimento }` (`chave` obrigatória: o reenvio igual devolve o mesmo lançamento e outro conteúdo com a mesma chave dá `409`; `substitui` e `motivo` para corrigir; `valor` em número, arredondado a centavos).
-- Campanhas: `GET ?projeto=loja&campanhas=1&dias=30` (ou `desde`/`ate` ISO, com `ate` exclusivo) devolve cobertura, visitas e contatos por safra e investimento/custo por contato de cada campanha (`investimento: null` = não lançado; `cobertura_investimento` = dias de gasto previstos, conferidos e pendentes, por campanha e no total), e em `sem_campanha` as visitas e contatos das origens sem campanha cadastrada (as 50 maiores e uma linha `outras`), com `total_sem_campanha`. Com conta de anúncios ligada, `anuncios` traz o estado da última importação (o mesmo de `atribuicao=1`; `null` sem conta). `dias=30` = hoje e os 29 dias anteriores; `desde`/`ate` só com a data são dias de São Paulo, e um horário no meio do dia vale o dia inteiro.
+- Campanhas: `GET ?projeto=loja&campanhas=1&dias=30` (ou `desde`/`ate` ISO, com `ate` exclusivo) devolve cobertura, visitas e contatos por safra e investimento/custo por contato de cada campanha (`investimento: null` = não lançado; `cobertura_investimento` = dias de gasto previstos, conferidos e pendentes, por campanha e no total; `identidade` = conflito de chave com visitas sem destino), e em `sem_campanha` as visitas e contatos das origens sem campanha cadastrada (as 50 maiores e uma linha `outras`), com `total_sem_campanha`. Com conta de anúncios ligada, `anuncios` traz o estado da última importação (o mesmo de `atribuicao=1`; `null` sem conta). `dias=30` = hoje e os 29 dias anteriores; `desde`/`ate` só com a data são dias de São Paulo, e um horário no meio do dia vale o dia inteiro.
 - Negócios: `POST ?projeto=loja&negocio=1` recebe um negócio; `POST ?projeto=loja&negocios=1` recebe `{ negocios: [...] }` (até 200; os dois aceitam também a `RESULTADO_CHAVE`); `GET ?projeto=loja&negocios=1` lista os 200 mais recentes. Negócios do CRM (receita) documenta payload, estágios, origem medida/declarada, safra/calendário e toque.
 
 O JSON traz `resumo`, `anterior`, `pessoas` (null se a identificação opcional estiver desligada), `por_dia`, `fontes`, `campanhas`, `dispositivos`, `paginas`, `vitals`,

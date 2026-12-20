@@ -166,6 +166,31 @@ export function origemDaVisita(d: Record<string, unknown>, ua: string): Origem {
   return { fonte: 'direto', meio: 'direto', campanha };
 }
 
+// Identidade da campanha (a mesma regra da migração 20261218000000_identidade_campanha.sql; teste-sql.mjs compara):
+// chave = sem maiúscula, acento, espaço, "-" ou "_" de sobra ("Black Friday", "black_friday" e "black-friday" iguais).
+const ACENTOS = 'ÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑáàâãäéèêëíìîïóòôõöúùûüçñ', SEM_ACENTO = 'AAAAAEEEEIIIIOOOOOUUUUCNaaaaaeeeeiiiiooooouuuucn';
+export function chaveCampanha(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const s = [...v.trim()].map((ch) => { const i = ACENTOS.indexOf(ch); return i < 0 ? ch : SEM_ACENTO[i]; }).join('')
+    .toLowerCase().replace(/[\s_-]+/g, '-').replace(/^-+|-+$/g, '');
+  return s || null;
+}
+// Para qual campanha vai um valor (utm da visita ou nome da campanha no anúncio): a utm idêntica (sem diferença de
+// maiúscula); senão a decisão salva para a chave; senão a única campanha com a mesma chave. Duas com a mesma chave e
+// nenhuma decisão: ambígua, não vai para nenhuma (nunca depende da ordem da lista).
+export type CampanhaIdentidade = { id: number; utm_campaign: string | null };
+export function resolverCampanha(valor: unknown, campanhas: CampanhaIdentidade[], apelidos: { chave: string; campanha: number }[] = []):
+  { campanha: number; candidatos?: undefined } | { campanha: null; candidatos: number[] } {
+  const k = chaveCampanha(valor);
+  if (k == null) return { campanha: null, candidatos: [] };
+  const exata = campanhas.find((c) => c.utm_campaign != null && c.utm_campaign.toLowerCase() === String(valor).trim().toLowerCase());
+  if (exata) return { campanha: Number(exata.id) };
+  const decidida = apelidos.find((a) => a.chave === k);
+  if (decidida) return { campanha: Number(decidida.campanha) };
+  const mesma = campanhas.filter((c) => chaveCampanha(c.utm_campaign) === k).map((c) => Number(c.id)).sort((a, b) => a - b);
+  return mesma.length === 1 ? { campanha: mesma[0] } : { campanha: null, candidatos: mesma };
+}
+
 // utm_campaign de uma campanha cadastrada: normalizada como a coleta grava a da visita (minusculo) e recusada (null)
 // se a máscara de texto() a mudaria (data longa, telefone, código): a visita chegaria mascarada e nunca casaria.
 export function lerUtmCampanha(v: unknown): string | null {
@@ -397,17 +422,21 @@ type PeriodoNegocios = { configurado: boolean; recebido_em?: string | null; comp
   sem_campanha_origens?: OrigemNegocios[];
   sem_origem: { fechamentos: number; receita: number }; codigo_sem_origem: { fechamentos: number; receita: number };
   maturacao: { janela_dias: number | null; em_maturacao: boolean | null; abertos: number; observacoes?: number } };
-type PeriodoComCampanhas = { cobertura: CoberturaCampanhas; campanhas: MetricaCampanha[] | null; sem_campanha?: SemCampanha[] | null; contatos_configurados?: boolean; negocios?: PeriodoNegocios; visao?: 'safra' | 'calendario'; toque?: 'ultimo' | 'primeiro' };
+type PeriodoComCampanhas = { cobertura: CoberturaCampanhas; campanhas: MetricaCampanha[] | null; sem_campanha?: SemCampanha[] | null; contatos_configurados?: boolean; negocios?: PeriodoNegocios; visao?: 'safra' | 'calendario'; toque?: 'ultimo' | 'primeiro'; conflitos?: ConflitoCampanha[] | null };
 type InvestimentoCampanha = { campanha: number | string; valor: number | string; rateado: boolean };
+// duas campanhas com a mesma chave, sem decisão, e visitas do período que não foram para nenhuma (SQL campanhas_tabela)
+export type ConflitoCampanha = { chave: string; campanhas: (number | string)[]; visitas: number };
 // Dias de gasto conferidos por campanha (SQL investimento_cobertura): previstos = vigência no período até ontem
-export type CoberturaGasto = { campanha: number | string; previstos: number; verificados: number; pendentes?: string[] | null; anuncios?: boolean; conferido_em?: string | null };
+export type CoberturaGasto = { campanha: number | string; previstos: number; verificados: number; pendentes?: string[] | null; anuncios?: boolean; conferido_em?: string | null;
+  fontes?: string[]; fontes_pendentes?: string[] };
 type EstadoGasto = 'completa' | 'parcial' | 'pendente' | 'sem_dias' | 'desconhecida';
 export function coberturaDoGasto(x: CoberturaGasto | undefined) {
   if (!x) return { estado: 'desconhecida' as EstadoGasto, dias_previstos: null, dias_verificados: null, dias_pendentes: null, pendentes: [] as string[], origem: null };
   const previstos = Number(x.previstos) || 0, verificados = Math.min(previstos, Number(x.verificados) || 0);
   const estado: EstadoGasto = previstos === 0 ? 'sem_dias' : verificados === previstos ? 'completa' : verificados ? 'parcial' : 'pendente';
   return { estado, dias_previstos: previstos, dias_verificados: verificados, dias_pendentes: previstos - verificados, pendentes: x.pendentes ?? [],
-    origem: x.anuncios ? 'anuncios' : 'lancamentos', ...(x.conferido_em ? { conferido_em: x.conferido_em } : {}) };
+    origem: x.anuncios ? 'anuncios' : 'lancamentos', ...(x.conferido_em ? { conferido_em: x.conferido_em } : {}),
+    ...(x.fontes?.length ? { fontes: x.fontes, fontes_pendentes: x.fontes_pendentes ?? [] } : {}) };
 }
 const gastoConferido = (c: { estado: EstadoGasto }) => c.estado === 'completa' || c.estado === 'sem_dias';
 const somaNula = (xs: (number | null)[]) => xs.some((x) => x == null) ? null : xs.reduce<number>((s, x) => s + (x ?? 0), 0);
@@ -422,6 +451,9 @@ const dinheiro = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 //   da campanha conferidos (cobertura); sem a cobertura (null), nenhum deles. Um dia sem gasto só vale zero conferido.
 export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComCampanhas, investimentos: InvestimentoCampanha[], cobertura: CoberturaGasto[] | null = null) {
   const coberturas = new Map((cobertura ?? []).map((x) => [String(x.campanha), x] as const));
+  // campanha num conflito de identidade com visitas sem destino: a receita dela pode estar faltando, então sem retorno
+  const conflitos = new Map<string, ConflitoCampanha>();
+  for (const k of periodo.conflitos ?? []) if (Number(k.visitas) > 0) for (const id of k.campanhas) conflitos.set(String(id), k);
   const metricas = new Map<string, MetricaCampanha>((periodo.campanhas ?? []).map((x): [string, MetricaCampanha] => [String(x.campanha), x]));
   const custos = new Map<string, { valor: number; rateado: boolean }>();
   for (const x of investimentos) {
@@ -458,12 +490,14 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
     const cob = coberturaDoGasto(coberturas.get(String(c.id))), conferido = gastoConferido(cob);
     // todos os dias previstos conferidos e nenhum lançamento: zero comprovado (a importação não achou gasto), não "não lançado"
     const investimento = custo ? dinheiro(custo.valor) : cob.estado === 'completa' ? 0 : null;
-    const invConferido = conferido ? investimento : null;
+    const conflito = conflitos.get(String(c.id));
+    const invConferido = conferido && !conflito ? investimento : null;
     const visitas = desligada ? null : m ? m.visitas : 0;
     const contatos = !contam ? null : m ? m.contatos : 0;
     const pos = !contam ? null : m ? m.contatos_pos_campanha : 0;
     const base = { id: c.id, nome: c.nome, canal: c.canal, utm_campaign: c.utm_campaign, proxy: c.proxy, inicio: c.inicio, fim: c.fim,
       visitas, contatos, contatos_pos_campanha: pos, investimento, rateado: custo?.rateado ?? false, cobertura_investimento: cob,
+      identidade: conflito ? { estado: 'conflito' as const, chave: conflito.chave, visitas_sem_destino: Number(conflito.visitas), campanhas: conflito.campanhas } : null,
       custo_por_contato: invConferido != null && completa && contatos != null && contatos > 0 ? dinheiro(invConferido / contatos) : null };
     if (!negocios) return base;
     const ind = indicador(negocios.campanhas[String(c.id)], invConferido);
@@ -507,7 +541,8 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
       : verificadosTotal ? 'parcial' : 'pendente') as EstadoGasto,
     dias_previstos: previstosTotal, dias_verificados: verificadosTotal, dias_pendentes: previstosTotal != null && verificadosTotal != null ? previstosTotal - verificadosTotal : null,
     campanhas_pendentes: linhas.filter((x) => !gastoConferido(x.cobertura_investimento)).map((x) => x.id) };
-  const invTotal = eficiencia && completa && semInvestimento === 0 && gastoTodo ? totalInvestimento : null;
+  const emConflito = linhas.filter((x) => x.identidade).map((x) => x.id);
+  const invTotal = eficiencia && completa && semInvestimento === 0 && gastoTodo && !emConflito.length ? totalInvestimento : null;
   // o bloco bruto segue a mesma regra das linhas: sem nenhum negócio recebido, os agregados são desconhecidos (null)
   // configurado sempre booleano: o banco devolve null quando a atribuição nunca foi salva, e null não é "configurado"
   const negSaida = negocios && (disponivel ? negocios : { configurado: !!negocios.configurado, recebido_em: negocios.recebido_em ?? null,
@@ -515,8 +550,8 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
     campanhas: null, sem_campanha: null, sem_campanha_origens: null, cobertura: null, declarados: null, sem_origem: null, codigo_sem_origem: null, maturacao: null });
   return { ...(negocios ? { visao: periodo.visao ?? 'safra', toque: periodo.toque ?? 'ultimo', negocios: negSaida } : {}), cobertura: periodo.cobertura, contatos_configurados: contatosConfigurados, campanhas: linhas, sem_campanha: semCampanha,
     total: { visitas: totalVisitas, contatos: totalContatos, contatos_pos_campanha: totalPos, investimento: totalInvestimento,
-      campanhas_sem_investimento: semInvestimento, cobertura_investimento: coberturaTotal,
-      custo_por_contato: completa && semInvestimento === 0 && gastoTodo && totalContatos != null && totalContatos > 0 ? dinheiro(totalInvestimento / totalContatos) : null,
+      campanhas_sem_investimento: semInvestimento, cobertura_investimento: coberturaTotal, campanhas_em_conflito: emConflito,
+      custo_por_contato: completa && semInvestimento === 0 && gastoTodo && !emConflito.length && totalContatos != null && totalContatos > 0 ? dinheiro(totalInvestimento / totalContatos) : null,
       ...(negocios ? { fechamentos: fechTotal, receita: recTotal,
         custo_por_ganho: invTotal != null && fechTotal != null && fechTotal > 0 ? dinheiro(invTotal / fechTotal) : null,
         retorno: invTotal != null && invTotal > 0 && recTotal != null ? dinheiro(recTotal / invTotal) : null,
@@ -549,7 +584,8 @@ export function alertasCampanhas(atual: Montado, investidoAntes: InvestimentoCam
   const C = atual.total.contatos == null || atual.total_sem_campanha?.contatos == null ? null : atual.total.contatos + atual.total_sem_campanha.contatos;
   for (const c of atual.campanhas) {
     const chave = String(c.id), base = { campanha: c.nome, investimento: c.investimento ?? 0 };
-    if (!c.investimento || !completa || c.visitas == null) continue;
+    // conflito de identidade: visitas dela podem ter ficado sem destino, então "zero visita" não é conclusão
+    if (!c.investimento || !completa || c.visitas == null || (c as { identidade?: unknown }).identidade) continue;
     julgar('campanha_sem_visita', chave, antes.has(chave) ? c.visitas === 0 : null, base);
     if (c.contatos == null || C == null || !c.visitas) continue;
     const refV = V - c.visitas, refC = C - c.contatos, chance = refV >= 100 && refC >= 10 ? (1 - refC / refV) ** c.visitas : null;
@@ -593,7 +629,7 @@ const ERROS_EN: Record<string, string> = {
   'falha ao consultar campanhas': 'could not load campaigns', 'use POST com projeto': 'use POST with a project', 'falha ao consultar': 'could not load',
   'salve um endereço de webhook primeiro': 'save a webhook URL first', 'o webhook não aceitou o envio (confira o endereço)': 'the webhook rejected the request (check the URL)',
   'falha ao consultar atribuição': 'could not load attribution',
-  'envie exatamente um de: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo, anuncios_puxar': 'send exactly one of: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo, anuncios_puxar',
+  'envie exatamente um de: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo, anuncios_puxar, apelido, vinculo': 'send exactly one of: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo, anuncios_puxar, apelido, vinculo',
   'nenhuma conta de anúncios configurada para este projeto (segredos META_ANUNCIOS ou GOOGLE_ANUNCIOS)': 'no ad account is set up for this project (META_ANUNCIOS or GOOGLE_ANUNCIOS secrets)',
   'falha ao puxar os anúncios': 'could not pull ad spend',
   'use { desde: AAAA-MM-DD, ate: AAAA-MM-DD } ou null': 'use { desde: YYYY-MM-DD, ate: YYYY-MM-DD } or null',
@@ -606,7 +642,11 @@ const ERROS_EN: Record<string, string> = {
   'falha ao salvar atribuição': 'could not save attribution', 'dados da campanha inválidos': 'invalid campaign data',
   'utm_campaign inválida: use letras, números, "-", "_" ou "." e evite datas e números longos (a coleta os mascara, ex.: natal-2026-12-24 → use natal26)': 'invalid utm_campaign: use letters, numbers, "-", "_" or "." and avoid dates and long numbers (collection masks them, e.g. xmas-2026-12-24 → use xmas26)',
   'canal e utm_campaign são imutáveis; crie outra campanha': 'channel and utm_campaign cannot change; create another campaign',
-  'campanha não encontrada': 'campaign not found', 'não foi possível salvar a campanha (confira os dados e a utm_campaign)': 'could not save the campaign (check the data and the utm_campaign)',
+  'campanha não encontrada': 'campaign not found',
+  'apelido: informe valor, campanha (ou null para desfazer) e por': 'alias: enter value, campaign (or null to undo), and by',
+  'apelido: a campanha precisa ter a mesma chave do valor': 'alias: the campaign must have the same key as the value',
+  'não foi possível salvar a decisão': 'could not save the decision', 'não foi possível salvar o vínculo': 'could not save the link',
+  'vinculo: informe plataforma (meta ou google), externo, campanha (ou null para desligar) e por': 'link: enter platform (meta or google), external id, campaign (or null to unlink), and by', 'não foi possível salvar a campanha (confira os dados e a utm_campaign)': 'could not save the campaign (check the data and the utm_campaign)',
   'informe campanha, inicio e fim (AAAA-MM-DD)': 'enter campaign, start, and end (YYYY-MM-DD)', 'moeda deve ser o código ISO (ex.: BRL)': 'currency must be the ISO code (e.g. BRL)',
   'valor deve ser um número de 0 a 999.999.999.999,99 (arredondado a centavos)': 'value must be a number from 0 to 999,999,999,999.99 (rounded to cents)',
   'chave obrigatória (até 100 caracteres), a mesma ao reenviar': 'key required (up to 100 characters), the same when resending',
@@ -641,7 +681,9 @@ const ERROS_EN: Record<string, string> = {
 // motivos com valor no fim ("dígito verificador incorreto: abc"): traduz o começo e mantém o valor
 const PREFIXOS_EN: [string, string][] = [['dígito verificador incorreto: ', 'incorrect check digit: '], ['formato inválido: ', 'invalid format: '],
   ['no futuro: ', 'in the future: '], ['repetido com datas diferentes: ', 'repeated with different dates: '], ['codigo inválido: ', 'invalid code: '],
-  ['valores diferentes em ', 'different values in ']];
+  ['valores diferentes em ', 'different values in '],
+  ['utm_campaign ambígua (igual a outra sem maiúscula, acento, espaço, "-" e "_"; use a que existe ou outro nome): ',
+    'ambiguous utm_campaign (same as another ignoring case, accents, spaces, "-" and "_"; use the existing one or another name): ']];
 export function erroEmIngles(msg: string): string {
   if (ERROS_EN[msg]) return ERROS_EN[msg];
   for (const [pt, en] of PREFIXOS_EN) if (msg.startsWith(pt)) return en + msg.slice(pt.length).replace(/ e /g, ' and ');

@@ -21,6 +21,13 @@ const anunciosEstado = (projeto: string, e: Record<string, unknown> | null) => {
   const c = contasDoProjeto(projeto, ambiente);
   return { meta: !!c.meta, google: !!c.google, tentativa: e?.tentativa ?? null, resultado: e?.resultado ?? null };
 };
+// identidade das campanhas sem o ID da conta de anúncios (nos vínculos e na chave das decisões de vínculo)
+// deno-lint-ignore no-explicit-any
+const semConta = (x: any) => x && {
+  ...x,
+  vinculos: (x.vinculos ?? []).map(({ conta: _, ...v }: Record<string, unknown>) => v),
+  decisoes: (x.decisoes ?? []).map((d: { tipo: string; chave: string }) => d.tipo === 'vinculo' ? { ...d, chave: d.chave.split(':').filter((_, i) => i !== 1).join(':') } : d),
+};
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -198,7 +205,7 @@ Deno.serve(async (req) => {
     // dias de gasto conferidos (falha aqui não derruba a tabela: sem cobertura, retorno e custos ficam indisponíveis)
     const { data: cob, error: ec } = await db.rpc('investimento_cobertura', { p_projeto: projeto, p_desde: periodo.desde, p_ate: periodo.ate });
     if (ec) console.error('investimento_cobertura:', ec.message);
-    const montado = montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes, negocios: t.negocios, visao, toque }, t.investimentos ?? [], ec ? null : cob);
+    const montado = montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes, negocios: t.negocios, visao, toque, conflitos: t.conflitos }, t.investimentos ?? [], ec ? null : cob);
     // estado da importação dos anúncios (a aba Campanhas mostra se sincronizou); só lê com conta ligada, e falha aqui não derruba a tabela
     let anuncios = null;
     const contas = contasDoProjeto(projeto, ambiente);
@@ -236,18 +243,49 @@ Deno.serve(async (req) => {
       ]);
       const { data: anuncio, error: ea } = await db.from('anuncios_estado').select('tentativa, resultado').eq('projeto', id).maybeSingle();
       if (ep || ec || ei || eb || ea) return json({ erro: 'falha ao consultar atribuição' }, 500);
+      // conflitos de chave, variantes, vínculos dos anúncios e decisões (sem a migração da identidade: null, o resto segue)
+      const { data: identidade, error: eid } = await db.rpc('campanhas_identidade', { p_projeto: id });
+      if (eid) console.error('campanhas_identidade:', eid.message);
       if (!projeto) return json({ erro: 'projeto não existe' }, 404);
       const a = projeto.atribuicao, comMoeda = a?.receita ? { ...a, receita: { ...a.receita, moeda: projeto.moeda ?? 'BRL' } } : a;
       return json({ atribuicao: comMoeda, guardar_atribuicao_dias: projeto.guardar_atribuicao_dias, moeda: projeto.moeda ?? 'BRL', campanhas, investimentos,
         negocios: { recebido_em: base?.recebido_em ?? null, completo_desde: base?.completo_desde ?? null, completo_ate: base?.completo_ate ?? null },
-        anuncios: anunciosEstado(id, anuncio) });
+        anuncios: anunciosEstado(id, anuncio), identidade: eid ? null : semConta(identidade) });
     }
     if (req.method !== 'POST') return json({ erro: 'use GET ou POST' }, 405);
     let b: Record<string, any>;
     try { b = await lerJson(); } catch (e) { return json({ erro: (e as Error).message === 'grande' ? 'corpo maior que 1 MB' : 'JSON inválido' }, 400); }
     // uma operação por POST: nada de salvar o prazo e depois falhar na campanha
-    const ops = ['atribuicao', 'guardar_atribuicao_dias', 'campanha', 'investimento', 'negocios_completo', 'anuncios_puxar'].filter((k) => b && typeof b === 'object' && Object.hasOwn(b, k));
-    if (ops.length !== 1) return json({ erro: 'envie exatamente um de: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo, anuncios_puxar' }, 400);
+    const ops = ['atribuicao', 'guardar_atribuicao_dias', 'campanha', 'investimento', 'negocios_completo', 'anuncios_puxar', 'apelido', 'vinculo'].filter((k) => b && typeof b === 'object' && Object.hasOwn(b, k));
+    if (ops.length !== 1) return json({ erro: 'envie exatamente um de: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo, anuncios_puxar, apelido, vinculo' }, 400);
+    const quem = (x: unknown) => typeof x === 'string' && x.trim() && x.length <= 80 ? texto(x.trim(), 80) : null;
+    const idCampanha = (x: unknown) => x === null || (typeof x === 'number' && Number.isSafeInteger(x) && x > 0);
+    // duas campanhas com a mesma chave: para qual vai a variante ({ valor, campanha } ou campanha null para desfazer)
+    if (ops[0] === 'apelido') {
+      const a = b.apelido;
+      if (!a || typeof a !== 'object' || typeof a.valor !== 'string' || !a.valor.trim() || a.valor.length > 100 || !idCampanha(a.campanha) || !quem(a.por)) {
+        return json({ erro: 'apelido: informe valor, campanha (ou null para desfazer) e por' }, 400);
+      }
+      const { data, error } = await db.rpc('campanha_apelidar', { p_projeto: id, p_valor: a.valor, p_campanha: a.campanha, p_por: quem(a.por) });
+      if (error) return /nao encontrada/i.test(error.message) ? json({ erro: 'apelido: a campanha precisa ter a mesma chave do valor' }, 400)
+        : json({ erro: 'não foi possível salvar a decisão' }, 400);
+      return json({ apelido: data });
+    }
+    // campanha do anúncio ligada à mão a uma campanha do kit ({ plataforma, conta, externo, nome, campanha } ou campanha null para desligar)
+    if (ops[0] === 'vinculo') {
+      const v = b.vinculo, curto = (x: unknown) => typeof x === 'string' && x.trim() !== '' && x.length <= 100;
+      if (!v || typeof v !== 'object' || !['meta', 'google'].includes(v.plataforma) || (v.conta != null && !curto(v.conta)) || !curto(v.externo) || !idCampanha(v.campanha) || !quem(v.por)
+          || (v.nome != null && typeof v.nome !== 'string')) {
+        return json({ erro: 'vinculo: informe plataforma (meta ou google), externo, campanha (ou null para desligar) e por' }, 400);
+      }
+      // a conta vem dos segredos (o painel nunca recebe o ID dela); pela API, dá para mandar outra (conta antiga)
+      const contas = contasDoProjeto(id, ambiente), conta = v.conta ?? (v.plataforma === 'meta' ? contas.meta?.conta : contas.google?.cliente);
+      if (!conta) return json({ erro: 'nenhuma conta de anúncios configurada para este projeto (segredos META_ANUNCIOS ou GOOGLE_ANUNCIOS)' }, 409);
+      const { data, error } = await db.rpc('anuncio_vincular', { p_projeto: id, p_plataforma: v.plataforma, p_conta: conta, p_externo: v.externo,
+        p_nome: v.nome ? texto(v.nome, 200) : null, p_campanha: v.campanha, p_origem: 'manual', p_por: quem(v.por) });
+      if (error) return /nao encontrada/i.test(error.message) ? json({ erro: 'campanha não encontrada' }, 400) : json({ erro: 'não foi possível salvar o vínculo' }, 400);
+      return json({ vinculo: semConta({ vinculos: [data] }).vinculos[0] });
+    }
     // "Puxar agora": não espera a vez da coleta; com as chaves nos segredos (META_ANUNCIOS / GOOGLE_ANUNCIOS)
     if (ops[0] === 'anuncios_puxar') {
       const contas = contasDoProjeto(id, ambiente);
@@ -303,6 +341,8 @@ Deno.serve(async (req) => {
       const row = { projeto: id, canal: c.canal, nome: texto(c.nome.trim(), 100), utm_campaign: utm, proxy: c.proxy ? texto(c.proxy, 100) : null, inicio: c.inicio, fim: c.fim || null };
       const { data, error } = await db.rpc('campanha_salvar', { p_projeto: id, p_id: c.id == null ? null : c.id, p_canal: row.canal, p_nome: row.nome, p_utm_campaign: row.utm_campaign, p_proxy: row.proxy, p_inicio: row.inicio, p_fim: row.fim });
       if (error) {
+        const ambigua = /utm_campaign ambigua: (.*)$/i.exec(error.message);
+        if (ambigua) return json({ erro: `utm_campaign ambígua (igual a outra sem maiúscula, acento, espaço, "-" e "_"; use a que existe ou outro nome): ${ambigua[1]}` }, 409);
         const mensagem = /imutaveis/i.test(error.message) ? 'canal e utm_campaign são imutáveis; crie outra campanha' : /nao encontrada/i.test(error.message) ? 'campanha não encontrada' : 'não foi possível salvar a campanha (confira os dados e a utm_campaign)';
         return json({ erro: mensagem }, 400);
       }

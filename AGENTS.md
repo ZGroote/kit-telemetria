@@ -53,6 +53,11 @@ painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio �
   UTM validada por `lerUtmCampanha()` (recusa o que `texto()` mascararia). `investimentos (…, substituido_por, motivo, chave)`:
   só por `investimento_lancar()` (correção transacional, idempotente pela `chave`), FK `(projeto, campanha)`.
   `projetos.atribuicao` (privado, nunca no GET da coleta) é lido por `lerAtribuicao()`.
+- Identidade da campanha: visita, negócio e gasto vão para a campanha por `campanha_da_utm()` (SQL) / `resolverCampanha()`
+  (`regras.ts`), a mesma regra (idêntica → `campanha_apelidos` → única com a mesma `campanha_chave()`/`chaveCampanha()`);
+  `teste-sql.mjs` compara as duas. Nunca case por `lower(utm_campaign)` direto. `anuncio_vinculos (projeto, plataforma,
+  conta, externo, campanha, origem)` liga o gasto pelo ID da plataforma; decisões manuais em `campanha_decisoes`. O ID da
+  conta de anúncios não vai ao painel (`semConta` no relatório).
 - `sais (dia, sal)`: sal aleatório do dia; o de ontem é apagado na primeira coleta do dia.
 - `limites (chave, minuto, n)`: contador por minuto, `unlogged`. Chaves são hashes com sal, nunca IP.
 
@@ -85,6 +90,7 @@ Só as Edge Functions, com a service role, acessam.
 9. **Migração aplicada não se edita.** Mudança no banco = arquivo novo em `supabase/migrations/` com nome maior, que roda por cima sem perder dados.
 10. **Nenhum dado pessoal no repositório**: use `meu-site`, `exemplo.com.br`, `SEU-ID`, `SEU-PROJETO`.
 11. **Migração roda em Postgres comum.** A VPS (`servidor/`) usa as mesmas migrações sem Supabase: nada de `auth.*`, `storage.*`, `vault.*`, `net.*`, `cron.*`, `create extension` nem `service_role`; só os papéis `anon` e `authenticated`. O `teste-sql.mjs` recusa.
+12. **Uma regra de identidade de campanha.** Ligar visita, negócio ou gasto a uma campanha passa por `campanha_da_utm()` ou `resolverCampanha()`; duas campanhas com a mesma chave nunca dependem da ordem das linhas.
 
 ### Quais testes garantem cada regra
 

@@ -57,7 +57,7 @@ async function tabelaCampanhas(projeto: string, desde: string, ate: string) {
   // dias de gasto conferidos: sem eles, retorno fica null e o alerta de retorno baixo, indeterminado
   const { data: cob, error: ec } = await db.rpc('investimento_cobertura', { p_projeto: projeto, p_desde: desde, p_ate: ate });
   if (ec) console.error('investimento_cobertura:', ec.message);
-  return { t, m: montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes, negocios: t.negocios, visao: 'safra', toque: 'ultimo' }, t.investimentos ?? [], ec ? null : cob) };
+  return { t, m: montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes, negocios: t.negocios, visao: 'safra', toque: 'ultimo', conflitos: t.conflitos }, t.investimentos ?? [], ec ? null : cob) };
 }
 async function alertasDeCampanha(projeto: string) {
   const DIAS = 30, hoje = datasPeriodoCampanhas(null, null, '1').ate, ate = menosDias(hoje, 1), desde = menosDias(ate, DIAS - 1);
