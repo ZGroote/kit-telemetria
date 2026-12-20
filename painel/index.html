@@ -1286,6 +1286,7 @@ async function carregar() {
         h('b', null, (N(c.chegaram) < BASE ? '~' : '') + num(abandono(c)) + '%'),
         h('span', null, h('strong', null, c.campo), ' · ', caminhoNome(c.caminho)),
         h('small', null, T(`pararam aqui · n = ${num(c.chegaram, 0)}`, `stopped here · n = ${num(c.chegaram, 0)}`)),
+        N(c.erros) > 0 && h('small', null, T(`${num(c.erros, 0)} recusas da validação observadas`, `${num(c.erros, 0)} validation errors observed`)),
         comp ? h('small', null, T(`antes: ${pctCurto(b.pararam, b.chegaram)} · `, `previous: ${pctCurto(b.pararam, b.chegaram)} · `),
           h('span', { className: Math.abs(d) < 0.5 ? '' : d > 0 ? 'ruim' : 'bom' }, Math.abs(d) < 0.5 ? '=' : `${d > 0 ? '▲' : '▼'} ${num(Math.abs(d))} ${T('p.p.', 'pp')}`))
           : h('small', null, T('sem comparação (base pequena)', 'no comparison (small base)')),
@@ -1553,6 +1554,10 @@ async function carregar() {
         bloco(T('Detalhes dos acontecimentos', 'Event details'), T('Os campos (props) mandados em Telemetria.evento(nome, props), um valor por linha.', 'Fields (props) sent with Telemetria.evento(name, props), one value per row.'),
           tabela(L('eventos_props'), [[T('O quê', 'Event'), (e) => e.nome], [T('Campo', 'Field'), (e) => e.campo], [T('Valor', 'Value'), (e) => e.valor], [T('Vezes', 'Times'), (e) => num(e.vezes, 0), 1], [T('Visitas', 'Visits'), (e) => num(e.sessoes, 0), 1]])))],
     conversao: () => [
+      // volume e taxa separados: mais visitas com a mesma taxa não é "converteu melhor", e vice-versa
+      bloco(T('Volume e taxa', 'Volume and rate'), T('Quantas visitas vieram (volume) e quantas delas cumpriram alguma meta (taxa) mudam por motivos diferentes: leia os dois separados. A taxa compara em pontos percentuais (p.p.) com o período anterior de mesma duração.',
+        'How many visits came (volume) and how many of them completed any goal (rate) change for different reasons: read them separately. The rate is compared in percentage points (pp) with the previous period of the same length.'),
+        h('div', { className: 'cards' }, ...['visitas', 'taxa'].map((id) => numerosResumo.find(([x]) => x === id)[2]()))),
       metas(),
       bloco(T('Funil', 'Funnel'), T('Das visitas ao site, quantas chegaram a cada passo, contadas em cada um (não em sequência). Em vermelho, a maior diferença entre passos seguidos: comece a investigar por ali.', 'How many site visits reached each step, counted at each step (not in sequence). In red, the largest gap between consecutive steps: start investigating there.'),
         funilVisual(),
@@ -1569,9 +1574,12 @@ async function carregar() {
         sugestoes.length ? h('ul', { className: 'sugestoes' }, sugestoes.map((t) => h('li', null, t)))
           : L('campos').length ? h('p', { className: 'vazio' }, T(`Sem sugestão ainda: elas aparecem quando ${BASE} visitas chegam a um campo e 10% ou mais param nele.`, `No suggestions yet: they appear when ${BASE} visits reach a field and at least 10% stop there.`)) : '',
         atritos(),
+        h('p', { className: 'dica' }, T('Parar num campo mostra onde as visitas saíram, não por quê: um campo com muita recusa e muito abandono estão juntos, mas um não prova que causou o outro. Teste a mudança antes de concluir.',
+          'Stopping at a field shows where visits left, not why: a field with many errors and high drop-off go together, but one does not prove it caused the other. Test the change before concluding.')),
+        L('campos').length > 0 && h('details', { className: 'cv-tabela-campos' }, h('summary', null, T(`Todos os campos (${L('campos').length}) em tabela`, `All fields (${L('campos').length}) as a table`)),
         tabela(L('campos'), [[T('Página', 'Page'), (c) => caminhoNome(c.caminho)], [T('Campo', 'Field'), (c) => c.campo], [T('Chegaram', 'Reached'), (c) => num(c.chegaram, 0), 1],
           [T('Pararam aqui', 'Stopped here'), (c) => pct(c.pararam, c.chegaram), 1, (c) => razao(c.pararam, c.chegaram)], [T('Antes', 'Previous'), comparar, 1], [T('Erros', 'Errors'), (c) => num(c.erros, 0), 1],
-          [T('Recusa mais comum', 'Most common error'), (c) => { const e = recusa(c); return e ? `${recusaNome(e.erro)} (${pct(e.n, c.erros)})` : '—'; }]])),
+          [T('Recusa mais comum', 'Most common error'), (c) => { const e = recusa(c); return e ? `${recusaNome(e.erro)} (${pct(e.n, c.erros)})` : '—'; }]]))),
       bloco(T('Como chegaram ao funil', 'Funnel entry points'), T('Visitas que entraram no funil: por qual página entraram no site, de onde vieram e quantas foram até o último passo.', 'Visits entering the funnel: landing page, source, and how many reached the final step.'),
         tabela(L('entradas_funil'), [[T('Entrou por', 'Landed on'), (x) => caminhoNome(x.entrada)], [T('Veio de', 'Source'), (x) => meioNome(x.origem)], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1],
           [T('Chegaram ao fim', 'Reached the end'), (x) => pct(x.chegaram_ao_fim, x.sessoes), 1, (x) => razao(x.chegaram_ao_fim, x.sessoes)]]))],

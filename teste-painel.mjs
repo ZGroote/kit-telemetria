@@ -1929,7 +1929,23 @@ for (const largura of [390, 1280]) {
   assert.match(await t.pg.locator('.sem-atividade').textContent(), /Nenhuma visita registrada neste período/);
   REL.resumo = salvo; await t.c.close();
 }
+// TEL-03: Conversão separa volume e taxa (taxa em p.p.); cada campo mostra base, abandono e recusas uma vez; a tabela
+// de todos os campos fica recolhida; o texto não atribui causa
+{
+  const t = await abrir(); await entrar(t.pg); await aba(t.pg, 'Conversão');
+  const vt = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Volume e taxa$/ }) });
+  assert.deepEqual(await vt.locator('.card > span').allTextContents(), ['Visitas (sessões)', 'Taxa de conversão']);
+  assert.match(await vt.locator('.card').nth(1).textContent(), /p\.p\.|igual ao anterior/);
+  const form = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Formulário$/ }) });
+  assert.match(await form.locator('.cv-atritos .card').first().textContent(), /n = \d+/);
+  assert.ok(!(await form.locator('.cv-tabela-campos table').isVisible()), 'tabela recolhida');
+  await form.locator('.cv-tabela-campos summary').click();
+  assert.ok(await form.locator('.cv-tabela-campos table').isVisible());
+  assert.match(await form.textContent(), /não prova que causou/);
+  await t.c.close();
+}
 // Chave de leitura num servidor anterior ao &mapa: o 403 do parâmetro não derruba o painel (pede como antes)
+
 
 {
   const t = await abrir({ leituraAntiga: true });
