@@ -1944,7 +1944,25 @@ for (const largura of [390, 1280]) {
   assert.match(await form.textContent(), /não prova que causou/);
   await t.c.close();
 }
+// TEL-02: Audiência com o gráfico diário junto da tabela e UTMs recebidas separadas das cadastradas; Páginas com a
+// página escolhida no topo e o link para o mapa dela
+{
+  const t = await abrir(); await entrar(t.pg); await aba(t.pg, 'Audiência');
+  const dias = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Visitas por dia$/ }) });
+  assert.equal(await dias.locator('svg').count(), 1, 'gráfico junto da tabela');
+  assert.match(await t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Campanhas$/ }) }).textContent(), /UTMs recebidas.*aba Campanhas/);
+  await aba(t.pg, 'Páginas');
+  assert.equal(await t.pg.locator('.pagina-escolhida').count(), 0);
+  await t.pg.selectOption('#f-caminho', { index: 1 }); await t.pg.waitForTimeout(400);
+  const escolhida = await t.pg.locator('#f-caminho').inputValue();
+  assert.match(await t.pg.locator('.pagina-escolhida').textContent(), /Página: .*Ver o mapa de calor desta página/);
+  await t.pg.locator('.pagina-escolhida a').click(); await t.pg.waitForTimeout(300);
+  assert.equal(await t.pg.evaluate(() => location.hash), '#mapa');
+  assert.equal(await t.pg.locator('#f-caminho').inputValue(), escolhida, 'o mapa abre com a mesma página');
+  await t.c.close();
+}
 // TEL-04: Saúde do site abre com a página e o sintoma em palavras; o link leva à linha exata
+
 {
   const pg = await (await navegador.newContext({ locale: 'pt-BR' })).newPage();
   await pg.goto(PAINEL + '?demo#qualidade'); await pg.waitForTimeout(400);

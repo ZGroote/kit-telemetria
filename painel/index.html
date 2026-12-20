@@ -1507,7 +1507,8 @@ async function carregar() {
       metas()]; },
     origem: () => [
       h('div', { className: 'atalhos-aba' }, botaoCriarLink()),
-      bloco(T('Visitas por dia', 'Visits by day'), null, tabela(L('por_dia'), [[T('Dia', 'Day'), (d) => diaBR(d.dia), 0, (d) => d.dia], ['', (d) => barra(d.sessoes, maxDia)],
+      // o gráfico diário fica junto da tabela de cada dia (antes só estava na Visão geral)
+      bloco(T('Visitas por dia', 'Visits by day'), null, graficoVisitas(r), tabela(L('por_dia'), [[T('Dia', 'Day'), (d) => diaBR(d.dia), 0, (d) => d.dia], ['', (d) => barra(d.sessoes, maxDia)],
         [T('Visitas', 'Visits'), (d) => num(d.sessoes, 0), 1], [T('Visitantes', 'Visitors'), (d) => num(d.visitantes, 0), 1]])),
       bloco(T('Fontes', 'Sources'), T('De onde vêm as visitas. Clique numa fonte para filtrar o painel por ela. Valor = soma do valor das metas, inclusive as que o CRM informou (proposta, contrato).', 'Where visits came from. Click a source to filter the dashboard. Value is the sum of goal values, including those reported by the CRM (proposal, contract).'),
         avisoDireto(), tabela(L('fontes'), [[T('Fonte', 'Source'), (f) => linkFiltro('fonte', f.fonte)], [T('Meio', 'Medium'), (f) => meioNome(f.meio)], ['', (f) => barra(f.sessoes, maxFonte)],
@@ -1517,7 +1518,7 @@ async function carregar() {
         T(`Cada ponto é uma fonte com ${BASE} visitas ou mais. Acima da linha tracejada, converte melhor que a média do site; mais à direita, traz mais visitas. Fonte pequena e acima da linha: vale testar mais verba ali.`,
           `Each point is a source with at least ${BASE} visits. Above the dashed line it converts better than the site average; further right, it brings more visits. A small source above the line may be worth more investment.`), g); })(),
       h('div', { className: 'duas' },
-        bloco(T('Campanhas', 'Campaigns'), T('Links com utm_campaign.', 'Links with utm_campaign.'),
+        bloco(T('Campanhas', 'Campaigns'), T('UTMs recebidas: o utm_campaign que chegou nos links, cadastrado ou não. Investimento, contatos e retorno das campanhas cadastradas ficam na aba Campanhas.', 'Received UTMs: the utm_campaign that arrived in links, registered or not. Investment, contacts, and return of registered campaigns are in the Campaigns tab.'),
           tabela(L('campanhas'), [[T('Campanha', 'Campaign'), (c) => c.campanha], [T('Fonte', 'Source'), (c) => c.fonte], [T('Visitas', 'Visits'), (c) => num(c.sessoes, 0), 1],
             [T('Visitas com meta', 'Visits with a goal'), (c) => num(c.conversoes, 0), 1], [T('Taxa', 'Rate'), (c) => pct(c.conversoes, c.sessoes), 1, (c) => razao(c.conversoes, c.sessoes)]])),
       bloco(T('Páginas de entrada', 'Landing pages'), T('Por qual página as visitas entraram no site e quantas converteram.', 'Which pages visitors landed on and how many converted.'),
@@ -1530,6 +1531,10 @@ async function carregar() {
           tabela(L('localidade'), [[T('Fuso', 'Time zone'), (x) => x.fuso], [T('Idioma', 'Language'), (x) => x.idioma], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1], [T('Visitas com meta', 'Visits with a goal'), (x) => pct(x.conversoes, x.sessoes), 1, (x) => razao(x.conversoes, x.sessoes)]]))),
       linksCurtos(r.site, L('paginas').map((p) => p.caminho))],
     conteudo: () => [
+      // página escolhida no filtro: o que existe dela nesta aba e o mapa correspondente, num lugar só
+      $('f-caminho').value && h('p', { className: 'aviso pagina-escolhida', role: 'note' }, h('strong', null, T('Página: ', 'Page: ') + caminhoNome($('f-caminho').value)), ' · ',
+        T('a aba mostra só ela: retenção por parte, acontecimentos e mais clicados abaixo. ', 'this tab shows only this page: retention by section, events, and most clicked below. '),
+        h('a', { href: '#mapa' }, T('Ver o mapa de calor desta página →', 'See the heatmap for this page →'))),
       h('h3', { className: 'cv-grupo' }, T('Desempenho das páginas', 'Page performance')),
       bloco(T('Páginas', 'Pages'), T('Aberturas = vezes que a página abriu (recarregar conta de novo); Visitas = visitas diferentes que a abriram (é o que o funil conta). Saída = foi a última página da visita. Velocidade em p75 (75% das visitas ficam no valor ou melhor): LCP bom até 2,5 s, INP bom até 200 ms, CLS bom até 0,1.', 'Page views count every load, including reloads; visits count distinct visits that opened the page (used in the funnel). Exit means it was the last page in a visit. Speed is p75 (75% of visits are at or below this value): LCP good up to 2.5 s, INP up to 200 ms, CLS up to 0.1.'),
         tabela(L('paginas'), [
