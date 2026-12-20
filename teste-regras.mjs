@@ -377,6 +377,27 @@ for (const u of ['http://localhost:5678/x', 'http://LOCALHOST./x', 'http://a.loc
   'http://0x7f.1/x', 'http://0.0.0.0/x', 'http://169.254.169.254/latest/meta-data', 'http://metadata.google.internal/x',
   'http://[::1]/x', 'http://[::ffff:127.0.0.1]/x', 'http://[fe80::1]/x', 'http://[fd00:ec2::254]/x']) assert.ok(!R.urlValida(u), u);
 assert.ok(R.urlValida('http://192.168.0.10:5678/webhook/y') && R.urlValida('https://127.0.0.1.exemplo.com/x'));
+// SEG-02: no envio, o IP resolvido decide. Proibido sempre; rede interna só com WEBHOOK_REDE_INTERNA=1
+for (const ip of ['127.0.0.1', '127.0.1.1', '0.0.0.0', '169.254.169.254', '224.0.0.1', '255.255.255.255', '::1', '::', '[::1]', 'fe80::1',
+  'fd00:ec2::254', '::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:a9fe:a9fe', 'ff02::1', 'nao-e-ip']) assert.equal(R.tipoIp(ip), 'proibido', ip);
+for (const ip of ['10.0.0.5', '172.16.0.1', '172.31.255.255', '192.168.1.10', '100.64.0.1', 'fd12::1', 'fc00::1', '::ffff:10.0.0.1']) assert.equal(R.tipoIp(ip), 'interno', ip);
+for (const ip of ['8.8.8.8', '172.32.0.1', '100.128.0.1', '2606:4700::1111', '::ffff:8.8.8.8']) assert.equal(R.tipoIp(ip), 'publico', ip);
+{
+  const dns = (tabela) => async (h) => { if (!(h in tabela)) throw new Error('falhou'); return tabela[h]; };
+  const tabela = { 'hooks.slack.com': ['54.1.2.3'], 'rebind.exemplo.com': ['54.1.2.3', '127.0.0.1'], 'n8n': ['172.18.0.4'], 'vazio.exemplo.com': [] };
+  assert.equal(await R.destinoWebhook('https://hooks.slack.com/x', false, dns(tabela)), null, 'público passa');
+  assert.match(await R.destinoWebhook('https://rebind.exemplo.com/x', true, dns(tabela)), /não permitido/, 'qualquer IP proibido barra, mesmo com rede interna');
+  assert.match(await R.destinoWebhook('http://n8n:5678/webhook/y', false, dns(tabela)), /WEBHOOK_REDE_INTERNA/, 'rede interna desligada');
+  assert.equal(await R.destinoWebhook('http://n8n:5678/webhook/y', true, dns(tabela)), null, 'n8n no mesmo Docker com a opção');
+  assert.match(await R.destinoWebhook('http://192.168.0.10:5678/x', false, dns(tabela)), /WEBHOOK_REDE_INTERNA/, 'IP escrito também');
+  assert.match(await R.destinoWebhook('https://nao-existe.exemplo.com/x', true, dns(tabela)), /não resolveu/);
+  assert.match(await R.destinoWebhook('https://vazio.exemplo.com/x', true, dns(tabela)), /não resolveu/);
+  assert.match(await R.destinoWebhook('http://localhost/x', true, dns(tabela)), /inválido/, 'o endereço escrito continua valendo');
+  assert.equal(await R.destinoWebhook('https://hooks.slack.com/x', false, null), null, 'runtime sem DNS: fica a checagem do endereço');
+  await assert.rejects(R.enviarAlertas('https://rebind.exemplo.com/x', {}, dns(tabela)), /não permitido/, 'enviarAlertas não chega a conectar');
+  for (const m of ['destino do webhook não resolveu', 'destino do webhook na rede interna: ligue WEBHOOK_REDE_INTERNA=1 no servidor para permitir'])
+    assert.notEqual(R.erroEmIngles(m), m, 'mensagem em inglês: ' + m);
+}
 const m = R.mensagemAlertas('loja', [
   { regra: 'conversao', chave: 'site', dias: 7, de: 4.2, para: 2.1, n: 312, n_anterior: 298 },
   { regra: 'lcp', chave: '/precos', caminho: '/precos', dias: 7, de: 2100, para: 3400, n: 80 },

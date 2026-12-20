@@ -66,7 +66,7 @@ jobs:
           supabase start -x studio,imgproxy,realtime,storage-api,logflare,vector,supavisor,postgres-meta
       - name: Funções coletar e relatorio
         run: |
-          printf 'RELATORIO_CHAVE=ci-%s\nRESULTADO_CHAVE=crm-%s\nLEITURA_CHAVE=ler-%s,teste:lerp-%s\nALERTAS_MINUTOS=0\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" > /tmp/funcoes.env
+          printf 'RELATORIO_CHAVE=ci-%s\nRESULTADO_CHAVE=crm-%s\nLEITURA_CHAVE=ler-%s,teste:lerp-%s\nALERTAS_MINUTOS=0\nWEBHOOK_REDE_INTERNA=1\n' "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" "$(openssl rand -hex 16)" > /tmp/funcoes.env
           nohup supabase functions serve --no-verify-jwt --env-file /tmp/funcoes.env > /tmp/funcoes.log 2>&1 &
           for i in $(seq 60); do
             curl -sf "http://127.0.0.1:54321/functions/v1/coletar?projeto=teste" > /dev/null && exit 0
@@ -105,7 +105,7 @@ jobs:
       - name: Servidor direto (IP pela conexão)
         run: |
           echo "ci-$(openssl rand -hex 16)" > /tmp/chave
-          RELATORIO_CHAVE=$(cat /tmp/chave) RESULTADO_CHAVE=crm-$(cat /tmp/chave) LEITURA_CHAVE=ler-$(cat /tmp/chave),teste:lerp-$(cat /tmp/chave) ALERTAS_MINUTOS=0 nohup deno run --config servidor/deno.json --frozen --allow-net --allow-env --allow-read servidor/main.ts > /tmp/servidor.log 2>&1 &
+          RELATORIO_CHAVE=$(cat /tmp/chave) RESULTADO_CHAVE=crm-$(cat /tmp/chave) LEITURA_CHAVE=ler-$(cat /tmp/chave),teste:lerp-$(cat /tmp/chave) ALERTAS_MINUTOS=0 WEBHOOK_REDE_INTERNA=1 nohup deno run --config servidor/deno.json --frozen --allow-net --allow-env --allow-read servidor/main.ts > /tmp/servidor.log 2>&1 &
           for i in $(seq 60); do
             curl -sf "http://127.0.0.1:8000/functions/v1/coletar?projeto=teste" > /dev/null && exit 0
             sleep 2

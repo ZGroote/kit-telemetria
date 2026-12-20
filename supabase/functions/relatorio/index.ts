@@ -231,8 +231,10 @@ Deno.serve(async (req) => {
     const webhook = data?.alertas?.webhook;
     if (!webhook) return json({ erro: 'salve um endereço de webhook primeiro' }, 400);
     const t = `Telemetria · ${id}: teste. Os alertas deste projeto vão chegar aqui.`;
+    let recusado = '';
     const ok = await enviarAlertas(webhook, { text: t, content: t, allowed_mentions: { parse: [] }, projeto: id, teste: true, alertas: [] })
-      .catch((e) => { console.error('alertas:', (e as Error).message); return false; });
+      .catch((e) => { const m = (e as Error).message; if (m.startsWith('destino do webhook')) recusado = m; else console.error('alertas:', m); return false; });
+    if (recusado) return json({ erro: recusado }, 400);
     return ok ? json({ ok: true }) : json({ erro: 'o webhook não aceitou o envio (confira o endereço)' }, 502);
   }
 

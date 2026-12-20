@@ -894,8 +894,12 @@ O aviso é um `POST` com JSON. `text` (Slack, Google Chat) e `content` (Discord)
   seu domínio): ele guarda o próprio endereço ao salvar. Aberto do computador (`file://`), o aviso vai sem link.
 - O endereço do webhook é um segredo (quem tem, posta no seu canal): fica só no banco, nunca vai para a coleta pública.
 - O servidor não aceita webhook para a própria máquina (`localhost`, `127.0.0.1`, `[::1]`) nem para o endereço de
-  metadados da nuvem (`169.254.169.254`, onde a VPS guarda credenciais), e não segue redirecionamento. Rede interna vale:
-  um n8n no mesmo Docker entra pelo nome do serviço (`http://n8n:5678/webhook/…`).
+  metadados da nuvem (`169.254.169.254`, onde a VPS guarda credenciais), e não segue redirecionamento (espera até 10 s).
+  A conferência vale para o endereço escrito, ao salvar, e para o IP para onde o nome aponta, a cada envio: um nome
+  que resolve para `127.0.0.1` também é recusado.
+- Rede interna (`10.x`, `172.16–31.x`, `192.168.x`, nomes sem ponto como `n8n`) só com `WEBHOOK_REDE_INTERNA=1`. Na VPS
+  ela já vem ligada, para o n8n no mesmo Docker (`http://n8n:5678/webhook/…`); ponha `0` no `.env` se não usar. No
+  Supabase fica desligada. O **Enviar teste** diz o motivo quando o destino é recusado.
 - Mensagem de erro e página vêm do navegador de quem visita, e qualquer um pode inventar: no texto pronto, o kit
   tira menções (`@everyone`), links disfarçados e blocos de código. O original segue em `alertas`.
 - Privacidade: o aviso só leva números somados, páginas e mensagens de erro; nada de quem visitou.

@@ -630,7 +630,10 @@ const ERROS_EN: Record<string, string> = {
   'período inválido (use dias de 1 a 400 ou desde/ate ISO, com ate exclusivo)': 'invalid period (use dias from 1 to 400 or ISO desde/ate, with ate exclusive)',
   'período inválido': 'invalid period', 'período inválido (desde/ate ISO, no máximo 400 dias)': 'invalid period (ISO desde/ate, at most 400 days)',
   'falha ao consultar campanhas': 'could not load campaigns', 'use POST com projeto': 'use POST with a project', 'falha ao consultar': 'could not load',
-  'salve um endereço de webhook primeiro': 'save a webhook URL first', 'o webhook não aceitou o envio (confira o endereço)': 'the webhook rejected the request (check the URL)',
+  'salve um endereço de webhook primeiro': 'save a webhook URL first', 'destino do webhook inválido': 'invalid webhook destination', 'destino do webhook não resolveu': 'the webhook host did not resolve',
+  'destino do webhook não permitido: a própria máquina ou a rede da nuvem': 'webhook destination not allowed: this machine or the cloud network',
+  'destino do webhook na rede interna: ligue WEBHOOK_REDE_INTERNA=1 no servidor para permitir': 'webhook destination is on the internal network: set WEBHOOK_REDE_INTERNA=1 on the server to allow it',
+  'o webhook não aceitou o envio (confira o endereço)': 'the webhook rejected the request (check the URL)',
   'falha ao consultar atribuição': 'could not load attribution',
   'envie exatamente um de: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo, anuncios_puxar, apelido, vinculo': 'send exactly one of: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo, anuncios_puxar, apelido, vinculo',
   'nenhuma conta de anúncios configurada para este projeto (segredos META_ANUNCIOS ou GOOGLE_ANUNCIOS)': 'no ad account is set up for this project (META_ANUNCIOS or GOOGLE_ANUNCIOS secrets)',
@@ -724,9 +727,8 @@ export type Alerta = {
   de?: number | null; para?: number | null; n_anterior?: number; caminho?: string; mensagem?: string; fonte?: string | null;
   campanha?: string; investimento?: number; receita?: number; retorno?: number; esperado?: number; moeda?: string; desde?: string; ate?: string;
 };
-// Contra SSRF: nunca a própria máquina nem o endereço de metadados da nuvem (credenciais da VPS).
-// Rede interna continua valendo de propósito (n8n no mesmo docker: http://n8n:5678/...).
-// ponytail: olha o endereço escrito, não o DNS; nome que resolve para 127.0.0.1 passa. Só quem tem a chave salva o webhook.
+// Contra SSRF, em duas camadas: ao salvar, o endereço escrito (nunca a própria máquina nem os metadados da nuvem);
+// ao enviar (envio real e "Enviar teste"), o IP para onde o nome resolve (destinoWebhook, abaixo).
 const INTERNO = /^(localhost|.+\.localhost|metadata\.google\.internal|0\.0\.0\.0|127(\.\d+){3}|169\.254(\.\d+){2}|\[(::1?|::ffff:.*|fe80:.*|fd00:ec2::254)\])\.?$/;
 export const urlValida = (u: string) => {
   try { const x = new URL(u); return u.length <= 500 && /^https?:$/.test(x.protocol) && !INTERNO.test(x.hostname); } catch { return false; }
@@ -763,8 +765,51 @@ export function mensagemAlertas(projeto: string, alertas: Alerta[], painel?: str
   const text = [`Telemetria · ${solto(projeto)}`, ...itens.map((a) => `• ${a.texto}${a.link ? ' ' + a.link : ''}`)].join('\n').slice(0, 1900);
   return { text, content: text, allowed_mentions: { parse: [] }, projeto, alertas: itens };
 }
-export async function enviarAlertas(webhook: string, corpo: unknown) {
-  if (!urlValida(webhook)) return false;   // vale também para o que já estava salvo antes desta regra
+// Classifica um IP: 'proibido' (a própria máquina, link-local e metadados da nuvem, multicast), 'interno' (rede
+// privada: 10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7) ou 'publico'. IPv4 dentro de IPv6 (::ffff:…) vale o IPv4.
+export function tipoIp(ip: string): 'proibido' | 'interno' | 'publico' {
+  const x = ip.toLowerCase().replace(/^\[|\]$/g, '');
+  const v4 = x.match(/^(?:::ffff:)?(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if (a === 0 || a === 127 || (a === 169 && b === 254) || a >= 224) return 'proibido';
+    if (a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return 'interno';
+    return 'publico';
+  }
+  const m = x.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);   // ::ffff:7f00:1 = 127.0.0.1
+  if (m) return tipoIp([parseInt(m[1], 16) >> 8, parseInt(m[1], 16) & 255, parseInt(m[2], 16) >> 8, parseInt(m[2], 16) & 255].join('.'));
+  if (x === '::' || x === '::1' || /^fe[89ab]/.test(x) || /^ff/.test(x) || x === 'fd00:ec2::254') return 'proibido';
+  if (/^f[cd]/.test(x)) return 'interno';
+  return x.includes(':') ? 'publico' : 'proibido';   // o que não é IP reconhecível não passa
+}
+type Resolver = (host: string) => Promise<string[]>;
+const resolverDns: Resolver | null = (globalThis as any).Deno?.resolveDns
+  ? async (host) => (await Promise.all((['A', 'AAAA'] as const).map((t) => (globalThis as any).Deno.resolveDns(host, t)
+    .catch((e: Error) => e?.name === 'NotFound' ? [] : Promise.reject(e))))).flat()
+  : null;
+// Destino do webhook no momento do envio: o nome é resolvido e TODOS os IPs precisam passar. Rede interna só com
+// WEBHOOK_REDE_INTERNA=1 (o compose da VPS liga, para o n8n no mesmo Docker: http://n8n:5678/…); no Supabase, desligada.
+// Devolve null se pode enviar, ou o motivo.
+// ponytail: o fetch resolve o nome de novo (um DNS que muda entre as duas consultas passa); fechar isso pede fixar o IP
+// na conexão. Só quem tem a chave do relatório salva o webhook.
+export async function destinoWebhook(webhook: string, internaLiberada: boolean, resolver: Resolver | null = resolverDns): Promise<string | null> {
+  if (!urlValida(webhook)) return 'destino do webhook inválido';
+  const host = new URL(webhook).hostname.replace(/\.$/, '');
+  const literal = /^\[.*\]$|^[\d.]+$/.test(host);
+  if (!literal && !resolver) return null;   // sem como resolver (runtime sem DNS): fica a checagem do endereço escrito
+  let ips: string[];
+  try { ips = literal ? [host] : await resolver!(host); } catch { return 'destino do webhook não resolveu'; }
+  if (!ips.length) return 'destino do webhook não resolveu';
+  const tipos = ips.map(tipoIp);
+  if (tipos.includes('proibido')) return 'destino do webhook não permitido: a própria máquina ou a rede da nuvem';
+  if (tipos.includes('interno') && !internaLiberada) return 'destino do webhook na rede interna: ligue WEBHOOK_REDE_INTERNA=1 no servidor para permitir';
+  return null;
+}
+const redeInternaLiberada = () => (globalThis as any).Deno?.env.get('WEBHOOK_REDE_INTERNA') === '1';
+// Envia o alerta; destino recusado vira erro com o motivo (o "Enviar teste" mostra; a verificação automática registra)
+export async function enviarAlertas(webhook: string, corpo: unknown, resolver: Resolver | null = resolverDns) {
+  const motivo = await destinoWebhook(webhook, redeInternaLiberada(), resolver);   // vale também para o que já estava salvo
+  if (motivo) throw new Error(motivo);
   const r = await fetch(webhook, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(10_000),
     redirect: 'error',   // um endereço público não pode redirecionar o envio para dentro da rede

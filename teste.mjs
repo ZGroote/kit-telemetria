@@ -7,7 +7,7 @@
 // Usa só o projeto "teste" (criado pela migração). Leva ~1 minuto: espera a coleta reler as configurações.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { hostname } from 'node:os';
+import { hostname, networkInterfaces } from 'node:os';
 
 const BASE = `${process.env.TEL_URL}/functions/v1`;
 const CHAVE = process.env.TEL_CHAVE;
@@ -338,8 +338,10 @@ const ouvinte = process.env.TEL_ALERTAS && createServer(async (req, res) => {
   let b = ''; for await (const x of req) b += x;
   recebidos.push(JSON.parse(b)); res.end('ok');
 });
-// 127.0.0.1 é recusado (SSRF): o nome desta máquina chega no mesmo lugar
-const hostAlertas = process.env.TEL_ALERTAS === '1' ? hostname() : process.env.TEL_ALERTAS;
+// 127.0.0.1 é recusado (SSRF), também depois de resolver o nome: vai o IP de rede desta máquina (rede interna, que o
+// servidor do teste libera com WEBHOOK_REDE_INTERNA=1)
+const ipDaRede = () => Object.values(networkInterfaces()).flat().find((i) => i.family === 'IPv4' && !i.internal)?.address ?? hostname();
+const hostAlertas = process.env.TEL_ALERTAS === '1' ? ipDaRede() : process.env.TEL_ALERTAS;
 if (ouvinte) await new Promise((r) => ouvinte.listen(0, '0.0.0.0', r));
 try {
   if (ouvinte) {

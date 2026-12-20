@@ -28,6 +28,8 @@ services:
       RESULTADO_CHAVE: ${RESULTADO_CHAVE:-}
       LEITURA_CHAVE: ${LEITURA_CHAVE:-}
       CONFIAR_PROXY: "1"   # o IP vem do X-Real-IP que o Caddy escreve
+      # webhook de alertas na rede interna (n8n no mesmo Docker: http://n8n:5678/…); "0" só aceita destino público
+      WEBHOOK_REDE_INTERNA: ${WEBHOOK_REDE_INTERNA:-1}
       LIMITE_VISITANTE: ${LIMITE_VISITANTE:-200}
       LIMITE_IP: ${LIMITE_IP:-1000}
       # Gasto do Meta Ads e do Google Ads (README, "Investimento do Meta Ads e do Google Ads"); vazio = desligado
