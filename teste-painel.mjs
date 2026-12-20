@@ -398,8 +398,12 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   const pg = await c.newPage();
   await pg.goto(PAINEL + '?demo'); await pg.waitForTimeout(300);
   const altura = await pg.evaluate(() => document.documentElement.scrollHeight);
-  // números, gráfico, 3 pontos de atenção, 5 fontes e metas: cabe em menos de 4 telas
-  assert.ok(altura < 844 * 3.8, `Essencial no celular tem ${altura}px de altura`);
+  // destaque, números, gráfico, 3 pontos de atenção, 5 fontes e metas: cabe em menos de 4,3 telas
+  assert.ok(altura < 844 * 4.3, `Essencial no celular tem ${altura}px de altura`);
+  // UX-07: o destaque (indicador e ação recomendada) aparece inteiro sem rolar
+  const fundoDestaque = await pg.evaluate(() => document.querySelector('.acao-recomendada').getBoundingClientRect().bottom);
+  assert.ok(fundoDestaque < 844 - 64, `ação recomendada sem rolar (termina em ${Math.round(fundoDestaque)}px)`);
+
   // UX-06: barra de baixo com Início, Campanhas, Conversão e Mais (44 px); Mais abre as outras; link antigo continua
   const visiveis = () => pg.$$eval('#abas a, #abas .mais-abas', (xs) => xs.filter((x) => x.offsetParent).map((x) => x.textContent));
   assert.deepEqual(await visiveis(), ['Início', 'Campanhas', 'Conversão', 'Mais']);
@@ -450,11 +454,24 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   const atencao = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Pontos de atenção$/ }) });
   assert.equal(await atencao.locator('li').count(), 3, 'três de cara');
   assert.match(await atencao.locator('li').first().textContent(), /✕/, 'o mais grave primeiro, com ícone além da cor');
-  await atencao.getByText(/^Ver todos/).click();
+  if (await atencao.getByText(/^Ver todos/).isVisible()) await atencao.getByText(/^Ver todos/).click();
   const todos = await atencao.locator('li').allTextContents();
-  assert.ok(todos.some((x) => /Menor avanço no funil: iniciou o pagamento → comprou/.test(x)) && todos.some((x) => /Página lenta/.test(x)) && todos.some((x) => /Erros no site/.test(x)));
+  assert.ok(todos.some((x) => /Menor avanço no funil: iniciou o pagamento → comprou/.test(x)) && todos.some((x) => /LCP de/.test(x)) && todos.some((x) => /O mais comum:/.test(x)));
+
   const pedidosCamp = t.pedidos.filter((p) => p.params.campanhas === '1').length;
   assert.equal(pedidosCamp, 1, 'a Essencial consulta as campanhas uma vez');
+  // UX-07: destaque no topo com o indicador escolhido, datas escritas e a ação recomendada (o ponto mais grave)
+  const dest = t.pg.locator('section.destaque');
+  assert.match(await dest.locator('.destaque-datas').textContent(), /\d\d\/\d\d.* contra \d\d\/\d\d.*(hoje ainda parcial|dias encerrados)/);
+  assert.equal(await dest.locator('select').inputValue(), 'conversoes', 'com metas, o padrão é conversões');
+  await dest.locator('select').selectOption('visitas');
+  assert.match(await dest.locator('.destaque-numero').textContent(), /Visitas \(sessões\)/);
+  assert.equal(await t.pg.evaluate(() => localStorage.getItem('tel-principal:meu-site')), 'visitas', 'a escolha fica por site');
+  const primeiroPonto = (await atencao.locator('li strong').first().textContent()).replace(/^\S+ /, '');
+  assert.ok((await dest.locator('.acao-recomendada').textContent()).includes(primeiroPonto), 'a ação é o ponto mais grave');
+  // a mesma página lenta e com erro vira um ponto só
+  assert.equal(todos.filter((x) => /Página lenta|Vários problemas em/.test(x)).length, new Set(todos.filter((x) => /Página lenta|Vários problemas em/.test(x)).map((x) => x.match(/(?:lenta|em): (\S+)/)?.[1])).size, 'uma linha por página');
+
   // a taxa de saída compara em pontos percentuais
   const saida = await t.pg.locator('.resumo .card', { hasText: 'Saíram na 1ª página' }).textContent();
   assert.match(saida, /[▲▼] [\d,]+ p\.p\./);
@@ -494,13 +511,13 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   const atencaoDe = (pg) => pg.locator('section', { has: pg.locator('h2', { hasText: /^Pontos de atenção$/ }) });
   // contatos null (sem meta de conversão): não é "sem contatos", entra no que não deu para avaliar
   let t = await abrir(); t.definirCampanhas(camp(null)); await entrar(t.pg); await t.pg.waitForTimeout(300);
-  await atencaoDe(t.pg).getByText(/^Ver todos/).click();
+  { const v = atencaoDe(t.pg).getByText(/^Ver todos/); if (await v.isVisible()) await v.click(); }
   assert.ok(!(await atencaoDe(t.pg).textContent()).includes('Campanha sem contatos'), 'null não é zero');
   assert.match(await atencaoDe(t.pg).locator('.dica').last().textContent(), /Sem dado ou base para avaliar: .*contatos das campanhas \(nenhuma meta de conversão\)/);
   await t.c.close();
   // zero com a origem guardada no período todo: ponto de atenção, e o link vai à linha da campanha na aba
   t = await abrir(); t.definirCampanhas(camp(0)); await entrar(t.pg); await t.pg.waitForTimeout(300);
-  await atencaoDe(t.pg).getByText(/^Ver todos/).click();
+  { const v = atencaoDe(t.pg).getByText(/^Ver todos/); if (await v.isVisible()) await v.click(); }
   const item = atencaoDe(t.pg).locator('li', { hasText: 'Campanha sem contatos: Panfleto bairro' });
   assert.equal(await item.locator('a').textContent(), 'Ver a campanha em Campanhas →');
   await item.locator('a').click(); await t.pg.waitForTimeout(600);
@@ -510,7 +527,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   // com filtro ligado, o alerta de campanha diz que é do projeto inteiro; consulta que falha não vira "nada fora do normal"
   t = await abrir(); t.definirCampanhas(camp(0)); await entrar(t.pg); await t.pg.waitForTimeout(300);
   await t.pg.selectOption('#f-disp', 'celular'); await t.pg.waitForTimeout(500);
-  await atencaoDe(t.pg).getByText(/^Ver todos/).click();
+  { const v = atencaoDe(t.pg).getByText(/^Ver todos/); if (await v.isVisible()) await v.click(); }
   assert.match(await atencaoDe(t.pg).locator('li', { hasText: 'Campanha sem contatos' }).textContent(), /projeto inteiro: os filtros .* não valem para campanhas/);
   await t.c.close();
   t = await abrir();
@@ -520,7 +537,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await t.c.close();
   // zero com cobertura parcial: zero observado não é conclusão
   t = await abrir(); t.definirCampanhas(camp(0, 'parcial')); await entrar(t.pg); await t.pg.waitForTimeout(300);
-  await atencaoDe(t.pg).getByText(/^Ver todos/).click();
+  { const v = atencaoDe(t.pg).getByText(/^Ver todos/); if (await v.isVisible()) await v.click(); }
   assert.ok(!(await atencaoDe(t.pg).textContent()).includes('Campanha sem contatos'));
   assert.match(await atencaoDe(t.pg).locator('.dica').last().textContent(), /origem das visitas guardada só em parte do período/);
   // o link do formulário cai no cartão do campo, não só na aba

@@ -63,12 +63,20 @@ tr.queda td{color:var(--ruim);font-weight:600}
 #abas a{padding:6px 12px;border:1px solid var(--linha);border-radius:8px;background:var(--card);color:var(--tx);text-decoration:none;white-space:nowrap}
 #abas a[aria-current=page]{background:var(--cor);border-color:var(--cor);color:var(--bg);font-weight:600}
 #abas .mais-abas{display:none}
+.destaque{border:1px solid var(--linha);border-radius:12px;background:var(--card);padding:14px 16px}
+.destaque .topo select{max-width:52%}
+.destaque .destaque-numero .card{border:none;padding:4px 0;background:none;box-shadow:none}
+.destaque .destaque-numero .card>b{font-size:34px}
+.acao-recomendada{margin-top:8px;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--cor) 10%,transparent)}
+.acao-recomendada a{display:inline-block;min-height:24px}
+
 /* celular: Início, Campanhas, Conversão e Mais numa barra fixa embaixo, alvos de 44 px; "Mais" abre as outras abas por cima */
 @media(max-width:600px){
   body:not(.e-ativo){padding-bottom:64px}
   body:not(.e-ativo) #abas{position:fixed;left:0;right:0;bottom:0;z-index:5;margin:0;max-width:none;padding:6px 8px calc(6px + env(safe-area-inset-bottom));
     background:var(--card);border-top:1px solid var(--linha);display:grid;grid-template-columns:repeat(4,1fr);gap:6px;overflow:visible}
   body:not(.e-ativo) #abas a,body:not(.e-ativo) #abas .mais-abas{display:flex;align-items:center;justify-content:center;min-height:44px;padding:4px;font-size:13px;text-align:center;white-space:normal}
+  body:not(.e-ativo) #abas .mais-abas{border:1px solid var(--linha);border-radius:8px;background:var(--card);color:var(--tx);font:inherit;font-size:13px}
   body:not(.e-ativo) #abas .secundaria{display:none}
   body:not(.e-ativo) #abas.aberto .secundaria{display:flex}
   body:not(.e-ativo) #abas.aberto{grid-template-columns:repeat(2,1fr)}
@@ -1323,26 +1331,47 @@ async function carregar() {
       const pg = L('paginas').filter((x) => medeBem(x, m) && N(x[k]) > bom).sort((x, y) => N(y[k]) - N(x[k]))[0];
       if (pg) itens.push([N(pg[k]) > ruim ? 'ruim' : 'med', T(`Página lenta: ${caminhoNome(pg.caminho)}`, `Slow page: ${caminhoNome(pg.caminho)}`),
         T(`${nome} de ${fmt(pg[k])} no p75 (${ref}).`, `${nome} of ${fmt(pg[k])} at p75 (${ref}).`), 'qualidade',
-        { titulo: T('Páginas que mais precisam de atenção', 'Pages needing attention'), sel: 'tr', chave: caminhoNome(pg.caminho) }, T('Ver a página', 'See the page')]);
+        { titulo: T('Páginas que mais precisam de atenção', 'Pages needing attention'), sel: 'tr', chave: caminhoNome(pg.caminho) }, T('Ver a página', 'See the page'), pg.caminho]);
     }
     const erros = [...L('erros')].sort((x, y) => N(y.vezes) - N(x.vezes)), nErros = erros.reduce((t, e) => t + (N(e.vezes) || 0), 0);
     if (nErros > 0) itens.push([nErros >= 10 ? 'ruim' : 'med', T(`Erros no site: ${num(nErros, 0)} no período`, `Site errors: ${num(nErros, 0)} in this period`),
       T(`O mais comum: "${String(erros[0].mensagem).slice(0, 80)}" (${num(erros[0].vezes, 0)} vezes em ${caminhoNome(erros[0].caminho)}).`, `Most common: "${String(erros[0].mensagem).slice(0, 80)}" (${num(erros[0].vezes, 0)} times on ${caminhoNome(erros[0].caminho)}).`), 'qualidade',
-      { titulo: T('Erros no site', 'Site errors'), sel: 'tr', chave: String(erros[0].mensagem).slice(0, 40) }, T('Ver o erro', 'See the error')]);
+      { titulo: T('Erros no site', 'Site errors'), sel: 'tr', chave: String(erros[0].mensagem).slice(0, 40) }, T('Ver o erro', 'See the error'), erros[0].caminho]);
+
     if (cfg.erros === false) semBase.push(T('erros (coleta desligada)', 'errors (collection off)'));
     if (N(s.sessoes) >= BASE && N(a.sessoes) >= BASE && taxaConv(s) - taxaConv(a) <= -0.5) itens.push(['med', T('A taxa de conversão caiu', 'Conversion rate dropped'),
       T(`${pctCurto(s.conversoes, s.sessoes)} agora contra ${pctCurto(a.conversoes, a.sessoes)} no período anterior (${num(taxaConv(a) - taxaConv(s))} p.p. a menos).`, `${pctCurto(s.conversoes, s.sessoes)} now versus ${pctCurto(a.conversoes, a.sessoes)} in the previous period (${num(taxaConv(a) - taxaConv(s))} pp lower).`), 'origem',
       { titulo: T('Fontes', 'Sources') }, T('Ver a conversão por fonte', 'See conversion by source')]);
     if (!(N(s.sessoes) >= BASE && N(a.sessoes) >= BASE)) semBase.push(T('taxa de conversão contra o período anterior', 'conversion rate versus the previous period'));
+    // mesmo endereço (página) = um ponto só: "lenta" e "erros" da mesma página viram um item, com o nível do pior
+    const agrupar = () => {
+      const porPagina = new Map(), saida = [];
+      for (const it of itens) {
+        const pag = it[6], junto = pag && porPagina.get(pag);
+        if (!junto) { const novo = [...it]; if (pag) porPagina.set(pag, novo); saida.push(novo); continue; }
+        if (junto.length === 7) junto[1] = T(`Vários problemas em ${caminhoNome(pag)}`, `Several issues on ${caminhoNome(pag)}`);
+        junto.push(true); junto[2] = junto[2] + ' ' + it[2]; if (it[0] === 'ruim') junto[0] = 'ruim';
+      }
+      return saida.sort((x, y) => (x[0] === 'ruim' ? 0 : 1) - (y[0] === 'ruim' ? 0 : 1));
+    };
+    const linkAlvo = (aba, onde, ver) => h('a', { href: '#' + aba, onclick: () => { alvo = { ...onde, tentativas: 0 }; } }, `${ver} ${T('em', 'in')} ${nomeDaAba(aba)} →`);
+    // a ação recomendada do topo da Visão geral: o ponto mais grave (o mesmo da lista)
+    const acao = h('div', { className: 'acao-recomendada', role: 'status' });
     const lista = h('ul', { className: 'atencao' });
     let todos = false;   // 3 de cara (o celular não vira rolagem infinita); "Ver todos" mostra o resto
     const mais = h('button', { type: 'button', className: 'link', hidden: true, onclick: () => { todos = true; pintar(); } });
     const nota = h('p', { className: 'dica' });
-    const pintar = () => { mais.hidden = todos || itens.length <= 3; mais.textContent = T(`Ver todos (${itens.length})`, `Show all (${itens.length})`);
-      lista.replaceChildren(...(itens.length ? [...itens].sort((x, y) => (x[0] === 'ruim' ? 0 : 1) - (y[0] === 'ruim' ? 0 : 1)).slice(0, todos ? itens.length : 3)
+    const pintar = () => { const grupos = agrupar();
+      mais.hidden = todos || grupos.length <= 3; mais.textContent = T(`Ver todos (${grupos.length})`, `Show all (${grupos.length})`);
+      const [p] = grupos;
+      acao.replaceChildren(h('strong', null, T('Ação recomendada: ', 'Recommended action: ')), p
+        ? h('span', null, h('span', { className: p[0], title: FAIXA_TXT[p[0]] }, FAIXA_ICONE[p[0]] + ' '), p[1], '. ', linkAlvo(p[3], p[4], p[5]))
+        : h('span', null, pocos ? T(`juntar mais visitas (menos de ${BASE} no período) ou escolher um período maior.`, `gather more visits (fewer than ${BASE} in this period) or choose a longer period.`)
+          : conferindo ? T('conferindo as campanhas…', 'checking campaigns…') : T('nada fora do normal; acompanhe as fontes que mais trazem resultado.', 'nothing unusual; keep an eye on the sources that bring the most results.')));
+      lista.replaceChildren(...(grupos.length ? grupos.slice(0, todos ? grupos.length : 3)
       .map(([nivel, titulo, texto, aba, onde, ver]) => h('li', { className: 'atencao-' + nivel },
         h('strong', null, h('span', { className: nivel, title: FAIXA_TXT[nivel] }, FAIXA_ICONE[nivel] + ' '), titulo), h('span', null, texto, ' ',
-        h('a', { href: '#' + aba, onclick: () => { alvo = { ...onde, tentativas: 0 }; } }, `${ver} ${T('em', 'in')} ${nomeDaAba(aba)} →`))))
+        linkAlvo(aba, onde, ver))))
       : [pocos ? h('li', { className: 'vazio sem-base' }, T(`Ainda não dá para avaliar: menos de ${BASE} visitas no período.`, `Not enough data to evaluate yet: fewer than ${BASE} visits in this period.`))
         : conferindo ? h('li', { className: 'vazio sem-base' }, T('Conferindo as campanhas…', 'Checking campaigns…'))
         : h('li', { className: 'vazio' }, semBase.length ? T('Nada fora do normal no que deu para avaliar.', 'Nothing unusual in what could be evaluated.')
@@ -1365,7 +1394,7 @@ async function carregar() {
       else if (!completa && gastas.some((c) => N(c.contatos) === 0)) semBase.push(T('campanhas sem contato (origem das visitas guardada só em parte do período)', 'campaigns with no contacts (visit sources stored for only part of the period)'));
       pintar();
     }).catch(() => { if (n !== seq) return; conferindo = false; semBase.push(T('campanhas (não consegui consultar)', 'campaigns (could not load)')); pintar(); });
-    return bloco(T('Pontos de atenção', 'Points of attention'), T('O que os números do período apontam, do mais grave para o menos grave.', 'What this period\'s numbers point to, most serious first.'), lista, mais, nota);
+    return { acao, bloco: bloco(T('Pontos de atenção', 'Points of attention'), T('O que os números do período apontam, do mais grave para o menos grave.', 'What this period\'s numbers point to, most serious first.'), lista, mais, nota) };
   };
   // Resumo: a pessoa escolhe os números que acompanha (salvo por site, só neste navegador). Padrão: os 6 de sempre.
   const numerosResumo = [
@@ -1408,16 +1437,40 @@ async function carregar() {
     pintar();
     return h('div', { className: 'resumo' }, h('div', { className: 'topo' }, h('h2', null, T('Resumo', 'Summary')), botao), escolha, grade);
   };
+  // Destaque (topo da Visão geral, cabe sem rolar a 390 × 844 e 1366 × 768): o indicador que a pessoa escolheu, a comparação
+  // com as datas escritas (hoje entra parcial e diz até que hora) e a ação recomendada, que é o ponto de atenção mais grave
+  const destaque = (acao) => {
+    const chaveP = 'tel-principal:' + projeto;
+    const padrao = L('goals').length || N(s.conversoes) > 0 ? 'conversoes' : 'visitas';
+    let atual = ler(chaveP); if (!numerosResumo.some(([id]) => id === atual)) atual = padrao;
+    const quando = (t, hora) => new Intl.DateTimeFormat(EN ? 'en-GB' : 'pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', ...(hora ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}) }).format(new Date(t));
+    const d0 = Date.parse(r.desde), d1 = Date.parse(r.ate), dur = d1 - d0;
+    const meiaNoite = (t) => quando(t, true).endsWith('00:00');
+    const intervalo = (x, y) => meiaNoite(x) && meiaNoite(y) ? `${quando(x)}–${quando(y - 1)}` : `${quando(x, true)} – ${quando(y, true)}`;
+    const hojeParcial = d1 > Date.now() - 6e4 || diaLocal(d1 - 1) === diaLocal(Date.now());
+    const datas = h('p', { className: 'dica destaque-datas' }, !(dur > 0) ? '' : T(
+      `${intervalo(d0, Math.min(d1, Date.now()))} contra ${intervalo(d0 - dur, d0)}${hojeParcial ? ` · hoje ainda parcial (até ${quando(Math.min(d1, Date.now()), true).slice(-5)}); os dias anteriores estão encerrados` : ' · dias encerrados'}.`,
+      `${intervalo(d0, Math.min(d1, Date.now()))} versus ${intervalo(d0 - dur, d0)}${hojeParcial ? ` · today is still partial (until ${quando(Math.min(d1, Date.now()), true).slice(-5)}); earlier days are closed` : ' · closed days'}.`));
+    const caixa = h('div', { className: 'destaque-numero' });
+    const pintar = () => { const item = numerosResumo.find(([id]) => id === atual); caixa.replaceChildren(item[2]()); };
+    const escolha = h('select', { onchange: (e) => { atual = e.target.value; gravar(chaveP, atual); pintar(); } },
+      ...numerosResumo.map(([id, nome]) => h('option', { value: id, selected: id === atual }, nome)));
+    escolha.setAttribute('aria-label', T('Indicador principal', 'Main indicator'));
+    pintar();
+    return h('section', { className: 'destaque' }, h('div', { className: 'topo' }, h('h2', null, T('Destaque do período', 'Period highlight')), escolha), datas, caixa, acao);
+  };
   // Abas: cada uma só é montada quando aberta (e guardada até o próximo carregamento).
   const abas = {
     painel: () => [Estudio.abrir({r,s,a,cfg,L,projeto,per,n})],
-    essencial: () => [
+    essencial: () => { const pa = pontosAtencao(); return [
+      destaque(pa.acao),
       passos(),
       resumo(),
       h('p', { className: 'dica' }, T('Visita = uma aba aberta no site (sessão). Visitantes únicos = soma das pessoas diferentes de cada dia (sem cookie, a mesma pessoa em dias diferentes conta de novo); "—" = sem dado (coletado antes da versão 2). Variação: comparada ao período anterior de mesma duração. Porcentagens vêm com o n: "~" = menos de 30 na base, trate como pista.', 'A visit is one open browser tab on the site (session). Unique visitors are the daily sum of distinct people (without cookies, the same person on different days is counted again); "—" = no data (collected before version 2). Change is compared with the previous period of the same length. Percentages include the sample size: "~" means fewer than 30 observations, so treat it as a hint.')),
       (() => { const g = graficoVisitas(r); return g && bloco(T('Evolução das visitas', 'Visits over time'), T('Visitas por dia contra o período anterior de mesma duração (dia 1 com dia 1). Só dias completos: hoje e o 1º dia (começa na hora da consulta) ficam de fora. Tabela em Audiência.', 'Visits by day against the previous period of the same length (day 1 with day 1). Complete days only: today and the first day (starts at the time of the query) are left out. Table in Audience.'), g); })(),
-      pontosAtencao(),
+      pa.bloco,
       // só aparece com "Reconhecer quem volta" ligado nas configurações e gente que consentiu
+
       !r.pessoas ? '' : bloco(T('Quem volta', 'Returning visitors'), T('Só visitas de quem aceitou ser reconhecido (Configurações → Reconhecer quem volta + Telemetria.consentir()).', 'Only visits from people who agreed to be recognized (Settings → Recognize returning visitors + Telemetria.consentir()).'), null,
         h('div', { className: 'cards' },
           card(T('Pessoas reconhecidas', 'Recognized people'), num(r.pessoas.pessoas, 0)),
@@ -1428,7 +1481,7 @@ async function carregar() {
           [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('Conversões', 'Conversions'), (f) => num(f.conversoes, 0), 1], [T('Taxa', 'Rate'), (f) => pct(f.conversoes, f.sessoes), 1, (f) => razao(f.conversoes, f.sessoes)],
           [T('Valor', 'Value'), (f) => num(valorFonte(f), 2), 1]]),
         L('fontes').length > 5 && h('a', { className: 'mais', href: '#origem' }, T(`Todas as ${L('fontes').length} fontes e as campanhas →`, `All ${L('fontes').length} sources and campaigns →`))),
-      metas()],
+      metas()]; },
     origem: () => [
       bloco(T('Visitas por dia', 'Visits by day'), null, tabela(L('por_dia'), [[T('Dia', 'Day'), (d) => diaBR(d.dia), 0, (d) => d.dia], ['', (d) => barra(d.sessoes, maxDia)],
         [T('Visitas', 'Visits'), (d) => num(d.sessoes, 0), 1], [T('Visitantes', 'Visitors'), (d) => num(d.visitantes, 0), 1]])),
@@ -3471,7 +3524,9 @@ $('desde').onchange = $('ate').onchange = carregar;
 for (const f of FILTROS) $('f-' + f).onchange = carregar;
 $('projeto').onchange = () => { zerarFiltros(); if (!painelConfig.hidden) abrirConfig(); carregar(); };
 $('atualizar').onclick = () => iniciar().catch(erroTela);
-$('sair').onclick = () => { guardarChave('', false); chave = ''; $('chave').value = ''; $('menu').open = false; mostrarEntrar(T('Chave esquecida neste navegador.', 'Key forgotten on this browser.')); };
+$('sair').hidden = DEMO;
+$('sair').onclick = () => {
+ guardarChave('', false); chave = ''; $('chave').value = ''; $('menu').open = false; mostrarEntrar(T('Chave esquecida neste navegador.', 'Key forgotten on this browser.')); };
 
 // Meu painel: editor de layouts sobre o mesmo relatório. Um layout é uma lista de cartões validada, nunca código.
 const Estudio = (() => {
