@@ -511,7 +511,7 @@ Para cada site, sem mexer em código e sem republicar o site:
 | Erros do site | erros de JavaScript e arquivos quebrados não são registrados |
 | Velocidade | sem LCP, INP, CLS e tempo de carga |
 | Metas, funil e acontecimentos | `goal`, `etapa` e `evento` são ignorados |
-| Visitante do dia | sem o código diário: o painel não mostra "visitantes únicos" |
+| Visitante do dia | sem o código diário: o painel não mostra "visitantes por dia, somados" |
 | Privacidade máxima (modo estrito) | **ligada**: não envia fuso horário nem qualidade da rede, guarda só a língua do navegador (`pt`, não `pt-BR`) e deixa "Reconhecer quem volta" desligado. Página, origem, conversão e velocidade continuam. Para sites em que até fuso e rede pesam como dado de quem visita. Aparece no modo à vista e na página de transparência. |
 | Reconhecer quem volta | desligado (padrão), código no navegador ou impressão do aparelho, sempre com consentimento |
 | Domínios permitidos | os endereços de onde o site pode enviar dados (um por linha; lista vazia aceita qualquer origem, só para testes) |
@@ -534,12 +534,12 @@ Toda tabela tem **Exportar CSV**, que abre certo no Excel.
 | No painel | Significado |
 |---|---|
 | **Visitas** | Uma aba aberta no site. Fechou a aba e voltou depois, ficou 30 minutos parada ou chegou por outra campanha (outro `utm_*` ou clique de anúncio) = nova visita. A que começa depois de 30 minutos parada entra sem campanha nem site anterior. |
-| **Visitantes únicos** | Pessoas diferentes em cada dia, somadas no período. Sem cookie, a mesma pessoa em dias diferentes conta uma vez por dia (veja seção 7). "—" = sem dado (coletado antes da v2), não zero. |
+| **Visitantes por dia, somados** | Pessoas diferentes em cada dia, somadas no período. Sem cookie, a mesma pessoa em dias diferentes conta uma vez por dia (veja seção 7). "—" = sem dado (coletado antes da v2), não zero. |
 | **Porcentagens** | Sempre com o n ao lado: `42,9% (3 de 7)`. Com "~" na frente, a base tem menos de 30 visitas: é uma pista, não uma conclusão. |
 | **Páginas abertas** | Total de páginas carregadas (inclui troca de rota em React/Next). |
 | **Tempo por visita / por página** | Só conta tempo **ativo**: aba visível e pessoa mexendo nos últimos 30 s. |
 | **Saíram na 1ª página** | Visitas que viram uma página só e foram embora. |
-| **Conversões / taxa** | Visitas que cumpriram alguma meta (`goal`) e a porcentagem do total. |
+| **Visitas com alguma meta / taxa** | Visitas que cumpriram alguma meta (`goal`) e a porcentagem do total. |
 | **Fonte / meio** | De onde veio (instagram, google…) e o tipo (social, busca, pago, e-mail, ia, indicação, direto). Visitas anteriores à v2 aparecem com meio "—". |
 | **LCP** | Tempo até o conteúdo principal aparecer. Bom: até 2,5 s. Ruim: acima de 4 s. |
 | **INP** | Quanto a página demora para reagir a um toque ou clique. Bom: até 200 ms. Ruim: acima de 500 ms. |
