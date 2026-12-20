@@ -1679,7 +1679,7 @@ async function carregar() {
   function mapaSobDemanda() {
     if ('mapa_calor' in r) return mapaCalor(r);
     const caixa = h('div', { className: 'mapa-carregando' }, h('p', { className: 'vazio', role: 'status' }, T('Carregando o mapa…', 'Loading the map…')));
-    pedir(qs + '&mapa=1').then((m) => { if (n === seq) caixa.replaceChildren(...[mapaCalor({ ...m, site: r.site })].flat()); })
+    pedir(qs + '&mapa=1').then((m) => { if (n === seq) caixa.replaceChildren(...[mapaCalor({ ...m, site: r.site, cliques: r.cliques })].flat()); })
       .catch((e) => { if (n === seq && e.message !== 'chave') caixa.replaceChildren(h('p', { className: 'ruim' }, T('Não consegui buscar o mapa: ', 'Could not load the map: ') + e.message)); });
     return caixa;
   }
@@ -1745,11 +1745,16 @@ function mapaCalor(r) {
     h('label', { className: 'ql-controle', title: T('Opacidade da página de fundo', 'Background page opacity') }, T('Fundo', 'Background'), rngFundo, outFundo));
   const nota = h('p', { className: 'dica ql-nota-mapa' },
     T('Mapa de cliques não mostra para onde a pessoa olhou nem o que leu sem clicar — apenas onde tocou ou clicou.',
-      'A click map does not show where visitors looked or what they read without clicking — only where they tapped or clicked.'));
-  const rolagem = h('div', { className: 'mapa-rolagem' });
+      'A click map does not show where visitors looked or what they read without clicking — only where they tapped or clicked.'),
+    r.pagina_demo ? T(' O fundo é uma página fictícia, desenhada para a demonstração.', ' The background is a fictional page drawn for the demo.')
+      : r.site ? T(' Se o fundo ficar em branco, o site não deixa ser aberto dentro de outra página (X-Frame-Options ou CSP frame-ancestors): os pontos continuam valendo, e a lista abaixo do mapa diz o que foi clicado.',
+        ' If the background stays blank, the site does not allow being shown inside another page (X-Frame-Options or CSP frame-ancestors): the points are still valid, and the list below the map shows what was clicked.') : '');
+  // rola pelo teclado (setas, Page Down) com o foco no mapa
+  const rolagem = h('div', { className: 'mapa-rolagem', tabIndex: 0, 'aria-label': T('Mapa de calor: role com as setas para ver a página toda', 'Heatmap: scroll with the arrow keys to see the whole page') });
+  const lista = h('div');
   let pintarAtual = null, quadroAtual = null;
   rngInt.oninput = () => { outInt.textContent = Math.round(+rngInt.value * 100) + '%'; pintarAtual?.(); };
-  rngFundo.oninput = () => { outFundo.textContent = Math.round(+rngFundo.value * 100) + '%'; if (quadroAtual) quadroAtual.style.opacity = rngFundo.value; };
+  rngFundo.oninput = () => { outFundo.textContent = Math.round(+rngFundo.value * 100) + '%'; if (quadroAtual) quadroAtual.style.opacity = rngFundo.value; else pintarAtual?.(); };
   // O site abre numa moldura do tamanho de uma tela (topo de "tela cheia" fica do tamanho certo) e rola junto com o mapa:
   // o painel pede a rolagem ao telemetria.js da página (?mapa; o telemetria=off não deixa contar a visita). Os pontos são redesenhados a cada rolagem.
   const desenhar = () => {
@@ -1766,7 +1771,8 @@ function mapaCalor(r) {
       f.setAttribute('sandbox', 'allow-scripts allow-same-origin');
       caixa.append(f);
     }
-    else caixa.append(h('p', { className: 'vazio', style: 'position:absolute;margin:8px' }, T('Sem o endereço do site nos domínios permitidos: só os pontos.', 'The site URL is not in the allowed domains: showing points only.')));
+    else if (!r.pagina_demo) caixa.append(h('p', { className: 'vazio', style: 'position:absolute;margin:8px' }, T('Sem o endereço do site nos domínios permitidos: só os pontos (a lista abaixo diz o que foi clicado).', 'The site URL is not in the allowed domains: showing points only (the list below shows what was clicked).')));
+    const fundo = r.pagina_demo?.[a.disp] || [];
     quadroAtual = f;
     caixa.append(tela);
     const ctx = tela.getContext('2d'), daqui = celulas.filter((c) => c.caminho === a.caminho && c.disp === a.disp);
@@ -1775,6 +1781,17 @@ function mapaCalor(r) {
       const topo = rolagem.scrollTop / esc, mult = +rngInt.value || 1;
       f?.contentWindow?.postMessage({ telMapa: Math.round(topo) }, '*');
       ctx.clearRect(0, 0, W, V);
+      // página fictícia da demonstração: [tipo (c bloco, b botão, t texto), x %, y px, largura %, altura px, texto]
+      ctx.globalAlpha = +rngFundo.value; ctx.font = `${Math.max(9, Math.round(18 * esc))}px system-ui, sans-serif`; ctx.textBaseline = 'middle';
+      for (const [tipo, bx, by, bw, bh, txt] of fundo) {
+        const x = (bx / 100) * W, y = (by - topo) * esc, w = (bw / 100) * W, ht = bh * esc;
+        if (y > V || y + ht < 0) continue;
+        ctx.fillStyle = 'rgba(128,128,128,.22)'; ctx.strokeStyle = '#888';
+        if (tipo === 'c') ctx.fillRect(x, y, w, ht);
+        if (tipo === 'b') ctx.strokeRect(x, y, w, ht);
+        if (txt) { ctx.fillStyle = '#888'; ctx.textAlign = tipo === 'b' ? 'center' : 'left'; ctx.fillText(txt, tipo === 'b' ? x + w / 2 : x, y + ht / 2, w); }
+      }
+      ctx.globalAlpha = 1;
       for (const c of daqui) {
         const x = (N(c.x) / 100) * W, y = (N(c.y) + 10 - topo) * esc, forca = Math.min(1, (0.06 + 0.5 * Math.sqrt(N(c.n) / max)) * mult);   // raiz: célula fraca ainda aparece
         if (y < -raio || y > V + raio) continue;
@@ -1790,9 +1807,14 @@ function mapaCalor(r) {
     rolagem.replaceChildren(h('div', { style: `height:${Math.round(pagina * esc)}px` }, caixa));   // a altura da página dá a barra de rolagem
     rolagem.scrollTop = 0;
     pintar();
+    // o mesmo em texto: o que foi clicado nesta página (o mapa é só imagem)
+    const clicados = (r.cliques || []).filter((c) => c.caminho === a.caminho).slice(0, 10);
+    lista.replaceChildren(h('h3', null, T('Mais clicados nesta página (todos os aparelhos)', 'Most clicked on this page (all devices)')),
+      clicados.length ? tabela(clicados, [[T('Botão/link', 'Button/link'), (c) => c.alvo], [T('Cliques', 'Clicks'), (c) => num(c.cliques, 0), 1]])
+        : h('p', { className: 'vazio' }, T('Nenhum botão ou link desta página entre os mais clicados do período.', 'No button or link on this page among the most clicked in this period.')));
   };
   sel.onchange = desenhar; desenhar();
-  return [controles, nota, rolagem];
+  return [controles, nota, rolagem, lista];
 }
 
 // ---- Modo demonstração (?demo): relatório inventado, gerado uma vez ----
@@ -2111,6 +2133,18 @@ function gerarDemo() {
       { fuso: 'America/Recife', idioma: 'pt-BR', sessoes: 610, conversoes: 11 }, { fuso: 'Europe/Lisbon', idioma: 'pt-PT', sessoes: 140, conversoes: 2 }, { fuso: 'America/Sao_Paulo', idioma: 'en-US', sessoes: 90, conversoes: 1 }],
     valor_por_fonte: [{ fonte: 'google', meio: 'busca', valor: 7020.5 }, { fonte: 'instagram', meio: 'social', valor: 3410 }, { fonte: 'newsletter', meio: 'email', valor: 4980.4 }, { fonte: 'direto', meio: 'direto', valor: 3022 }],
     alturas: [{ caminho: '/', disp: 'celular', altura: 4200, cliques: 5200 }, { caminho: '/', disp: 'computador', altura: 2600, cliques: 2300 }],
+    // fundo do mapa: uma página fictícia com os botões onde caem os pontos abaixo (nenhum site é aberto)
+    pagina_demo: {
+      celular: [['c', 0, 0, 100, 80], ['t', 5, 40, 50, 0, T('Loja Exemplo', 'Sample Store')], ['b', 76, 20, 18, 40, '☰'],
+        ['t', 8, 230, 84, 0, T('Camisetas de algodão', 'Cotton T-shirts')], ['c', 8, 290, 84, 260], ['b', 20, 590, 60, 60, T('Ver produtos', 'See products')],
+        ['c', 8, 800, 40, 380], ['c', 52, 800, 40, 380], ['c', 8, 1220, 40, 380], ['c', 52, 1220, 40, 380],
+        ['b', 20, 1870, 60, 60, 'WhatsApp'], ['t', 8, 2120, 84, 0, T('O que dizem os clientes', 'What customers say')], ['c', 8, 2160, 84, 300],
+        ['b', 15, 2580, 30, 40, T('Ver mais', 'See more')], ['c', 0, 3900, 100, 300]],
+      computador: [['c', 0, 0, 100, 64], ['t', 3, 32, 20, 0, T('Loja Exemplo', 'Sample Store')], ['b', 85, 12, 10, 36, T('Carrinho', 'Cart')],
+        ['t', 8, 230, 45, 0, T('Camisetas de algodão', 'Cotton T-shirts')], ['c', 55, 140, 40, 290], ['b', 60, 455, 20, 50, T('Ver produtos', 'See products')],
+        ['c', 8, 640, 20, 420], ['c', 30, 640, 20, 420], ['c', 52, 640, 20, 420], ['c', 74, 640, 20, 420],
+        ['b', 25, 1275, 20, 50, 'WhatsApp'], ['c', 0, 2350, 100, 250]]
+    },
     mapa_calor: (() => {   // pontos em volta de alguns botões, com espalhamento
       const pontos = [['celular', 50, 620, 900], ['celular', 85, 40, 300], ['celular', 50, 1900, 500], ['celular', 30, 2600, 120], ['computador', 70, 480, 700], ['computador', 90, 30, 200], ['computador', 35, 1300, 160]];
       const m = {};

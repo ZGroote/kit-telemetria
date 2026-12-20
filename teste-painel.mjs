@@ -898,8 +898,33 @@ for (const largura of [390, 1280]) {
   await t.pg.locator('.ql-opacidade').dispatchEvent('input');
   assert.equal(await t.pg.locator('.mapa iframe').evaluate((el) => el.style.opacity), '0.2', 'transparência ajusta opacidade do iframe');
   assert.equal(coletas.length, 0, 'o mapa não conta visita');
+  // PERF-05: diz por que o fundo pode ficar em branco e lista em texto o que foi clicado na página
+  assert.match(await t.pg.locator('.ql-nota-mapa').textContent(), /X-Frame-Options/);
+  assert.deepEqual(await t.pg.locator('#relatorio h3', { hasText: 'Mais clicados nesta página' }).locator('xpath=following-sibling::*[1]').locator('tbody tr td:first-child').allTextContents(),
+    REL.cliques.filter((c) => c.caminho === '/').map((c) => c.alvo));
   await t.c.close();
   REL.site = salvo;
+}
+
+// 11a) PERF-05: na demonstração o fundo é uma página fictícia desenhada (nenhum site aberto), com o botão onde caem os
+//      pontos; a transparência do fundo vale para ela; o mapa rola pelo teclado
+{
+  const pg = await navegador.newPage({ locale: 'pt-BR' });
+  await pg.goto(PAINEL + '?demo#mapa'); await pg.waitForTimeout(500);
+  assert.equal(await pg.locator('.mapa iframe').count(), 0, 'nenhum site aberto');
+  assert.match(await pg.locator('.ql-nota-mapa').textContent(), /página fictícia/);
+  assert.equal(await pg.locator('.mapa .vazio').count(), 0, 'sem o aviso de "só os pontos"');
+  const alfa = () => pg.locator('.mapa canvas').evaluate((c) => {
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = 0; for (let i = 3; i < d.length; i += 4) s += d[i]; return s; });
+  const comFundo = await alfa();
+  await pg.locator('.ql-opacidade').fill('0'); await pg.locator('.ql-opacidade').dispatchEvent('input');
+  assert.ok(await alfa() < comFundo, 'a transparência apaga a página fictícia');
+  // o botão "Ver produtos" do celular está onde caem os pontos (50 %, 620 px)
+  const botao = REL.pagina_demo.celular.find((b) => b[0] === 'b' && b[5] === 'Ver produtos');
+  assert.ok(botao[1] < 50 && 50 < botao[1] + botao[3] && botao[2] < 620 && 620 < botao[2] + botao[4]);
+  await pg.locator('.mapa-rolagem').focus(); await pg.keyboard.press('PageDown'); await pg.waitForTimeout(300);
+  assert.ok(await pg.locator('.mapa-rolagem').evaluate((e) => e.scrollTop) > 0, 'rola pelo teclado');
+  await pg.close();
 }
 
 // 11b) qualidade: régua dos Web Vitals (3 faixas, limites, marcador preso ao fim, coleta desligada, menos de 30 amostras e 150 px)
