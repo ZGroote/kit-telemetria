@@ -195,7 +195,10 @@ Deno.serve(async (req) => {
       if (/projeto nao encontrado/i.test(error.message)) return json({ erro: 'projeto não existe' }, 404);
       return /periodo invalido/i.test(error.message) ? json({ erro: 'período inválido' }, 400) : json({ erro: 'falha ao consultar campanhas' }, 500);
     }
-    const montado = montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes, negocios: t.negocios, visao, toque }, t.investimentos ?? []);
+    // dias de gasto conferidos (falha aqui não derruba a tabela: sem cobertura, retorno e custos ficam indisponíveis)
+    const { data: cob, error: ec } = await db.rpc('investimento_cobertura', { p_projeto: projeto, p_desde: periodo.desde, p_ate: periodo.ate });
+    if (ec) console.error('investimento_cobertura:', ec.message);
+    const montado = montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes, negocios: t.negocios, visao, toque }, t.investimentos ?? [], ec ? null : cob);
     // estado da importação dos anúncios (a aba Campanhas mostra se sincronizou); só lê com conta ligada, e falha aqui não derruba a tabela
     let anuncios = null;
     const contas = contasDoProjeto(projeto, ambiente);

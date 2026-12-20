@@ -982,6 +982,9 @@ async function carregar() {
   const maxFonte = Math.max(0, ...L('fontes').map((d) => N(d.sessoes) || 0));
   const funil = [...L('funil')].sort((x, y) => N(x.ordem) - N(y.ordem));
   const topoFunil = N(funil[0]?.sessoes) || 0;
+  // um passo depois pode ter mais visitas (alcance: chega-se a ele sem passar pelo anterior); as barras usam o maior
+  const maxFunil = Math.max(0, ...funil.map((f) => N(f.sessoes) || 0));
+  const pctPasso = (a, b) => N(a) > N(b) && N(b) ? `${pctCurto(a, b)} (${num(a, 0)} ${T('contra', 'vs.')} ${num(b, 0)})` : pct(a, b);   // nunca "20 de 10"
   let pior = -1, menor = 1;   // maior diferença proporcional entre passos seguidos (alcance, não sequência)
   funil.forEach((f, i) => { const p = i && N(funil[i - 1].sessoes); if (p > 0 && N(f.sessoes) / p < menor) { menor = N(f.sessoes) / p; pior = i; } });
   const v = r.vitals || {};
@@ -1072,22 +1075,29 @@ async function carregar() {
   const funilVisual = () => {
     if (funil.length < 2 || !topoFunil) return '';
     const ultimo = funil.at(-1);
-    let maiorAbs = 1, nAbs = -1;
+    let maiorAbs = -1, nAbs = 0;   // só diferença para menos: passo com mais visitas que o anterior não é "diferença"
     funil.forEach((f, i) => { if (i) { const d = (N(funil[i - 1].sessoes) || 0) - (N(f.sessoes) || 0); if (d > nAbs) { nAbs = d; maiorAbs = i; } } });
     const perda = (i) => (N(funil[i - 1].sessoes) || 0) - (N(funil[i].sessoes) || 0);
+    const entre = (i) => { const p = perda(i), base = funil[i - 1].sessoes;
+      return p > 0 ? T(`−${num(p, 0)} · −${pctCurto(p, base)} do passo anterior`, `−${num(p, 0)} · −${pctCurto(p, base)} vs. the previous step`)
+        : p < 0 ? T(`+${num(-p, 0)}${N(base) ? ` · +${pctCurto(-p, base)}` : ''} sobre o passo anterior (há quem chegue aqui sem passar por ele)`, `+${num(-p, 0)}${N(base) ? ` · +${pctCurto(-p, base)}` : ''} vs. the previous step (some visits reach it without the previous one)`)
+        : T('igual ao passo anterior', 'same as the previous step'); };
+    const maisQueTopo = (N(ultimo.sessoes) || 0) > topoFunil;
     const cards = h('div', { className: 'cards' },
       pior > 0 && card(T('Maior diferença entre passos', 'Largest gap between steps'), pctCurto(perda(pior), funil[pior - 1].sessoes), h('small', null, `${funil[pior - 1].etapa} → ${funil[pior].etapa}`)),
-      card(T('Maior diferença em visitas', 'Largest gap in visits'), num(perda(maiorAbs), 0), h('small', null, T(`a menos em ${funil[maiorAbs].etapa} que em ${funil[maiorAbs - 1].etapa}`, `fewer at ${funil[maiorAbs].etapa} than at ${funil[maiorAbs - 1].etapa}`))),
-      card(T('No último passo', 'At the last step'), pctCurto(ultimo.sessoes, topoFunil), h('small', null, T(`${num(ultimo.sessoes, 0)} de ${num(topoFunil, 0)} visitas`, `${num(ultimo.sessoes, 0)} of ${num(topoFunil, 0)} visits`))));
+      maiorAbs > 0 && card(T('Maior diferença em visitas', 'Largest gap in visits'), num(perda(maiorAbs), 0), h('small', null, T(`a menos em ${funil[maiorAbs].etapa} que em ${funil[maiorAbs - 1].etapa}`, `fewer at ${funil[maiorAbs].etapa} than at ${funil[maiorAbs - 1].etapa}`))),
+      card(T('No último passo', 'At the last step'), maisQueTopo ? num(ultimo.sessoes, 0) : pctCurto(ultimo.sessoes, topoFunil), h('small', null, maisQueTopo
+        ? T(`visitas, mais que as ${num(topoFunil, 0)} do primeiro passo`, `visits, more than the ${num(topoFunil, 0)} at the first step`)
+        : T(`${num(ultimo.sessoes, 0)} de ${num(topoFunil, 0)} visitas`, `${num(ultimo.sessoes, 0)} of ${num(topoFunil, 0)} visits`))));
     const passos = h('ol', { className: 'cv-funil' }, funil.map((f, i) => {
       const t = L('tempo_etapas').find((x) => x.etapa === f.etapa);
       return [i > 0 && h('li', { className: 'cv-perda' + (i === pior ? ' cv-pior' : ''), 'aria-hidden': 'true' },
           i === pior && h('strong', { className: 'ruim' }, '✕ ' + T('maior diferença', 'largest gap') + ' · '),
-          T(`−${num(perda(i), 0)} · −${pctCurto(perda(i), funil[i - 1].sessoes)} do passo anterior`, `−${num(perda(i), 0)} · −${pctCurto(perda(i), funil[i - 1].sessoes)} vs. the previous step`),
+          entre(i),
           t && T(` · ${seg(t.mediana_s)} desde o passo anterior`, ` · ${seg(t.mediana_s)} from the previous step`)),
         h('li', { className: 'cv-passo' },
           h('div', null, h('strong', null, f.etapa), h('span', null, `${num(f.sessoes, 0)} · ${pctCurto(f.sessoes, topoFunil)}`)),
-          h('div', { className: 'cv-trilho' }, h('i', { style: `width:${Math.max(N(f.sessoes) ? 0.5 : 0, 100 * (N(f.sessoes) || 0) / topoFunil)}%` })))];
+          h('div', { className: 'cv-trilho' }, h('i', { style: `width:${Math.max(N(f.sessoes) ? 0.5 : 0, 100 * (N(f.sessoes) || 0) / maxFunil)}%` })))];
     }));
     return [cards, passos];
   };
@@ -1325,9 +1335,9 @@ async function carregar() {
       metas(),
       bloco(T('Funil', 'Funnel'), T('Das visitas ao site, quantas chegaram a cada passo, contadas em cada um (não em sequência). Em vermelho, a maior diferença entre passos seguidos: comece a investigar por ali.', 'How many site visits reached each step, counted at each step (not in sequence). In red, the largest gap between consecutive steps: start investigating there.'),
         funilVisual(),
-        tabela(funil, [[T('Passo', 'Step'), (f) => funil.indexOf(f) === pior ? T(`${f.etapa} (maior diferença)`, `${f.etapa} (largest gap)`) : f.etapa], ['', (f) => barra(f.sessoes, topoFunil)],
-          [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('% do início', '% of start'), (f) => pct(f.sessoes, topoFunil), 1, (f) => razao(f.sessoes, topoFunil)],
-          [T('% da etapa anterior', '% of previous step'), (f) => funil.indexOf(f) ? pct(f.sessoes, funil[funil.indexOf(f) - 1].sessoes) : '—', 1],
+        tabela(funil, [[T('Passo', 'Step'), (f) => funil.indexOf(f) === pior ? T(`${f.etapa} (maior diferença)`, `${f.etapa} (largest gap)`) : f.etapa], ['', (f) => barra(f.sessoes, maxFunil)],
+          [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('% do início', '% of start'), (f) => pctPasso(f.sessoes, topoFunil), 1, (f) => razao(f.sessoes, topoFunil)],
+          [T('% da etapa anterior', '% of previous step'), (f) => funil.indexOf(f) ? pctPasso(f.sessoes, funil[funil.indexOf(f) - 1].sessoes) : '—', 1],
           [T('Tempo desde o passo anterior', 'Time from previous step'), (f) => { const t = L('tempo_etapas').find((x) => x.etapa === f.etapa);
             return t ? T(`${seg(t.mediana_s)} (n ${num(t.n, 0)})`, `${seg(t.mediana_s)} (n ${num(t.n, 0)})`) : '—'; }, 1]],
           (f) => funil.indexOf(f) === pior ? 'queda' : '')),
@@ -1845,26 +1855,27 @@ function gerarDemo() {
         campanhas: [
           { id: 1, nome: 'Black Friday Instagram', canal: 'social', utm_campaign: 'black-friday', proxy: '/ig',
             inicio: dia(-40), fim: dia(-10), visitas: 640, contatos: 40, contatos_pos_campanha: 5,
-            investimento: 1000, rateado: true, custo_por_contato: 25,
+            investimento: 1000, rateado: true, custo_por_contato: 25, cobertura_investimento: { estado: 'completa', dias_previstos: 20, dias_verificados: 20, dias_pendentes: 0, pendentes: [], origem: 'anuncios' },
             fechamentos: 4, receita: 12000, perdidos: 6, abertos: 9, assistidos: { negocios: 1, receita: 3000 },
             taxa_fechamento: 0.4, custo_por_ganho: 250, retorno: 12, incerto: { taxa_fechamento: true, custo_por_contato: false, custo_por_ganho: true, retorno: true } },
           { id: 2, nome: T('Frete grátis busca', 'Free shipping search'), canal: 'busca', utm_campaign: 'frete-gratis', proxy: T('cupom FRETE', 'FREESHIP code'),
             inicio: dia(-20), fim: null, visitas: 210, contatos: 14, contatos_pos_campanha: 0,
-            investimento: 630, rateado: true, custo_por_contato: 45,
+            investimento: 630, rateado: true, custo_por_contato: 45, cobertura_investimento: { estado: 'completa', dias_previstos: 20, dias_verificados: 20, dias_pendentes: 0, pendentes: [], origem: 'anuncios' },
             fechamentos: 2, receita: 5400, perdidos: 3, abertos: 5, assistidos: { negocios: 0, receita: 0 },
             taxa_fechamento: 0.4, custo_por_ganho: 315, retorno: 8.57, incerto: { taxa_fechamento: true, custo_por_contato: true, custo_por_ganho: true, retorno: true } },
           { id: 3, nome: 'Vitrine QR Code', canal: 'offline', utm_campaign: 'qrcode', proxy: 'QR vitrine',
             inicio: dia(-25), fim: null, visitas: 95, contatos: 0, contatos_pos_campanha: 0,
-            investimento: 270, rateado: false, custo_por_contato: null,
+            investimento: 270, rateado: false, custo_por_contato: null, cobertura_investimento: { estado: 'completa', dias_previstos: 25, dias_verificados: 25, dias_pendentes: 0, pendentes: [], origem: 'lancamentos' },
             fechamentos: 0, receita: 0, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 },
             taxa_fechamento: null, custo_por_ganho: null, retorno: 0, incerto: { taxa_fechamento: true, custo_por_contato: true, custo_por_ganho: true, retorno: true } },
           { id: 4, nome: T('Newsletter quinzenal', 'Biweekly newsletter'), canal: 'direto', utm_campaign: 'newsletter', proxy: null,
             inicio: dia(-15), fim: null, visitas: 420, contatos: 24, contatos_pos_campanha: 0,
-            investimento: 0, rateado: false, custo_por_contato: 0,
+            investimento: 0, rateado: false, custo_por_contato: 0, cobertura_investimento: { estado: 'completa', dias_previstos: 15, dias_verificados: 15, dias_pendentes: 0, pendentes: [], origem: 'lancamentos' },
             fechamentos: 1, receita: 800, perdidos: 2, abertos: 0, assistidos: { negocios: 1, receita: 1500 },
             taxa_fechamento: 1 / 3, custo_por_ganho: 0, retorno: null, incerto: { taxa_fechamento: true, custo_por_contato: true, custo_por_ganho: true, retorno: true } }
         ],
         total: { visitas: 1365, contatos: 78, contatos_pos_campanha: 5, investimento: 1900, custo_por_contato: 24.36,
+          cobertura_investimento: { estado: 'completa', dias_previstos: 80, dias_verificados: 80, dias_pendentes: 0, campanhas_pendentes: [] },
           fechamentos: 7, receita: 18200, custo_por_ganho: 271.43, retorno: 9.58,
           incerto: { custo_por_contato: false, custo_por_ganho: true, retorno: true, taxa_fechamento: false } },
         total_sem_campanha: { visitas: 1925, contatos: 63 },
@@ -2236,6 +2247,11 @@ function abaCampanhas(projeto, per, n, feitas) {
     const nomeToque = T(toqueCamp === 'primeiro' ? 'primeiro toque' : 'último toque', toqueCamp === 'primeiro' ? 'first touch' : 'last touch');
     const til = (v, inc, fmt) => v == null ? '—' : inc ? h('span', { className: 'incerto', title: T('base menor que 30: pista, não conclusão', 'fewer than 30 observations: treat as a hint, not a conclusion') }, '~' + fmt(v)) : fmt(v);
     const pctTxt = (v) => num(100 * v, 0) + '%', retTxt = (v) => `${moeda(v)} ${T('por', 'per')} ${moeda(1)}`;
+    // Cobertura do gasto: com dia de campanha sem gasto conferido, o investimento é só o observado e o servidor não manda
+    // retorno nem custos. Sem o campo (servidor antigo), nada muda na tela.
+    const gastoFalta = (x) => ['parcial', 'pendente'].includes(x.cobertura_investimento?.estado), tc = tot.cobertura_investimento;
+    const notaGasto = (x) => gastoFalta(x) && h('small', { className: 'camp-meta gasto-pendente', title: T('retorno e custos só com todos os dias de gasto conferidos', 'return and costs need every spend day checked') },
+      T(`${num(x.cobertura_investimento.dias_verificados, 0)} de ${num(x.cobertura_investimento.dias_previstos, 0)} dias conferidos`, `${num(x.cobertura_investimento.dias_verificados, 0)} of ${num(x.cobertura_investimento.dias_previstos, 0)} days checked`));
     const assist = (a) => a ? h('small', { title: T('Negócios em que foi toque intermediário (nem o primeiro nem o último). Não soma com a receita.', 'Deals where the campaign was a middle touch (neither first nor last). Not included in revenue.') },
       `${num(a.negocios, 0)} · ${moeda(a.receita)}`) : '—';
     // calendário: sem custo por negócio ganho nem retorno (a receita do mês vem de verba de meses antes)
@@ -2265,6 +2281,16 @@ function abaCampanhas(projeto, per, n, feitas) {
         T(`${tot.campanhas_sem_investimento === 1 ? '1 campanha está' : tot.campanhas_sem_investimento + ' campanhas estão'} sem investimento lançado no período: os custos dela${tot.campanhas_sem_investimento === 1 ? '' : 's'} e os do total não aparecem. Lance em `,
           `${tot.campanhas_sem_investimento === 1 ? '1 campaign has' : tot.campanhas_sem_investimento + ' campaigns have'} no investment entered for the period, so their costs and the totals are not shown. Enter it in `),
         linkConfig(T('Configurações', 'Settings')), T(` (se foi de graça, lance ${moeda(0)}).`, ` (if it was free, enter ${moeda(0)}).`)),
+      tc && ['parcial', 'pendente'].includes(tc.estado) && h('p', { className: 'aviso gasto-incompleto', role: 'note' },
+        T(`Gasto conferido em ${num(tc.dias_verificados, 0)} de ${num(tc.dias_previstos, 0)} dias de campanha no período. Sem os outros, o investimento é só o observado: retorno, custo por negócio ganho e custo por contato não aparecem. Faltam: `,
+          `Spend checked on ${num(tc.dias_verificados, 0)} of ${num(tc.dias_previstos, 0)} campaign days in the period. Without the rest, investment is only what was observed, so return, cost per won deal, and cost per contact are not shown. Missing: `),
+        linhas.filter(gastoFalta).map((c) => { const k = c.cobertura_investimento, ds = (k.pendentes || []).slice(0, 3).map(diaBR);
+          return `${c.nome} (${ds.join(', ')}${k.dias_pendentes > ds.length ? T(` e mais ${num(k.dias_pendentes - ds.length, 0)}`, ` and ${num(k.dias_pendentes - ds.length, 0)} more`) : ''})`; }).join('; '),
+        T('. Lance o gasto desses dias em ', '. Enter the spend for those days in '), linkConfig(T('Configurações', 'Settings')),
+        T(` (sem gasto, lance ${moeda(0)}) ou espere a importação dos anúncios conferir.`, ` (no spend: enter ${moeda(0)}) or wait for the ad import to check them.`)),
+      tc?.estado === 'desconhecida' && h('p', { className: 'aviso gasto-incompleto', role: 'note' },
+        T('Não deu para conferir os dias de gasto (o banco precisa da migração 20261217000000_cobertura_gasto.sql): retorno e custos ficam indisponíveis.',
+          'Spend days could not be checked (the database needs migration 20261217000000_cobertura_gasto.sql), so return and costs are unavailable.')),
       d.contatos_configurados === false && h('p', { className: 'aviso', role: 'note' },
         T('Escolha em ', 'Choose in '), linkConfig(T('Configurações', 'Settings')), T(' quais metas contam como contato.', ' which goals count as a contact.')),
       cob.metas === false && h('p', { className: 'aviso', role: 'note' },
@@ -2338,6 +2364,7 @@ function abaCampanhas(projeto, per, n, feitas) {
       ['Linha', (x) => x.rotulo, false, 'Row'], ['Nome', (x) => x.nome, false, 'Name'],
       ['Investimento', (x) => !comInv(x) ? '' : x.investimento == null ? T('não lançado', 'not entered') : num(x.investimento, 2), false, 'Investment'],
       ['Investimento proporcional', (x) => x.tipo_linha === 'campanha' && x.rateado ? T('sim', 'yes') : '', false, 'Proportional investment'],
+      ['Dias de gasto conferidos', (x) => comInv(x) && x.cobertura_investimento?.dias_previstos != null ? `${x.cobertura_investimento.dias_verificados}/${x.cobertura_investimento.dias_previstos}` : '', false, 'Spend days checked'],
       ['Visitas', (x) => csvNum(x.visitas, 0), false, 'Visits'], ['Contatos', (x) => csvNum(x.contatos, 0), false, 'Contacts'],
       ['Contatos após o fim', (x) => comInv(x) ? csvNum(x.contatos_pos_campanha, 0) : '', false, 'Contacts after end'],
       ['Custo por contato', (x) => csvNum(x.custo_por_contato), false, 'Cost per contact'],
@@ -2385,7 +2412,7 @@ function abaCampanhas(projeto, per, n, feitas) {
             sub && h('small', { className: 'camp-meta' }, sub)),
           h('td', { className: 'n' },
             c.investimento == null ? h('span', { className: 'nao-lancado', title: T('Nenhum investimento lançado para o período', 'No investment entered for this period') }, T('não lançado', 'not entered')) : moeda(c.investimento),
-            c.rateado && h('small', { className: 'camp-meta rateado', title: T('parte proporcional aos dias do período', 'share allocated to the days in this period') }, T('proporcional', 'proportional'))),
+            c.rateado && h('small', { className: 'camp-meta rateado', title: T('parte proporcional aos dias do período', 'share allocated to the days in this period') }, T('proporcional', 'proportional')), notaGasto(c)),
           h('td', { className: 'n' }, num(c.visitas, 0)),
           h('td', { className: 'n' }, num(c.contatos, 0)),
           h('td', { className: 'n' }, til(c.custo_por_contato, c.incerto?.custo_por_contato, moeda)),
@@ -2424,11 +2451,12 @@ function abaCampanhas(projeto, per, n, feitas) {
       N(mat.abertos) != null && motivo(T(`${num(mat.abertos, 0)} negócios ainda abertos`, `${num(mat.abertos, 0)} deals still open`)));
     const resumo = h('div', { className: 'camp-resumo' }, papel,
       h('div', { className: 'cards' },
-        card(T('Investimento', 'Investment'), tot.investimento == null ? T('não lançado', 'not entered') : moeda(tot.investimento), tot.investimento == null && motivo(T('falta lançar em alguma campanha', 'missing for some campaign'))),
+        card(T('Investimento', 'Investment'), tot.investimento == null ? T('não lançado', 'not entered') : moeda(tot.investimento), tot.investimento == null && motivo(T('falta lançar em alguma campanha', 'missing for some campaign')),
+          tot.investimento != null && gastoFalta(tot) && motivo(T(`observado: faltam ${num(tc.dias_pendentes, 0)} dias conferir`, `observed: ${num(tc.dias_pendentes, 0)} days not checked`))),
         neg && card(T('Receita atribuída', 'Attributed revenue'), comReceita ? moeda(tot.receita) : '—', comReceita && !neg.completo && motivo(T('observada, pode faltar negócio', 'observed, deals may be missing')), !comReceita && motivo(T('nenhum negócio recebido do CRM', 'no CRM deals received'))),
         card(T('Contatos', 'Contacts'), num(tot.contatos, 0)),
         neg && card(T('Negócios ganhos', 'Won deals'), comReceita ? num(tot.fechamentos, 0) : '—'),
-        card(T('Custo por contato', 'Cost per contact'), til(tot.custo_por_contato, tot.incerto?.custo_por_contato, moeda), tot.custo_por_contato == null && motivo(tot.investimento == null ? T('sem investimento lançado', 'no investment entered') : T('sem contatos', 'no contacts'))),
+        card(T('Custo por contato', 'Cost per contact'), til(tot.custo_por_contato, tot.incerto?.custo_por_contato, moeda), tot.custo_por_contato == null && motivo(tot.investimento == null ? T('sem investimento lançado', 'no investment entered') : gastoFalta(tot) || tc?.estado === 'desconhecida' ? T('gasto não conferido', 'spend not checked') : T('sem contatos', 'no contacts'))),
         cartaoRetorno, cartaoMaturacao),
       // com base pequena a campanha de maior retorno não é "a melhor": é só o que se observou até agora
       melhor && (() => { const madura = !(safra && N(melhor.abertos) > 0), incerto = melhor.incerto?.retorno || !madura;
@@ -2449,6 +2477,7 @@ function abaCampanhas(projeto, per, n, feitas) {
         h('strong', null, c.retorno != null ? til(c.retorno, c.incerto?.retorno, (v) => num(v, 2) + '×') : '—'),
         h('span', null, c.retorno != null && c.incerto?.retorno && N(c.retorno) > 0 ? selo('med', T('◐ Base pequena', '◐ Small base'))
           : N(c.retorno) === 0 ? selo('ruim', T('✕ Sem receita atribuída', '✕ No attributed revenue'))
+          : c.retorno == null && (gastoFalta(c) || c.cobertura_investimento?.estado === 'desconhecida') ? selo('med', T('◐ Gasto não conferido', '◐ Spend not checked'))
           : c.retorno == null && N(c.investimento) === 0 ? selo('', T('Investimento zero', 'Zero investment'))
           : c.retorno == null ? selo('', T('Sem como calcular', 'Cannot compute')) : '',
           // negócio aberto dessa campanha: o retorno dela ainda pode subir (ou o "sem receita" virar receita)
@@ -2471,7 +2500,7 @@ function abaCampanhas(projeto, per, n, feitas) {
           : h('th', { className: 'n' }, T('Custo por contato', 'Cost per contact')))),
       h('tbody', null, [...linhas, { ...tot, nome: T('Total', 'Total'), total: true }].map((c) => h('tr', { className: c.total ? 'total' : '' },
         h('td', null, c.nome),
-        h('td', { className: 'n' }, c.investimento == null ? T('não lançado', 'not entered') : moeda(c.investimento)),
+        h('td', { className: 'n' }, c.investimento == null ? T('não lançado', 'not entered') : moeda(c.investimento), notaGasto(c)),
         h('td', { className: 'n' }, num(c.contatos, 0)),
         neg ? [h('td', { className: 'n' }, comReceita ? num(c.fechamentos, 0) : '—'), h('td', { className: 'n' }, comReceita ? moeda(c.receita) : '—'),
           h('td', { className: 'n' }, til(c.retorno, c.incerto?.retorno, retTxt)), h('td', { className: 'n' }, til(c.custo_por_ganho, c.incerto?.custo_por_ganho, moeda))]
@@ -2905,7 +2934,7 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     }
   } }, T('Puxar agora', 'Pull now'));
   const blocoAnuncios = an.meta || an.google
-    ? h('div', { className: 'atrib-anuncios' }, h('p', { className: 'dica' }, T('Gasto puxado das contas de anúncio (um lançamento por campanha e dia, os últimos 7 dias): ', 'Spend pulled from the ad accounts (one entry per campaign and day, last 7 days): '),
+    ? h('div', { className: 'atrib-anuncios' }, h('p', { className: 'dica' }, T('Gasto puxado das contas de anúncio (um lançamento por campanha e dia, os últimos 7 dias e o que ficou sem conferir, até 90; dia sem gasto fica conferido como zero): ', 'Spend pulled from the ad accounts (one entry per campaign and day, the last 7 days plus anything left unchecked, up to 90; a day with no spend is checked as zero): '),
         an.tentativa ? T('última vez em ', 'last run ') + new Date(an.tentativa).toLocaleString(LOC, { dateStyle: 'short', timeStyle: 'short' }) + '.' : ''),
       h('ul', null, linhaAnuncio('meta', 'Meta Ads'), linhaAnuncio('google', 'Google Ads')), h('div', { className: 'config-acoes' }, puxar, estadoAn, avisos.anuncios ? h('span', { className: 'bom' }, avisos.anuncios) : ''))
     : h('p', { className: 'dica' }, T('Para puxar o gasto do Meta Ads e do Google Ads sem digitar, configure as contas nos segredos das funções ', 'To pull Meta Ads and Google Ads spend without typing it, set up the accounts in the function secrets '),
@@ -3311,7 +3340,10 @@ function metricas({r,s,a,L,cfg},camp) {
   const recebido=!!crm?.recebido_em && crm.configurado!==false;
   const obs=camp===undefined?T('Consultando campanhas…','Loading campaigns…'):!camp?T('Consulta indisponível','Report unavailable'):!recebido?T('Sem negócios recebidos','No deals received'):!ok?T('Origem incompleta','Incomplete sources'):!crm?.completo?T('CRM incompleto','Incomplete CRM'):crm?.maturacao?.em_maturacao?T('Em maturação','Still maturing'):T('Por data da visita','By visit date');
   const dinheiro=(id,titulo,val,unidade,nota=obs)=>add(id,titulo,val,null,unidade,'Wallet',nota,T('Campanhas · todo o projeto','Campaigns · entire project'));
-  dinheiro('investimento',T('Gasto observado','Observed spend'),t?.investimento,'moeda',T('Lançado ou importado','Entered or imported'));
+  // Retorno e custo só com o gasto conferido em todos os dias (cobertura_investimento do total). Sem o campo (servidor
+  // antigo ou resposta adulterada), não há como saber: nada de ROAS, mesmo que a resposta traga um número.
+  const cg=t?.cobertura_investimento,gastoOk=['completa','sem_dias'].includes(cg?.estado),semGasto=!gastoOk;
+  dinheiro('investimento',T('Gasto observado','Observed spend'),t?.investimento,'moeda',cg?.dias_previstos!=null&&semGasto?T(`${cg.dias_verificados} de ${cg.dias_previstos} dias conferidos`,`${cg.dias_verificados} of ${cg.dias_previstos} days checked`):T('Lançado ou importado','Entered or imported'));
   dinheiro('receita',T('Receita atribuída','Attributed revenue'),recebido?t?.receita:null,'moeda',obs);
   dinheiro('ganhos',T('Negócios ganhos','Won deals'),recebido?t?.fechamentos:null,'n');
   dinheiro('abertos',T('Negócios em aberto','Open deals'),recebido?crm?.maturacao?.abertos:null,'n');
@@ -3319,7 +3351,7 @@ function metricas({r,s,a,L,cfg},camp) {
   dinheiro('medidos',T('Vendas com origem medida','Sales with measured source'),recebido?crm?.cobertura?.medidos:null,'n',T('Data do fechamento','Close date'));
   dinheiro('semorigem',T('Vendas sem origem','Sales without source'),recebido?crm?.cobertura?.sem_origem:null,'n',T('Data do fechamento','Close date'));
   for(const [k,n,key,un] of [['retorno','ROAS','retorno','x'],['custo',T('Custo por ganho','Cost per win'),'custo_por_ganho','moeda']]){
-    dinheiro(k,n,recebido&&completo?t?.[key]:null,un,obs);
+    dinheiro(k,n,recebido&&completo&&gastoOk?t?.[key]:null,un,semGasto&&recebido&&completo?T('Gasto não conferido','Spend not checked'):obs);
   }
   return m;
 }
@@ -3430,7 +3462,7 @@ function aparelhos(c){
 function dinheiro(c) {
   const m=met('receita'),t=cam()?.total,g=cam()?.negocios?.maturacao;
   return div('e-bloco',cabecalho(c,'campanhas'),nota(T('Por data da visita · todo o projeto','By visit date · entire project')),el('b','e-valor',fmt(m.v,'moeda')),
-    nota(m.nota),div('e-resumo',linha(T('Negócios ganhos','Won deals'),forte(num(met('ganhos').v,0))),linha(T('Em aberto','Open'),forte(num(met('abertos').v,0))),linha(T('Gasto observado','Observed spend'),forte(fmt(N(t?.investimento),'moeda')))),nota(T('Cobertura diária do gasto não verificada.','Daily spend coverage unverified.')));
+    nota(m.nota),div('e-resumo',linha(T('Negócios ganhos','Won deals'),forte(num(met('ganhos').v,0))),linha(T('Em aberto','Open'),forte(num(met('abertos').v,0))),linha(T('Gasto observado','Observed spend'),forte(fmt(N(t?.investimento),'moeda')))),nota(t?.cobertura_investimento?.estado==='completa'?T('Gasto conferido em todos os dias.','Spend checked on every day.'):t?.cobertura_investimento?.dias_previstos!=null?T(`Gasto conferido em ${t.cobertura_investimento.dias_verificados} de ${t.cobertura_investimento.dias_previstos} dias.`,`Spend checked on ${t.cobertura_investimento.dias_verificados} of ${t.cobertura_investimento.dias_previstos} days.`):T('Cobertura diária do gasto não verificada.','Daily spend coverage unverified.')));
 }
 function alertas(c){
   const {L,cfg}=estado.ctx,lista=[];

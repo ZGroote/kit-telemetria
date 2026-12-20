@@ -130,4 +130,30 @@ try{
   assert.equal(await real.locator('.e-recorte').count(),0);
   assert.deepEqual(erros,[]);
   console.log('ok — conexão com API simulada, coleta desligada, filtros, escopo das campanhas e isolamento entre projetos');
+  // ROAS só com o gasto conferido em todos os dias: 7 de 30 dias lançados davam 4,29× no lugar de 1,00×
+  const roas=await pagina();let cobGasto='parcial';
+  await roas.route('https://teste.supabase.co/**',async route=>{
+    const q=new URL(route.request().url()).searchParams,ok=cobGasto==='completa';
+    const camp={...rel.campanhas_roi,total:{...rel.campanhas_roi.total,investimento:700,retorno:4.29,custo_por_ganho:23.33,
+      cobertura_investimento:cobGasto&&{estado:cobGasto,dias_previstos:30,dias_verificados:ok?30:7,dias_pendentes:ok?0:23,campanhas_pendentes:ok?[]:[1]}}};
+    const dados=!q.has('projeto')?[{id:'cliente',nome:'Projeto A',sessoes:13}]:q.has('campanhas')?camp:{...rel,resumo:{...rel.resumo,sessoes:13}};
+    await route.fulfill({headers:{'access-control-allow-origin':'*'},json:dados});
+  });
+  await roas.goto(arquivo('painel/index.html?idioma=pt#painel').href);await roas.locator('#servidor').fill('teste');await roas.locator('#chave').fill('exemplo');await roas.locator('#entrar button').click();
+  await roas.waitForSelector('.e-plot');
+  await bot('Meus painéis',roas).click();await bot('Importar',roas).click();
+  await roas.locator('.e-modal input[type=file]').setInputFiles({name:'roas.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({versao:1,nome:'ROAS',marca:'Telemetria',tema:'horizonte',
+    cartoes:[{tipo:'valor',metrica:'retorno',titulo:'',cor:'auto',largura:3},{tipo:'dinheiro',largura:4}]}))});
+  await bot('Criar cópia',roas).click();await bot('Salvar painel',roas).click();
+  const valorRoas=()=>roas.locator('article.e-card').first().locator('b.e-valor').innerText();
+  await roas.waitForTimeout(300);
+  assert.equal(await valorRoas(),'—','7 de 30 dias: sem ROAS');
+  assert.match(await roas.locator('article.e-card').first().innerText(),/Gasto não conferido/);
+  assert.match(await roas.locator('article.e-card').nth(1).innerText(),/Gasto conferido em 7 de 30 dias/);
+  for(const [estado,esperado] of [[null,/^—$/],['completa',/4,29/]]){
+    cobGasto=estado;await roas.reload();await roas.waitForSelector('.e-plot, article.e-card b.e-valor');await roas.waitForTimeout(400);
+    assert.match(await valorRoas(),esperado,String(estado));
+  }
+  await roas.close();
+  console.log('ok — ROAS do editor só com o gasto conferido em todos os dias');
 }finally{await b.close();}

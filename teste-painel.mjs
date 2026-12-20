@@ -593,6 +593,17 @@ for (const largura of [390, 1280]) {
   assert.deepEqual(await ret.locator('.cv-ret').first().locator('.cv-parte > span').allTextContents(), ['topo', 'destaques', 'depoimentos'], 'da mais vista para a menos vista');
   assert.match(await ret.locator('.cv-ret').first().textContent(), /depoimentos33%7 s de permanência/);
   await t.c.close();
+  // passo seguinte com mais visitas (10 → 20, alcance e não sequência): nada de "−-10" nem "20 de 10"
+  const salvoFunil = REL.funil;
+  REL.funil = [{ etapa: 'Produto', ordem: 1, sessoes: 10 }, { etapa: 'Carrinho', ordem: 2, sessoes: 20 }];
+  const tf = await abrir(); await entrar(tf.pg); await aba(tf.pg, 'Conversão');
+  const secF = tf.pg.locator('section', { has: tf.pg.locator('h2', { hasText: /^Funil$/ }) });
+  assert.doesNotMatch(await secF.textContent(), /−-|20 de 10/);
+  assert.match(await secF.locator('.cv-perda').textContent(), /^\+10 · \+100% sobre o passo anterior/);
+  assert.deepEqual(await secF.locator('.cards .card span').allTextContents(), ['No último passo'], 'sem diferença para menos, sem os cartões de diferença');
+  assert.match(await secF.locator('.cards').textContent(), /^20No último passovisitas, mais que as 10 do primeiro passo$/);
+  assert.match(await secF.locator('table').textContent(), /200% \(20 contra 10\)/);
+  REL.funil = salvoFunil; await tf.c.close();
   // 8 campos de 1 visita e 100% não escondem o campo com base (achado 07)
   const salvoCampos = REL.campos;
   REL.campos = [...Array.from({ length: 8 }, (_, i) => ({ caminho: '/f', campo: 'raro' + i, chegaram: 1, pararam: 1, erros: 0 })),
@@ -1210,6 +1221,23 @@ for (const largura of [390, 1280]) {
     [brl.format(1500), '—', '—', '—', '—']);
   assert.deepEqual(await sec.locator('table.camp-tab tfoot tr.total td').allTextContents(), ['Total das campanhas cadastradas', brl.format(1500), '—', '—', '—', '—']);
 
+  // Gasto não conferido em todos os dias: investimento observado, contagem de dias, dias pendentes e o porquê do "—"
+  t.definirCampanhas({
+    cobertura: { estado: 'completa', desde: '2026-01-01', metas: true }, contatos_configurados: true,
+    campanhas: [
+      { id: 3, nome: 'Anúncio parcial', canal: 'social', utm_campaign: 'parcial', proxy: null, inicio: '2026-11-01', fim: null, visitas: 50, contatos: 5, contatos_pos_campanha: 0,
+        investimento: 700, rateado: false, custo_por_contato: null,
+        cobertura_investimento: { estado: 'parcial', dias_previstos: 30, dias_verificados: 7, dias_pendentes: 23, pendentes: ['2026-11-08', '2026-11-09', '2026-11-10', '2026-11-11'] } }
+    ],
+    total: { visitas: 50, contatos: 5, investimento: 700, custo_por_contato: null,
+      cobertura_investimento: { estado: 'parcial', dias_previstos: 30, dias_verificados: 7, dias_pendentes: 23, campanhas_pendentes: [3] } }
+  });
+  await t.pg.click('#atualizar'); await t.pg.waitForTimeout(250);
+  assert.match(await sec.locator('.aviso.gasto-incompleto').textContent(),
+    /Gasto conferido em 7 de 30 dias.*retorno, custo por negócio ganho e custo por contato não aparecem.*Anúncio parcial \(08\/11\/2026, 09\/11\/2026, 10\/11\/2026 e mais 20\).*lance R\$\s0,00/);
+  assert.match(await sec.locator('table.camp-tab tbody tr').nth(0).locator('td').nth(1).textContent(), /700,00.*7 de 30 dias conferidos/);
+  assert.match(await sec.locator('.camp-resumo').textContent(), /observado: faltam 23 dias conferir.*gasto não conferido/);
+
   // Aviso 2: parcial + Aviso 3: contatos_configurados false
   t.definirCampanhas({
     cobertura: { estado: 'parcial', desde: '2026-11-25', metas: true },
@@ -1322,9 +1350,9 @@ for (const largura of [390, 1280]) {
   assert.match(linhasDemo[0], / · moeda BRL · origem das visitas completa · último negócio recebido \d{2}\/\d{2}\/\d{4} · período declarado completo · fechados no período 18, com origem medida 13$/);
   assert.doesNotMatch(linhasDemo.join('\n'), /~/);
   assert.match(linhasDemo[1], /;Base pequena \(menos de 30\)$/);
-  assert.equal(linhasDemo[2], 'Campanha;Black Friday Instagram;1.000;sim;640;40;5;25;4;12.000;250;12;40;1;3.000;custo por negócio ganho, retorno, taxa de fechamento');
-  assert.ok(linhasDemo.includes('Total das campanhas cadastradas;;1.900;;1.365;78;5;24,36;7;18.200;271,43;9,58;;;;custo por negócio ganho, retorno'), 'linha de total');
-  assert.ok(linhasDemo.includes('Sem campanha cadastrada;"facebook · social (utm_campaign ""promo-velha"" não cadastrada)";;;45;1;;;0;0;;;;;;'), 'utm não cadastrada não vira "não lançado"');
+  assert.equal(linhasDemo[2], 'Campanha;Black Friday Instagram;1.000;sim;20/20;640;40;5;25;4;12.000;250;12;40;1;3.000;custo por negócio ganho, retorno, taxa de fechamento');
+  assert.ok(linhasDemo.includes('Total das campanhas cadastradas;;1.900;;80/80;1.365;78;5;24,36;7;18.200;271,43;9,58;;;;custo por negócio ganho, retorno'), 'linha de total');
+  assert.ok(linhasDemo.includes('Sem campanha cadastrada;"facebook · social (utm_campaign ""promo-velha"" não cadastrada)";;;;45;1;;;0;0;;;;;;'), 'utm não cadastrada não vira "não lançado"');
   assert.ok(linhasDemo.some((l) => l.startsWith('Fora das campanhas (pela data de fechamento);Sem origem;')));
   assert.doesNotMatch(await secDemo.textContent(), /piso|ROI|CAC/, 'nada de ROI, CAC ou "piso"');
   assert.match(await secDemo.locator('.maturacao').textContent(), /Safra em maturação.*\(38 dias/);
@@ -1365,8 +1393,8 @@ for (const largura of [390, 1280]) {
   const [csv] = await Promise.all([t.pg.waitForEvent('download'), t.pg.locator('section.campanhas-roi').getByText('Exportar CSV').click()]);
   const txt = readFileSync(await csv.path(), 'utf8').replace(/^\uFEFF/, '').split('\r\n');
   assert.match(txt[0], /^Campanhas · visão calendário · primeiro toque · \d{2}\/\d{2}\/\d{4} a \d{2}\/\d{2}\/\d{4} · moeda BRL · origem das visitas completa · último negócio recebido 01\/12\/2026 · período declarado completo · fechados no período 31, com origem medida 31$/);
-  assert.match(txt[1], /^Linha;Nome;Investimento;Investimento proporcional;Visitas;Contatos;Contatos após o fim;Custo por contato;Fechamentos;Receita;Custo por negócio ganho;Retorno por 1 investido \(ROAS\);Taxa de fechamento \(%\);/);
-  assert.equal(txt[2], 'Campanha;Busca;1.000;;300;40;0;25;31;9.300;32,26;9,3;94;0;0;');
+  assert.match(txt[1], /^Linha;Nome;Investimento;Investimento proporcional;Dias de gasto conferidos;Visitas;Contatos;Contatos após o fim;Custo por contato;Fechamentos;Receita;Custo por negócio ganho;Retorno por 1 investido \(ROAS\);Taxa de fechamento \(%\);/);
+  assert.equal(txt[2], 'Campanha;Busca;1.000;;;300;40;0;25;31;9.300;32,26;9,3;94;0;0;');
   // recebeu negócios, mas o período não foi declarado completo: aviso com o caminho para declarar
   t.definirCampanhas(base(true, true, false));
   await t.pg.click('#atualizar'); await t.pg.waitForTimeout(250);
@@ -1584,7 +1612,7 @@ for (const largura of [390, 1280]) {
   const [usdCsv] = await Promise.all([usd.pg.waitForEvent('download'), usd.pg.locator('section.campanhas-roi').getByText('Export CSV').click()]);
   const usdRows = readFileSync(await usdCsv.path(), 'utf8').replace(/^\uFEFF/, '').split('\r\n');
   assert.match(usdRows[0], /^Campaigns · cohort view · last touch · \d{2}\/\d{2}\/\d{4} to \d{2}\/\d{2}\/\d{4} · currency USD · visit sources complete · last deal received 12\/01\/2026 · period declared complete · closed in period 31, with a measured source 31$/);
-  assert.match(usdRows[1], /^Row;Name;Investment;Proportional investment;Visits;Contacts;Contacts after end;/);
+  assert.match(usdRows[1], /^Row;Name;Investment;Proportional investment;Spend days checked;Visits;Contacts;Contacts after end;/);
   // em inglês, o painel pede ao servidor as mensagens de erro em inglês; em português, não manda nada
   assert.ok(usd.pedidos.length && usd.pedidos.every((p) => p.idioma === 'en'), 'x-idioma: en em todo pedido');
   assert.ok(t.pedidos.every((p) => p.idioma === undefined), 'painel em português não manda x-idioma');

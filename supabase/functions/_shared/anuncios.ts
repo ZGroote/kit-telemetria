@@ -10,7 +10,7 @@
 
 export type Plataforma = 'meta' | 'google';
 export type Gasto = { plataforma: Plataforma; id: string; nome: string; dia: string; valor: number; moeda: string };
-export type CampanhaKit = { id: number; utm_campaign: string | null };
+export type CampanhaKit = { id: number; utm_campaign: string | null; inicio?: string };
 export type Lancamento = { id: number; campanha: number; inicio: string; fim: string; valor: number; lancado_por: string };
 export type Contas = { meta?: { conta: string; token: string }; google?: { cliente: string } };
 
@@ -31,10 +31,17 @@ export function contasDoProjeto(projeto: string, env: (k: string) => string | un
   return c;
 }
 
-// Janela: os últimos 7 dias completos (até ontem, no fuso do projeto que vem de quem chama).
-export function janelaAnuncios(hoje: string) {
+const MAX_DIAS = 90;   // até onde a importação volta para recuperar o que ficou sem conferir
+// Janela: os últimos 7 dias completos (até ontem, no fuso do projeto que vem de quem chama). Com pendência de uma
+// plataforma (pane, conta ligada agora), volta até o primeiro dia pendente, no máximo 90 dias; na primeira importação
+// (nada conferido ainda), até o início da campanha mais antiga com utm_campaign, também no máximo 90 dias.
+export function janelaAnuncios(hoje: string, pendente?: { ja: boolean; desde: string | null } | null, inicioMaisAntigo?: string | null) {
   const dia = (n: number) => new Date(Date.parse(`${hoje}T00:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
-  return { desde: dia(DIAS_PARA_TRAS), ate: dia(1) };
+  const limite = dia(MAX_DIAS);
+  let desde = dia(DIAS_PARA_TRAS);
+  const antes = pendente?.ja ? pendente.desde : pendente ? inicioMaisAntigo : null;
+  if (antes && antes < desde) desde = antes < limite ? limite : antes;
+  return { desde, ate: dia(1) };
 }
 
 type Buscar = typeof fetch;
@@ -60,6 +67,8 @@ export async function gastoMeta(conta: string, token: string, desde: string, ate
     for (const x of d.data ?? []) saida.push({ plataforma: 'meta', id: String(x.campaign_id), nome: String(x.campaign_name ?? ''), dia: String(x.date_start), valor: Number(x.spend) || 0, moeda: String(x.account_currency ?? '') });
     url = d.paging?.next ?? null;
   }
+  // parar antes da última página deixaria dias somados pela metade: sem todas, nada é lançado nem conferido
+  if (url) throw new Error('Meta: resposta com mais de 50 páginas; a janela não foi conferida');
   return saida;
 }
 
@@ -79,9 +88,9 @@ export async function gastoGoogle(cliente: string, env: (k: string) => string | 
     for (const x of d.results ?? []) saida.push({ plataforma: 'google', id: String(x.campaign?.id), nome: String(x.campaign?.name ?? ''), dia: String(x.segments?.date),
       valor: Math.round(Number(x.metrics?.costMicros ?? 0) / 1e4) / 100, moeda: String(x.customer?.currencyCode ?? '') });
     pagina = d.nextPageToken;
-    if (!pagina) break;
+    if (!pagina) return saida;
   }
-  return saida;
+  throw new Error('Google Ads: resposta com mais de 50 páginas; a janela não foi conferida');
 }
 
 // O que lançar: um lançamento por campanha do kit e dia, somando as campanhas do anúncio que casam com ela.
@@ -89,12 +98,13 @@ export async function gastoGoogle(cliente: string, env: (k: string) => string | 
 // campanha: não lança (contaria duas vezes) e avisa.
 export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas: CampanhaKit[], lancamentos: Lancamento[], moeda: string) {
   const outra = gastos.find((g) => g.moeda && g.moeda !== moeda);
-  if (outra) return { lancar: [], sem_par: [], manuais: [], erro: `a conta de anúncios está em ${outra.moeda} e o projeto em ${moeda}` };
+  if (outra) return { lancar: [], sem_par: [], manuais: [], casadas: [], erro: `a conta de anúncios está em ${outra.moeda} e o projeto em ${moeda}` };
   const porUtm = new Map(campanhas.filter((c) => c.utm_campaign).map((c) => [nomeCampanha(c.utm_campaign!), c.id]));
-  const somas = new Map<string, number>(), semPar = new Set<string>();
+  const somas = new Map<string, number>(), semPar = new Set<string>(), casadas = new Set<number>();
   for (const g of gastos) {
     const c = porUtm.get(nomeCampanha(g.nome));
     if (c == null) { if (g.valor > 0) semPar.add(g.nome || g.id); continue; }
+    casadas.add(c);
     const k = `${c}|${g.dia}`;
     somas.set(k, Math.round(((somas.get(k) ?? 0) + g.valor) * 100) / 100);
   }
@@ -111,7 +121,7 @@ export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas
     lancar.push({ campanha, dia, valor, chave: `${plataforma}:${campanha}:${dia}:${valor.toFixed(2)}:${antes?.id ?? 0}`, substitui: antes?.id ?? null });
   }
   lancar.sort((a, b) => a.dia.localeCompare(b.dia) || a.campanha - b.campanha);
-  return { lancar, sem_par: [...semPar].sort(), manuais: [...manuais].sort(), erro: null as string | null };
+  return { lancar, sem_par: [...semPar].sort(), manuais: [...manuais].sort(), casadas: [...casadas].sort((a, b) => a - b), erro: null as string | null };
 }
 
 // Erro de acesso (token vencido, revogado ou sem permissão): o painel diz para trocar o segredo, não para esperar
@@ -125,12 +135,16 @@ export async function importarAnuncios(db: Banco, projeto: string, hoje: string,
   const resultado: Record<string, unknown> = { em: new Date().toISOString(), desde, ate };
   if (!contas.meta && !contas.google) return resultado;
   // só rpc: o cliente do servidor da VPS (servidor/supabase-pg.ts) não tem os filtros do PostgREST
-  const { data: d, error: erro } = await db.rpc('anuncios_dados', { p_projeto: projeto, p_desde: desde, p_ate: ate });
+  const { data: d, error: erro } = await db.rpc('anuncios_dados', { p_projeto: projeto, p_desde: new Date(Date.parse(`${hoje}T00:00:00Z`) - MAX_DIAS * 864e5).toISOString().slice(0, 10), p_ate: ate });   // lançamentos até onde a janela pode voltar
   if (erro) throw erro;
-  const moeda = d.moeda ?? 'BRL', campanhas = d.campanhas ?? [], lancamentos = (d.lancamentos ?? []).map((x: Lancamento) => ({ ...x, valor: Number(x.valor) }));
+  const moeda = d.moeda ?? 'BRL', campanhas: CampanhaKit[] = d.campanhas ?? [], lancamentos = (d.lancamentos ?? []).map((x: Lancamento) => ({ ...x, valor: Number(x.valor) }));
+  const inicios = campanhas.filter((c) => c.utm_campaign && c.inicio).map((c) => String(c.inicio)).sort();
   for (const plataforma of ['meta', 'google'] as const) {
     if (!contas[plataforma]) continue;
     try {
+      const { data: pend, error: ep } = await db.rpc('anuncios_pendente', { p_projeto: projeto, p_fonte: plataforma, p_lancado_por: LANCADO_POR[plataforma] });
+      if (ep) throw ep;
+      const { desde } = janelaAnuncios(hoje, pend, inicios[0] ?? null);
       const gastos = plataforma === 'meta' ? await gastoMeta(contas.meta!.conta, contas.meta!.token, desde, ate, buscar)
         : await gastoGoogle(contas.google!.cliente, env, desde, ate, buscar);
       const plano = planoAnuncios(plataforma, gastos, campanhas, lancamentos, moeda);
@@ -143,7 +157,11 @@ export async function importarAnuncios(db: Banco, projeto: string, hoje: string,
         if (error) throw error;
         lancados++;
       }
-      resultado[plataforma] = { campanhas: new Set(gastos.map((g) => g.id)).size, lancados, sem_par: plano.sem_par.slice(0, 20), dias_com_manual: plano.manuais };
+      // todas as páginas vieram e tudo foi lançado: a janela inteira fica conferida (dia sem gasto = zero comprovado)
+      const { error: ec } = await db.rpc('investimento_conferir', { p_projeto: projeto, p_fonte: plataforma, p_lancado_por: LANCADO_POR[plataforma],
+        p_desde: desde, p_ate: ate, p_campanhas: plano.casadas });
+      if (ec) throw ec;
+      resultado[plataforma] = { desde, campanhas: new Set(gastos.map((g) => g.id)).size, lancados, sem_par: plano.sem_par.slice(0, 20), dias_com_manual: plano.manuais };
     } catch (err) {
       // o texto vai para o banco e para o painel: tira qualquer segredo que a plataforma tenha ecoado
       const segredos = [contas.meta?.token, ...['GOOGLE_ADS_DEV_TOKEN', 'GOOGLE_ADS_CLIENT_SECRET', 'GOOGLE_ADS_REFRESH_TOKEN'].map(env)].filter((x): x is string => !!x && x.length >= 6);

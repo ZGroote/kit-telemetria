@@ -399,6 +399,17 @@ type PeriodoNegocios = { configurado: boolean; recebido_em?: string | null; comp
   maturacao: { janela_dias: number | null; em_maturacao: boolean | null; abertos: number; observacoes?: number } };
 type PeriodoComCampanhas = { cobertura: CoberturaCampanhas; campanhas: MetricaCampanha[] | null; sem_campanha?: SemCampanha[] | null; contatos_configurados?: boolean; negocios?: PeriodoNegocios; visao?: 'safra' | 'calendario'; toque?: 'ultimo' | 'primeiro' };
 type InvestimentoCampanha = { campanha: number | string; valor: number | string; rateado: boolean };
+// Dias de gasto conferidos por campanha (SQL investimento_cobertura): previstos = vigência no período até ontem
+export type CoberturaGasto = { campanha: number | string; previstos: number; verificados: number; pendentes?: string[] | null; anuncios?: boolean; conferido_em?: string | null };
+type EstadoGasto = 'completa' | 'parcial' | 'pendente' | 'sem_dias' | 'desconhecida';
+export function coberturaDoGasto(x: CoberturaGasto | undefined) {
+  if (!x) return { estado: 'desconhecida' as EstadoGasto, dias_previstos: null, dias_verificados: null, dias_pendentes: null, pendentes: [] as string[], origem: null };
+  const previstos = Number(x.previstos) || 0, verificados = Math.min(previstos, Number(x.verificados) || 0);
+  const estado: EstadoGasto = previstos === 0 ? 'sem_dias' : verificados === previstos ? 'completa' : verificados ? 'parcial' : 'pendente';
+  return { estado, dias_previstos: previstos, dias_verificados: verificados, dias_pendentes: previstos - verificados, pendentes: x.pendentes ?? [],
+    origem: x.anuncios ? 'anuncios' : 'lancamentos', ...(x.conferido_em ? { conferido_em: x.conferido_em } : {}) };
+}
+const gastoConferido = (c: { estado: EstadoGasto }) => c.estado === 'completa' || c.estado === 'sem_dias';
 const somaNula = (xs: (number | null)[]) => xs.some((x) => x == null) ? null : xs.reduce<number>((s, x) => s + (x ?? 0), 0);
 const dinheiro = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 
@@ -406,8 +417,11 @@ const dinheiro = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 // Três distinções que o custo por negócio ganho e o retorno herdam:
 // - investimento não lançado é null ("não lançado"), não zero; lançar R$ 0 é zero declarado;
 // - com cobertura parcial os contatos são só os observados: custo por contato fica null;
-// - sem campanha cadastrada não quer dizer de graça: essas linhas não têm investimento nem entram no custo.
-export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComCampanhas, investimentos: InvestimentoCampanha[]) {
+// - sem campanha cadastrada não quer dizer de graça: essas linhas não têm investimento nem entram no custo;
+// - gasto observado não é gasto completo: retorno, custo por ganho e custo por contato só com todos os dias previstos
+//   da campanha conferidos (cobertura); sem a cobertura (null), nenhum deles. Um dia sem gasto só vale zero conferido.
+export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComCampanhas, investimentos: InvestimentoCampanha[], cobertura: CoberturaGasto[] | null = null) {
+  const coberturas = new Map((cobertura ?? []).map((x) => [String(x.campanha), x] as const));
   const metricas = new Map<string, MetricaCampanha>((periodo.campanhas ?? []).map((x): [string, MetricaCampanha] => [String(x.campanha), x]));
   const custos = new Map<string, { valor: number; rateado: boolean }>();
   for (const x of investimentos) {
@@ -427,7 +441,7 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
   const se = <V,>(v: V) => disponivel ? v : null;
   const indicador = (r: ResumoNegocio | undefined, investimento: number | null, financeiro = true) => {
     const fechamentos = r?.fechamentos ?? 0, receita = r?.receita ?? 0, perdidos = r?.perdidos ?? 0, decididos = fechamentos + perdidos;
-    const inv = eficiencia && completa && financeiro ? investimento : null;
+    const inv = eficiencia && completa && financeiro ? investimento : null;   // investimento já vem null sem o gasto conferido
     return { fechamentos: se(fechamentos), receita: se(receita), perdidos: se(perdidos), abertos: se(r?.abertos ?? 0),
       assistidos: se(r?.assistidos ?? { negocios: 0, receita: 0 }),
       // ganhos ÷ decididos (fechados + perdidos): não passa de 100%, como passaria fechamentos ÷ contatos. Com a origem
@@ -441,14 +455,18 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
   };
   const linhas = campanhas.map((c) => {
     const m = metricas.get(String(c.id)), custo = custos.get(String(c.id));
+    const cob = coberturaDoGasto(coberturas.get(String(c.id))), conferido = gastoConferido(cob);
+    // todos os dias previstos conferidos e nenhum lançamento: zero comprovado (a importação não achou gasto), não "não lançado"
+    const investimento = custo ? dinheiro(custo.valor) : cob.estado === 'completa' ? 0 : null;
+    const invConferido = conferido ? investimento : null;
     const visitas = desligada ? null : m ? m.visitas : 0;
     const contatos = !contam ? null : m ? m.contatos : 0;
     const pos = !contam ? null : m ? m.contatos_pos_campanha : 0;
     const base = { id: c.id, nome: c.nome, canal: c.canal, utm_campaign: c.utm_campaign, proxy: c.proxy, inicio: c.inicio, fim: c.fim,
-      visitas, contatos, contatos_pos_campanha: pos, investimento: custo ? dinheiro(custo.valor) : null, rateado: custo?.rateado ?? false,
-      custo_por_contato: custo && completa && contatos != null && contatos > 0 ? dinheiro(custo.valor / contatos) : null };
+      visitas, contatos, contatos_pos_campanha: pos, investimento, rateado: custo?.rateado ?? false, cobertura_investimento: cob,
+      custo_por_contato: invConferido != null && completa && contatos != null && contatos > 0 ? dinheiro(invConferido / contatos) : null };
     if (!negocios) return base;
-    const ind = indicador(negocios.campanhas[String(c.id)], custo ? dinheiro(custo.valor) : null);
+    const ind = indicador(negocios.campanhas[String(c.id)], invConferido);
     return { ...base, ...ind, incerto: { ...ind.incerto, custo_por_contato: contatos == null || contatos < 30 } };
   }).sort((a, b) => (b.investimento ?? -1) - (a.investimento ?? -1) || a.nome.localeCompare(b.nome, 'pt-BR'));
   const totalVisitas = desligada ? null : somaNula(linhas.map((x) => x.visitas));
@@ -481,7 +499,15 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
   type ComNegocio = typeof linhas[number] & { fechamentos?: number | null; receita?: number | null };
   const fechTotal = disponivel ? linhas.reduce((s, x) => s + ((x as ComNegocio).fechamentos ?? 0), 0) : null;
   const recTotal = disponivel ? dinheiro(linhas.reduce((s, x) => s + ((x as ComNegocio).receita ?? 0), 0)) : null;
-  const invTotal = eficiencia && completa && semInvestimento === 0 ? totalInvestimento : null;
+  // cobertura do gasto somada: o total só tem retorno e custos com o gasto de todas as campanhas conferido
+  const cobs = linhas.map((x) => x.cobertura_investimento), gastoTodo = cobs.every(gastoConferido);
+  const somaDias = (k: 'dias_previstos' | 'dias_verificados') => cobs.some((x) => x[k] == null) ? null : cobs.reduce((s, x) => s + (x[k] ?? 0), 0);
+  const previstosTotal = somaDias('dias_previstos'), verificadosTotal = somaDias('dias_verificados');
+  const coberturaTotal = { estado: (cobs.some((x) => x.estado === 'desconhecida') ? 'desconhecida' : gastoTodo ? (previstosTotal ? 'completa' : 'sem_dias')
+      : verificadosTotal ? 'parcial' : 'pendente') as EstadoGasto,
+    dias_previstos: previstosTotal, dias_verificados: verificadosTotal, dias_pendentes: previstosTotal != null && verificadosTotal != null ? previstosTotal - verificadosTotal : null,
+    campanhas_pendentes: linhas.filter((x) => !gastoConferido(x.cobertura_investimento)).map((x) => x.id) };
+  const invTotal = eficiencia && completa && semInvestimento === 0 && gastoTodo ? totalInvestimento : null;
   // o bloco bruto segue a mesma regra das linhas: sem nenhum negócio recebido, os agregados são desconhecidos (null)
   // configurado sempre booleano: o banco devolve null quando a atribuição nunca foi salva, e null não é "configurado"
   const negSaida = negocios && (disponivel ? negocios : { configurado: !!negocios.configurado, recebido_em: negocios.recebido_em ?? null,
@@ -489,8 +515,8 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
     campanhas: null, sem_campanha: null, sem_campanha_origens: null, cobertura: null, declarados: null, sem_origem: null, codigo_sem_origem: null, maturacao: null });
   return { ...(negocios ? { visao: periodo.visao ?? 'safra', toque: periodo.toque ?? 'ultimo', negocios: negSaida } : {}), cobertura: periodo.cobertura, contatos_configurados: contatosConfigurados, campanhas: linhas, sem_campanha: semCampanha,
     total: { visitas: totalVisitas, contatos: totalContatos, contatos_pos_campanha: totalPos, investimento: totalInvestimento,
-      campanhas_sem_investimento: semInvestimento,
-      custo_por_contato: completa && semInvestimento === 0 && totalContatos != null && totalContatos > 0 ? dinheiro(totalInvestimento / totalContatos) : null,
+      campanhas_sem_investimento: semInvestimento, cobertura_investimento: coberturaTotal,
+      custo_por_contato: completa && semInvestimento === 0 && gastoTodo && totalContatos != null && totalContatos > 0 ? dinheiro(totalInvestimento / totalContatos) : null,
       ...(negocios ? { fechamentos: fechTotal, receita: recTotal,
         custo_por_ganho: invTotal != null && fechTotal != null && fechTotal > 0 ? dinheiro(invTotal / fechTotal) : null,
         retorno: invTotal != null && invTotal > 0 && recTotal != null ? dinheiro(recTotal / invTotal) : null,

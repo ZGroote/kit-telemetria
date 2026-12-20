@@ -2,6 +2,8 @@
 // Uso: node teste-regras.mjs   (Node 23.6 ou mais novo, que lê TypeScript direto)
 import assert from 'node:assert/strict';
 const R = await import(new URL('./supabase/functions/_shared/regras.ts', import.meta.url));
+// Cobertura do gasto nos testes antigos: sem dia previsto (sem_dias), o que mantém as contas de antes; os casos de cobertura passam a própria
+const montar = (cs, p, inv, cob = cs.map((c) => ({ campanha: c.id, previstos: 0, verificados: 0 }))) => R.montarCampanhas(cs, p, inv, cob);
 // Propriedades determinísticas: falhas podem ser repetidas com a mesma semente.
 {
   let semente = 0x12ab34cd;
@@ -82,44 +84,73 @@ assert.deepEqual(R.lerAtribuicao({ ...atribuicao, extra: 'ignorar?' }), atribuic
       campanhas: { '1': { fechamentos: 2, receita: 300, perdidos: 1, abertos: 0, assistidos: { negocios: 1, receita: 25 } } },
       sem_campanha: { fechamentos: 0, receita: 0, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } }, declarados: [],
       sem_origem: { fechamentos: 0, receita: 0 }, codigo_sem_origem: { fechamentos: 0, receita: 0 }, maturacao: { janela_dias: 45, em_maturacao: false, abertos: 0 } } };
-  const roi = R.montarCampanhas([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }], periodoReceita, [{ campanha: 1, valor: 100, rateado: false }]);
+  const roi = montar([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }], periodoReceita, [{ campanha: 1, valor: 100, rateado: false }]);
+  // Cobertura do gasto (aceite do plano): 30 ganhos de R$ 100 e 7 de 30 dias com R$ 100 lançados
+  {
+    const camA30 = [{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }];
+    const p30 = { ...periodoReceita, negocios: { ...periodoReceita.negocios, campanhas: { '1': { fechamentos: 30, receita: 3000, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } } } } };
+    const cob = (verificados, extra = {}) => [{ campanha: 1, previstos: 30, verificados, pendentes: verificados < 30 ? ['2026-11-08', '2026-11-09'] : [], ...extra }];
+    const sete = R.montarCampanhas(camA30, p30, [{ campanha: 1, valor: 700, rateado: false }], cob(7));
+    const l = sete.campanhas[0];
+    assert.deepEqual([l.investimento, l.retorno, l.custo_por_ganho, l.custo_por_contato], [700, null, null, null], '7 de 30 dias: 4,29× fica bloqueado');
+    assert.deepEqual([l.cobertura_investimento.estado, l.cobertura_investimento.dias_verificados, l.cobertura_investimento.dias_pendentes, l.cobertura_investimento.pendentes[0]],
+      ['parcial', 7, 23, '2026-11-08']);
+    assert.deepEqual([sete.total.retorno, sete.total.custo_por_ganho, sete.total.cobertura_investimento.estado, sete.total.cobertura_investimento.dias_pendentes,
+      sete.total.cobertura_investimento.campanhas_pendentes], [null, null, 'parcial', 23, [1]], 'o total herda o bloqueio');
+    assert.equal(R.montarCampanhas(camA30, p30, [{ campanha: 1, valor: 3000, rateado: false }], cob(30)).campanhas[0].retorno, 1, 'outros 23 dias de R$ 100: 1,00×');
+    const zerados = R.montarCampanhas(camA30, p30, [{ campanha: 1, valor: 700, rateado: false }], cob(30));
+    assert.deepEqual([zerados.campanhas[0].retorno, zerados.total.retorno, zerados.total.cobertura_investimento.estado], [4.29, 4.29, 'completa'], '23 dias zerados conferidos: 4,29× vale');
+    // sem a cobertura (servidor sem a migração): nada de retorno nem custo, e o estado diz por quê
+    const antiga = R.montarCampanhas(camA30, p30, [{ campanha: 1, valor: 700, rateado: false }]);
+    assert.deepEqual([antiga.campanhas[0].retorno, antiga.campanhas[0].cobertura_investimento.estado, antiga.total.cobertura_investimento.estado], [null, 'desconhecida', 'desconhecida']);
+    // dias todos conferidos pela importação e nenhum gasto: investimento zero comprovado, não "não lançado"
+    const semGasto = R.montarCampanhas(camA30, p30, [], cob(30, { anuncios: true }));
+    assert.deepEqual([semGasto.campanhas[0].investimento, semGasto.total.campanhas_sem_investimento, semGasto.campanhas[0].cobertura_investimento.origem], [0, 0, 'anuncios']);
+    assert.equal(R.montarCampanhas(camA30, p30, [], cob(29)).campanhas[0].investimento, null, 'faltando um dia: continua não lançado');
+    // alerta de retorno baixo com o gasto incompleto: indeterminado (nem avisa nem limpa)
+    const p30b = { ...p30, negocios: { ...p30.negocios, campanhas: { '1': { fechamentos: 30, receita: 100, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } } } } };
+    const madura = { m: R.montarCampanhas(camA30, p30b, [{ campanha: 1, valor: 700, rateado: false }], cob(7)), desde: '2026-10-01', ate: '2026-10-30' };
+    assert.equal(R.alertasCampanhas(madura.m, [], madura, 30).avaliados.some((x) => x.regra === 'retorno_baixo'), false);
+    madura.m = R.montarCampanhas(camA30, p30b, [{ campanha: 1, valor: 700, rateado: false }], cob(30));
+    assert.equal(R.alertasCampanhas(madura.m, [], madura, 30).ativos.some((x) => x.regra === 'retorno_baixo'), true, 'conferido: avisa');
+  }
   // custo por negócio ganho = investimento ÷ ganhos; retorno (ROAS) = receita ÷ investimento; sem ROI nem CAC
   assert.deepEqual([roi.campanhas[0].custo_por_ganho, roi.campanhas[0].retorno, 'roi' in roi.campanhas[0], 'cac' in roi.campanhas[0]], [50, 3, false, false]);
   assert.equal(roi.campanhas[0].incerto.retorno, true); assert.equal(roi.visao, 'safra');
   // taxa de fechamento = ganhos ÷ decididos (2 ganhos, 1 perdido), não fechamentos ÷ contatos
   assert.equal(roi.campanhas[0].taxa_fechamento, 2 / 3);
-  const semInvest = R.montarCampanhas([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }], periodoReceita, []);
+  const semInvest = montar([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }], periodoReceita, []);
   assert.equal(semInvest.campanhas[0].retorno, null);
-  const zeroInv = R.montarCampanhas([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }], periodoReceita, [{ campanha: 1, valor: 0, rateado: false }]);
+  const zeroInv = montar([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }], periodoReceita, [{ campanha: 1, valor: 0, rateado: false }]);
   assert.equal(zeroInv.campanhas[0].retorno, null); assert.equal(zeroInv.campanhas[0].custo_por_ganho, 0);
-  const parcialReceita = R.montarCampanhas([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }],
+  const parcialReceita = montar([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }],
     { ...periodoReceita, cobertura: { ...periodoReceita.cobertura, estado: 'parcial' } }, [{ campanha: 1, valor: 100, rateado: false }]);
   assert.equal(parcialReceita.campanhas[0].custo_por_ganho, null);
   // base comercial completa, mas origem das visitas parcial: a taxa de fechamento também não é conclusão
   assert.equal(parcialReceita.campanhas[0].taxa_fechamento, null, 'taxa espera a cobertura completa das visitas');
-  assert.notEqual(R.montarCampanhas([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }], periodoReceita, []).campanhas[0].taxa_fechamento, null);
+  assert.notEqual(montar([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }], periodoReceita, []).campanhas[0].taxa_fechamento, null);
   // uma visita, três negócios: a taxa não passa de 100%
-  const tres = R.montarCampanhas([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }],
+  const tres = montar([{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }],
     { ...periodoReceita, campanhas: [{ campanha: 1, visitas: 1, contatos: 1, contatos_pos_campanha: 0 }],
       negocios: { ...periodoReceita.negocios, campanhas: { '1': { fechamentos: 3, receita: 300, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } } } } }, []);
   assert.equal(tres.campanhas[0].taxa_fechamento, 1);
   // CRM configurado mas nenhum negócio recebido: receita, contagens e indicadores indisponíveis (null), não zero
   const camA = [{ id: 1, nome: 'A', canal: 'social', utm_campaign: 'a', proxy: null, inicio: '2026-01-01', fim: null }];
-  const nunca = R.montarCampanhas(camA, { ...periodoReceita, negocios: { ...periodoReceita.negocios, recebido_em: null, campanhas: {} } }, [{ campanha: 1, valor: 10000, rateado: false }]);
+  const nunca = montar(camA, { ...periodoReceita, negocios: { ...periodoReceita.negocios, recebido_em: null, campanhas: {} } }, [{ campanha: 1, valor: 10000, rateado: false }]);
   assert.deepEqual([nunca.campanhas[0].receita, nunca.campanhas[0].retorno, nunca.campanhas[0].taxa_fechamento, nunca.total.receita, nunca.total.retorno], [null, null, null, null, null]);
   assert.deepEqual([nunca.campanhas[0].fechamentos, nunca.campanhas[0].perdidos, nunca.campanhas[0].abertos, nunca.campanhas[0].assistidos, nunca.total.fechamentos], [null, null, null, null, null]);
   // atribuição nunca salva: o banco manda configurado null; a API devolve false (o painel pede para configurar)
-  assert.equal(R.montarCampanhas(camA, { ...periodoReceita, negocios: { ...periodoReceita.negocios, configurado: null, recebido_em: null } }, []).negocios.configurado, false);
+  assert.equal(montar(camA, { ...periodoReceita, negocios: { ...periodoReceita.negocios, configurado: null, recebido_em: null } }, []).negocios.configurado, false);
   // o bloco bruto também: nada de cobertura, declarados ou sem origem com zeros
   assert.deepEqual([nunca.negocios.cobertura, nunca.negocios.sem_origem, nunca.negocios.declarados, nunca.negocios.campanhas, nunca.negocios.maturacao], [null, null, null, null, null]);
   // valor que só passa do limite depois de arredondar a centavos
   assert.match(R.lerNegocio({ id: 'x1', estagio: 'fechado', data: '2026-12-01', receita: 999999999999.996, codigos: [] }, atribuicao).erro ?? '', /receita/);
   // recebeu um negócio, mas ninguém declarou o período completo: receita observada, sem custo, retorno nem taxa
-  const parcial = R.montarCampanhas(camA, { ...periodoReceita, negocios: { ...periodoReceita.negocios, completo: false } }, [{ campanha: 1, valor: 100, rateado: false }]);
+  const parcial = montar(camA, { ...periodoReceita, negocios: { ...periodoReceita.negocios, completo: false } }, [{ campanha: 1, valor: 100, rateado: false }]);
   assert.deepEqual([parcial.campanhas[0].fechamentos, parcial.campanhas[0].receita, parcial.campanhas[0].custo_por_ganho, parcial.campanhas[0].retorno, parcial.campanhas[0].taxa_fechamento,
     parcial.total.receita, parcial.total.retorno, parcial.total.custo_por_ganho], [2, 300, null, null, null, 300, null, null]);
   // calendário: receita do período de verba de meses antes; custo e retorno não aparecem, taxa sim
-  const calendario = R.montarCampanhas(camA, { ...periodoReceita, visao: 'calendario' }, [{ campanha: 1, valor: 100, rateado: false }]);
+  const calendario = montar(camA, { ...periodoReceita, visao: 'calendario' }, [{ campanha: 1, valor: 100, rateado: false }]);
   assert.equal(calendario.visao, 'calendario');
   assert.deepEqual([calendario.campanhas[0].receita, calendario.campanhas[0].custo_por_ganho, calendario.campanhas[0].retorno, calendario.campanhas[0].taxa_fechamento,
     calendario.total.retorno, calendario.total.custo_por_ganho], [300, null, null, 2 / 3, null, null]);
@@ -155,7 +186,7 @@ assert.deepEqual(R.lerAtribuicao({ ...atribuicao, extra: 'ignorar?' }), atribuic
 // sem campanha cadastrada: origem sem negócio tem zero (não o total), e "outras" leva o que sobra
 {
   const z = { perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } };
-  const r = R.montarCampanhas([], { cobertura: { estado: 'completa', desde: '2026-01-01', metas: true }, campanhas: [], contatos_configurados: true,
+  const r = montar([], { cobertura: { estado: 'completa', desde: '2026-01-01', metas: true }, campanhas: [], contatos_configurados: true,
     sem_campanha: [{ fonte: 'instagram', meio: 'social', campanha: null, visitas: 10, contatos: 2 }, { fonte: 'google', meio: 'busca', campanha: null, visitas: 5, contatos: 1 },
       { fonte: 'outras', meio: null, campanha: null, visitas: 3, contatos: 1, origens: 4 }],
     negocios: { configurado: true, recebido_em: '2026-12-01T00:00:00Z', completo: true, cobertura: { fechados: 5, medidos: 5, declarados: 0, sem_origem: 0 }, campanhas: {},
@@ -163,7 +194,7 @@ assert.deepEqual(R.lerAtribuicao({ ...atribuicao, extra: 'ignorar?' }), atribuic
       declarados: [], sem_origem: { fechamentos: 0, receita: 0 }, codigo_sem_origem: { fechamentos: 0, receita: 0 }, maturacao: { janela_dias: null, em_maturacao: false, abertos: 0 } } }, []);
   assert.deepEqual(r.sem_campanha.map((x) => [x.fechamentos, x.receita]), [[3, 600], [0, 0], [2, 300]]);
   // calendário: origem com receita e sem visita no período vira linha (0 visitas), e os totais conservam tudo
-  const cal = R.montarCampanhas([], { cobertura: { estado: 'completa', desde: '2026-01-01', metas: true }, campanhas: [], contatos_configurados: true, visao: 'calendario',
+  const cal = montar([], { cobertura: { estado: 'completa', desde: '2026-01-01', metas: true }, campanhas: [], contatos_configurados: true, visao: 'calendario',
     sem_campanha: [{ fonte: 'google', meio: 'busca', campanha: null, visitas: 5, contatos: 1 }],
     negocios: { configurado: true, recebido_em: '2026-12-01T00:00:00Z', completo: true, cobertura: { fechados: 1, medidos: 1, declarados: 0, sem_origem: 0 }, campanhas: {},
       sem_campanha: { fechamentos: 1, receita: 50000, ...z }, sem_campanha_origens: [{ fonte: 'a|b', meio: null, campanha: 'c', fechamentos: 1, receita: 50000, ...z }],
@@ -218,28 +249,28 @@ assert.deepEqual(R.limpar(R.TIPOS.view, { entrada: 1 }), { entrada: 1 }, 'a marc
     { campanha: 2, visitas: 10, contatos: 3, contatos_pos_campanha: 2 },
     { campanha: 3, visitas: 2, contatos: 0, contatos_pos_campanha: 0 },
   ] };
-  const linhas = R.montarCampanhas(cams, periodo, [{ campanha: 2, valor: 10, rateado: true }]);
+  const linhas = montar(cams, periodo, [{ campanha: 2, valor: 10, rateado: true }]);
   assert.deepEqual(linhas.campanhas.map((x) => x.nome), ['Custosa', 'Sem custo', 'Zero contato'], 'ordem por investimento e nome');
   assert.equal(linhas.campanhas[0].custo_por_contato, 3.33, 'custo arredondado');
   assert.deepEqual([linhas.campanhas[0].investimento, linhas.campanhas[0].rateado], [10, true]);
   assert.deepEqual([linhas.campanhas[1].investimento, linhas.campanhas[1].rateado, linhas.campanhas[1].custo_por_contato], [null, false, null],
     'investimento não lançado é null (não R$ 0) e não tem custo por contato');
   assert.equal(linhas.campanhas[2].custo_por_contato, null, 'nunca divide por zero');
-  assert.deepEqual(linhas.total, { visitas: 16, contatos: 6, contatos_pos_campanha: 3, investimento: 10, campanhas_sem_investimento: 2, custo_por_contato: null },
+  assert.deepEqual({ ...linhas.total, cobertura_investimento: undefined }, { cobertura_investimento: undefined, visitas: 16, contatos: 6, contatos_pos_campanha: 3, investimento: 10, campanhas_sem_investimento: 2, custo_por_contato: null },
     'total não divide R$ 10 pelos contatos de campanhas sem investimento lançado');
   // lançar R$ 0 é zero declarado: custo por contato R$ 0,00
-  const zero = R.montarCampanhas(cams, periodo, [{ campanha: 1, valor: 0, rateado: false }, { campanha: 2, valor: 10, rateado: true }, { campanha: 3, valor: 5, rateado: false }]);
+  const zero = montar(cams, periodo, [{ campanha: 1, valor: 0, rateado: false }, { campanha: 2, valor: 10, rateado: true }, { campanha: 3, valor: 5, rateado: false }]);
   assert.equal(zero.campanhas.find((x) => x.id === 1).custo_por_contato, 0, 'R$ 0 lançado = custo zero declarado');
   assert.equal(zero.total.custo_por_contato, 2.5, 'com todas lançadas, o total divide (15 / 6)');
   // cobertura parcial: contatos são só os observados, custo por contato some (o investimento fica)
-  const parcial = R.montarCampanhas(cams, { ...periodo, cobertura: { ...cobertura, estado: 'parcial' } }, [{ campanha: 2, valor: 3000, rateado: false }]);
+  const parcial = montar(cams, { ...periodo, cobertura: { ...cobertura, estado: 'parcial' } }, [{ campanha: 2, valor: 3000, rateado: false }]);
   const p2 = parcial.campanhas.find((x) => x.id === 2);
   assert.deepEqual([p2.investimento, p2.contatos, p2.custo_por_contato], [3000, 3, null], 'parcial: sem custo por contato');
   // coleta de metas desligada e nenhuma campanha: total de contatos null, não zero
-  const semNada = R.montarCampanhas([], { cobertura: { ...cobertura, metas: false }, campanhas: [], sem_campanha: [], contatos_configurados: true }, []);
+  const semNada = montar([], { cobertura: { ...cobertura, metas: false }, campanhas: [], sem_campanha: [], contatos_configurados: true }, []);
   assert.equal(semNada.total.contatos, null, 'metas desligadas: contatos desconhecidos');
   // "outras" (depois das 50 maiores) passa com quantas origens soma; subtotal sem campanha conserva tudo
-  const comOutras = R.montarCampanhas(cams, { ...periodo, sem_campanha: [{ fonte: 'instagram', meio: 'social', campanha: null, visitas: 9, contatos: 2 },
+  const comOutras = montar(cams, { ...periodo, sem_campanha: [{ fonte: 'instagram', meio: 'social', campanha: null, visitas: 9, contatos: 2 },
     { fonte: 'outras', meio: null, campanha: null, visitas: 4, contatos: 1, origens: 7 }] }, []);
   assert.equal(comOutras.sem_campanha[1].origens, 7);
   assert.deepEqual(comOutras.total_sem_campanha, { visitas: 13, contatos: 3 }, 'subtotal sem campanha');
@@ -247,21 +278,21 @@ assert.deepEqual(R.limpar(R.TIPOS.view, { entrada: 1 }), { entrada: 1 }, 'a marc
   assert.deepEqual(R.datasPeriodoCampanhas('2026-11-01', '2026-12-01', null), { desde: '2026-11-01', ate: '2026-11-30' }, 'datas puras = dias de São Paulo (ate exclusivo)');
   assert.deepEqual(linhas.sem_campanha, [], 'sem origem fora de campanha');
   const org = [{ fonte: 'instagram', meio: 'social', campanha: null, visitas: 7, contatos: 2 }, { fonte: 'google', meio: 'busca', campanha: 'x', visitas: 3, contatos: 0 }];
-  assert.deepEqual(R.montarCampanhas(cams, { ...periodo, sem_campanha: org }, []).sem_campanha, org, 'orgânico e utm não cadastrada passam');
-  assert.equal(R.montarCampanhas(cams, { ...periodo, sem_campanha: org, contatos_configurados: false }, []).sem_campanha[0].contatos, null);
+  assert.deepEqual(montar(cams, { ...periodo, sem_campanha: org }, []).sem_campanha, org, 'orgânico e utm não cadastrada passam');
+  assert.equal(montar(cams, { ...periodo, sem_campanha: org, contatos_configurados: false }, []).sem_campanha[0].contatos, null);
   // dias: n dias de calendário terminando hoje (no fuso de São Paulo)
   assert.deepEqual(R.datasPeriodoCampanhas(null, null, '30', new Date('2026-12-10T15:00:00Z')), { desde: '2026-11-11', ate: '2026-12-10' }, '30 dias = 30 datas');
   assert.deepEqual(R.datasPeriodoCampanhas(null, null, '1', new Date('2026-12-10T02:30:00Z')), { desde: '2026-12-09', ate: '2026-12-09' }, '23h30 em São Paulo ainda é o dia anterior');
-  const semConversoes = R.montarCampanhas(cams, { ...periodo, contatos_configurados: false }, []);
+  const semConversoes = montar(cams, { ...periodo, contatos_configurados: false }, []);
   assert.equal(semConversoes.contatos_configurados, false);
   assert.equal(semConversoes.campanhas[0].contatos, null);
   assert.equal(semConversoes.total.contatos, null);
-  const desligada = R.montarCampanhas(cams, { cobertura: { estado: 'desligada', desde: null, metas: null }, campanhas: null, contatos_configurados: false }, []);
+  const desligada = montar(cams, { cobertura: { estado: 'desligada', desde: null, metas: null }, campanhas: null, contatos_configurados: false }, []);
   assert.equal(desligada.campanhas[0].visitas, null);
   assert.equal(desligada.total.visitas, null, 'total sem cobertura não vira zero');
   assert.equal(desligada.sem_campanha, null, 'desligada: nem o orgânico');
   assert.equal(desligada.total_sem_campanha, null);
-  const comNulo = R.montarCampanhas(cams, { ...periodo, campanhas: periodo.campanhas.map((x) => x.campanha === 1 ? { ...x, visitas: null } : x) }, []);
+  const comNulo = montar(cams, { ...periodo, campanhas: periodo.campanhas.map((x) => x.campanha === 1 ? { ...x, visitas: null } : x) }, []);
   assert.equal(comNulo.total.visitas, null, 'total propaga métricas nulas');
 }
 assert.equal(o({}, IG), 'instagram/social/', 'navegador do Instagram sem site anterior');
@@ -372,7 +403,7 @@ assert.match(R.mensagemAlertas('loja', [{ regra: 'lcp', chave: '/', caminho: '/'
       { campanha: 3, visitas: 10, contatos: 0, contatos_pos_campanha: 0 }, { campanha: 4, visitas: 50, contatos: 5, contatos_pos_campanha: 0 }],
     sem_campanha: [{ fonte: 'direto', meio: null, campanha: null, visitas: 300, contatos: 30 }] });
   const inv = [1, 2, 3, 4].map((campanha) => ({ campanha, valor: 200, rateado: false }));
-  const atual = R.montarCampanhas(lista, periodo(), inv);
+  const atual = montar(lista, periodo(), inv);
   const chaves = (xs) => xs.map((x) => `${x.regra}:${x.chave}`).sort();
   const r = R.alertasCampanhas(atual, inv, null, 30);
   assert.deepEqual(chaves(r.ativos), ['campanha_sem_contato:2', 'campanha_sem_visita:1']);
@@ -383,9 +414,9 @@ assert.match(R.mensagemAlertas('loja', [{ regra: 'lcp', chave: '/', caminho: '/'
   // investimento só de agora (nada até 7 dias antes): ainda não dá para dizer que a verba não trouxe visita
   assert.deepEqual(chaves(R.alertasCampanhas(atual, [], null, 30).ativos), ['campanha_sem_contato:2']);
   // origem das visitas parcial: nada é julgado (e o silêncio de antes fica)
-  assert.deepEqual(R.alertasCampanhas(R.montarCampanhas(lista, periodo('parcial'), inv), inv, null, 30), { ativos: [], avaliados: [] });
+  assert.deepEqual(R.alertasCampanhas(montar(lista, periodo('parcial'), inv), inv, null, 30), { ativos: [], avaliados: [] });
   // referência pequena (menos de 100 visitas ou 10 contatos no resto do site): não julga sem contato
-  const pequeno = R.montarCampanhas(lista, { ...periodo(), sem_campanha: [{ fonte: 'direto', meio: null, campanha: null, visitas: 300, contatos: 4 }] }, inv);
+  const pequeno = montar(lista, { ...periodo(), sem_campanha: [{ fonte: 'direto', meio: null, campanha: null, visitas: 300, contatos: 4 }] }, inv);
   assert.deepEqual(chaves(R.alertasCampanhas(pequeno, inv, null, 30).ativos), ['campanha_sem_visita:1']);
   // retorno: safra madura, retorno calculado e 30+ ganhos
   const neg = (fechamentos, em_maturacao = false, receita = 150) => ({ ...periodo(), campanhas: [{ campanha: 4, visitas: 500, contatos: 60, contatos_pos_campanha: 0 }],
@@ -393,14 +424,14 @@ assert.match(R.mensagemAlertas('loja', [{ regra: 'lcp', chave: '/', caminho: '/'
       campanhas: { '4': { fechamentos, receita, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } } },
       sem_campanha: { fechamentos: 0, receita: 0, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } }, declarados: [],
       sem_origem: { fechamentos: 0, receita: 0 }, codigo_sem_origem: { fechamentos: 0, receita: 0 }, maturacao: { janela_dias: 20, em_maturacao, abertos: 0 } } });
-  const madura = (f, em) => ({ m: R.montarCampanhas([camp(4, 'ok')], neg(f, em), [{ campanha: 4, valor: 300, rateado: false }]), desde: '2026-10-03', ate: '2026-11-01' });
+  const madura = (f, em) => ({ m: montar([camp(4, 'ok')], neg(f, em), [{ campanha: 4, valor: 300, rateado: false }]), desde: '2026-10-03', ate: '2026-11-01' });
   const baixo = R.alertasCampanhas(atual, inv, madura(30), 30, 'BRL').ativos.find((x) => x.regra === 'retorno_baixo');
   assert.deepEqual([baixo.chave, baixo.retorno, baixo.n, baixo.receita, baixo.investimento], ['4', 0.5, 30, 150, 300]);
   assert.equal(R.alertasCampanhas(atual, inv, madura(29), 30).avaliados.some((x) => x.regra === 'retorno_baixo'), false, 'menos de 30 ganhos: pista, não alerta');
   assert.equal(R.alertasCampanhas(atual, inv, madura(30, true), 30).avaliados.some((x) => x.regra === 'retorno_baixo'), false, 'safra em maturação: ainda pode subir');
   // o limite de 1× em centavos, antes de arredondar: só R$ 999 contra R$ 1.000 dispara (0,999 aparece como 1,00)
   for (const [receita, dispara] of [[999, true], [1000, false], [1001, false]]) {
-    const m = { m: R.montarCampanhas([camp(4, 'ok')], neg(30, false, receita), [{ campanha: 4, valor: 1000, rateado: false }]), desde: '2026-10-03', ate: '2026-11-01' };
+    const m = { m: montar([camp(4, 'ok')], neg(30, false, receita), [{ campanha: 4, valor: 1000, rateado: false }]), desde: '2026-10-03', ate: '2026-11-01' };
     const a = R.alertasCampanhas(atual, inv, m, 30, 'BRL').ativos.find((x) => x.regra === 'retorno_baixo');
     assert.equal(!!a, dispara, `receita ${receita} contra 1000`);
     if (a) assert.match(R.mensagemAlertas('loja', [a], null).text, /0,99 por 1 investido/);
@@ -461,6 +492,12 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   assert.deepEqual(A.contasDoProjeto('loja', env({ META_ANUNCIOS: 'loja:22:T', GOOGLE_ANUNCIOS: 'loja:1234567890' })), {}, 'conta sem act_ e Google sem credenciais: ignorados');
   assert.deepEqual(A.contasDoProjeto('loj', env({ META_ANUNCIOS: 'loja:act_22:T' })), {}, 'prefixo de outro projeto não vale');
   assert.deepEqual(A.janelaAnuncios('2026-12-12'), { desde: '2026-12-05', ate: '2026-12-11' });
+  // recupera o que ficou para trás: desde o 1º dia pendente; na 1ª importação, desde a campanha mais antiga; até 90 dias
+  assert.equal(A.janelaAnuncios('2026-12-12', { ja: true, desde: '2026-11-20' }).desde, '2026-11-20');
+  assert.equal(A.janelaAnuncios('2026-12-12', { ja: true, desde: '2026-12-09' }).desde, '2026-12-05', 'pendência dentro dos 7 dias');
+  assert.equal(A.janelaAnuncios('2026-12-12', { ja: true, desde: null }, '2026-01-01').desde, '2026-12-05', 'já conferiu e nada pendente');
+  assert.equal(A.janelaAnuncios('2026-12-12', { ja: false, desde: null }, '2026-11-01').desde, '2026-11-01');
+  assert.equal(A.janelaAnuncios('2026-12-12', { ja: false, desde: null }, '2026-01-01').desde, '2026-09-13', 'no máximo 90 dias');
 
   const g = (nome, dia, valor, id = nome, moeda = 'BRL') => ({ plataforma: 'meta', id, nome, dia, valor, moeda });
   const camps = [{ id: 1, utm_campaign: 'black-friday' }, { id: 2, utm_campaign: 'vitrine qr' }, { id: 3, utm_campaign: null }];
@@ -475,6 +512,7 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
     { campanha: 1, dia: '2026-12-07', valor: 35, chave: 'meta:1:2026-12-07:35.00:51', substitui: 51 }], 'soma por dia; igual não relança; diferente corrige');
   assert.deepEqual(plano.sem_par, ['Remarketing Natal'], 'sem par e com gasto: avisa; gasto zero: ignora');
   assert.deepEqual(plano.manuais, ['2026-12-07'], 'dia com lançamento manual não lança (contaria duas vezes)');
+  assert.deepEqual(plano.casadas, [1, 2], 'campanhas do kit que a plataforma devolveu (a sem gasto também conta)');
   assert.match(A.planoAnuncios('meta', [g('Black Friday', '2026-12-05', 1, 'b', 'USD')], camps, [], 'BRL').erro, /USD.*BRL/, 'moeda diferente: não lança');
 
   // Meta: token no cabeçalho (não na URL), segue a paginação
@@ -486,6 +524,9 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   const gm = await A.gastoMeta('act_22', 'EAAbc', '2026-12-05', '2026-12-11', fMeta);
   assert.deepEqual(gm.map((x) => [x.dia, x.valor]), [['2026-12-05', 12.3], ['2026-12-06', 1]]);
   assert.ok(urls[0].startsWith(`https://graph.facebook.com/${A.META_VERSAO}/act_22/insights?`) && urls[0].includes('time_increment=1') && !urls.join().includes('EAAbc'));
+  // páginas demais: parar no meio deixaria dias somados pela metade, então é erro (nada lançado nem conferido)
+  await assert.rejects(A.gastoMeta('act_22', 'EAAbc', '2026-12-05', '2026-12-11', async () => new Response(JSON.stringify({ data: [], paging: { next: 'https://graph.facebook.com/px' } }))),
+    /mais de 50 páginas/);
   await assert.rejects(A.gastoMeta('act_22', 'EAAbc', '2026-12-05', '2026-12-11', async () => new Response(JSON.stringify({ error: { message: 'Invalid OAuth access token.' } }), { status: 400 })),
     /Meta: 400 Invalid OAuth access token\./);
 
@@ -514,7 +555,10 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   const res = await A.importarAnuncios(dbFalso, 'loja', '2026-12-12', env({ META_ANUNCIOS: 'loja:act_22:EAAbc', GOOGLE_ANUNCIOS: 'loja:1234567890', ...google }), fTudo);
   const lancou = rpcs.filter(([f]) => f === 'investimento_lancar_em').map(([, a]) => [a.p_inicio, a.p_valor, a.p_substitui, a.p_lancado_por]);
   assert.deepEqual(lancou, [['2026-12-05', 12.3, 9, A.LANCADO_POR.meta], ['2026-12-06', 1, null, A.LANCADO_POR.meta]], 'corrige o dia 5 (1 → 12,30) e lança o 6');
-  assert.deepEqual(res.meta, { campanhas: 1, lancados: 2, sem_par: [], dias_com_manual: [] });
+  assert.deepEqual(res.meta, { desde: '2026-12-05', campanhas: 1, lancados: 2, sem_par: [], dias_com_manual: [] });
+  const conf = rpcs.filter(([f]) => f === 'investimento_conferir').map(([, a]) => a);
+  assert.deepEqual(conf, [{ p_projeto: 'loja', p_fonte: 'meta', p_lancado_por: A.LANCADO_POR.meta, p_desde: '2026-12-05', p_ate: '2026-12-11', p_campanhas: [1] }],
+    'a Meta, que veio inteira, confere a janela; o Google, com erro, não');
   assert.match(res.google.erro, /Google \(login\): 400 invalid_grant/);
   assert.equal(res.google.credencial, true, 'invalid_grant = trocar a credencial, não esperar');
   // a plataforma ecoou o token na mensagem de erro: não vai ao banco nem ao painel

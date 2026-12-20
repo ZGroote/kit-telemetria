@@ -93,12 +93,13 @@
     if (lerConsentimento()) { if (!pessoa) ligarIdentificacao(); } else pessoa = '';
     if (fila && fila.length) enviar();   // o que esperava a configuração
   }
-  var cfgGuardada = null;
-  try { cfgGuardada = JSON.parse(sessionStorage.getItem('tel-config') || 'null'); } catch (e) {}
+  // por projeto e servidor: dois projetos no mesmo domínio dividem o sessionStorage da aba
+  var cfgGuardada = null, CHAVE_CFG = 'tel-config:' + projeto + '@' + COLETA;
+  try { cfgGuardada = JSON.parse(sessionStorage.getItem(CHAVE_CFG) || 'null'); } catch (e) {}
   if (cfgGuardada) aplicarConfig(cfgGuardada);
   else if (window.fetch) {   // uma vez por aba
     fetch(COLETA + '?projeto=' + encodeURIComponent(projeto)).then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (c) { if (!c) return semConfig(); aplicarConfig(c); try { sessionStorage.setItem('tel-config', JSON.stringify(c)); } catch (e) {} })
+      .then(function (c) { if (!c) return semConfig(); aplicarConfig(c); try { sessionStorage.setItem(CHAVE_CFG, JSON.stringify(c)); } catch (e) {} })
       .catch(semConfig);
   } else semConfig();
   function permitido(ev, c) {

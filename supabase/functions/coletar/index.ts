@@ -54,7 +54,10 @@ const menosDias = (dia: string, n: number) => new Date(Date.parse(`${dia}T00:00:
 async function tabelaCampanhas(projeto: string, desde: string, ate: string) {
   const { data: t, error } = await db.rpc('campanhas_tabela', { p_projeto: projeto, p_desde: desde, p_ate: ate, p_visao: 'safra', p_toque: 'ultimo' });
   if (error) throw error;
-  return { t, m: montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes, negocios: t.negocios, visao: 'safra', toque: 'ultimo' }, t.investimentos ?? []) };
+  // dias de gasto conferidos: sem eles, retorno fica null e o alerta de retorno baixo, indeterminado
+  const { data: cob, error: ec } = await db.rpc('investimento_cobertura', { p_projeto: projeto, p_desde: desde, p_ate: ate });
+  if (ec) console.error('investimento_cobertura:', ec.message);
+  return { t, m: montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes, negocios: t.negocios, visao: 'safra', toque: 'ultimo' }, t.investimentos ?? [], ec ? null : cob) };
 }
 async function alertasDeCampanha(projeto: string) {
   const DIAS = 30, hoje = datasPeriodoCampanhas(null, null, '1').ate, ate = menosDias(hoje, 1), desde = menosDias(ate, DIAS - 1);

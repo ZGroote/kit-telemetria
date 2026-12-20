@@ -48,7 +48,7 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 | `caminho` | `/precos` | Só visitas que passaram por essa página. |
 | `fonte` | `instagram` | Só visitas que vieram dessa fonte. |
 | `disp` | `celular` | Só visitas desse tipo de aparelho (`celular`, `tablet`, `computador`). |
-| `campanhas` | `1` | Em vez do relatório, a tabela de campanhas da aba Campanhas: investimento, contatos, negócios, receita e retorno de cada uma. Aceita `visao` (`safra`, padrão, ou `calendario`) e `toque` (`ultimo`, padrão, ou `primeiro`), com `dias` ou `desde`/`ate`; os filtros acima não valem aqui. Campos: README, seção 6, "Ler os dados por programa (API)". |
+| `campanhas` | `1` | Em vez do relatório, a tabela de campanhas da aba Campanhas: investimento, contatos, negócios, receita e retorno de cada uma. Aceita `visao` (`safra`, padrão, ou `calendario`) e `toque` (`ultimo`, padrão, ou `primeiro`), com `dias` ou `desde`/`ate`; os filtros acima não valem aqui. Cada campanha e o total trazem `cobertura_investimento` (`estado`: `completa`, `parcial`, `pendente`, `sem_dias` ou `desconhecida`; `dias_previstos`, `dias_verificados`, `dias_pendentes` e, na campanha, os primeiros `pendentes`): sem o gasto conferido em todos os dias, `retorno`, `custo_por_ganho` e `custo_por_contato` vêm `null`. Campos: README, seção 6, "Ler os dados por programa (API)". |
 
 Os três filtros se combinam. As datas são em UTC: `03:00:00Z` é meia-noite em Brasília. Os dias de `por_dia` são
 contados no fuso da função `fuso()` do banco (Brasília, se você não mudou).

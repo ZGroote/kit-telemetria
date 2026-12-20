@@ -29,12 +29,13 @@ async function abrir({ html = pagina(), url = 'https://site.teste/', config = TU
   const lotes = [];
   await c.route('https://site.teste/**', (r) => r.request().url().endsWith('/telemetria.js')
     ? r.fulfill({ contentType: 'text/javascript; charset=utf-8', body: SDK })
-    : r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }));
+    : r.fulfill({ contentType: 'text/html; charset=utf-8', body: typeof html === 'function' ? html(r.request().url()) : html }));
   await c.route(COLETA + '**', async (r) => {
     if (r.request().method() === 'GET') {
       if (atraso) await new Promise((ok) => setTimeout(ok, atraso));
-      if (config === null) return r.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
-      return r.fulfill({ contentType: 'application/json', body: JSON.stringify(config), headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
+      const cfg = typeof config === 'function' ? config(r.request().url()) : config;
+      if (cfg === null) return r.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
+      return r.fulfill({ contentType: 'application/json', body: JSON.stringify(cfg), headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
     }
     if (r.request().method() === 'POST') lotes.push(JSON.parse(r.request().postDataBuffer().toString('utf8')));
     return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
@@ -150,6 +151,19 @@ async function cenarios() {
   await t.fechar();
   assert.deepEqual([...new Set(t.eventos().map((e) => e.tipo))], ['view']);
   assert.ok(!('fuso' in t.eventos()[0].dados));
+  await t.c.close();
+}
+// 5f) dois projetos no mesmo domínio e na mesma aba: o segundo, estrito, não herda a configuração do primeiro
+{
+  const t = await abrir({ html: (u) => u.includes('/b') ? pagina('<button id="b">B</button>').replace('data-projeto="teste"', 'data-projeto="estrito"') : pagina(),
+    config: (u) => u.includes('projeto=estrito') ? { tempo: false, cliques: false, erros: false, velocidade: false, metas: false, identificar: 'off', estrito: true } : TUDO });
+  await t.pg.goto('https://site.teste/b'); await t.pg.waitForTimeout(400);
+  await t.pg.evaluate(() => Telemetria.goal('x')); await t.pg.click('#b'); await t.pg.waitForTimeout(300);
+  await t.fechar();
+  const b = t.lotes.filter((l) => l.projeto === 'estrito').flatMap((l) => l.eventos);
+  assert.deepEqual([...new Set(b.map((e) => e.tipo))], ['view'], 'estrito: só a abertura de página');
+  assert.ok(!('fuso' in b[0].dados), 'estrito: sem fuso');
+  assert.ok(t.lotes.some((l) => l.projeto === 'teste'), 'o primeiro projeto mandou normalmente');
   await t.c.close();
 }
 // 6) reconhecer quem volta: só depois de consentir; revogar para; sem identificação ligada, nada

@@ -663,8 +663,13 @@ Em vez de digitar o investimento, o kit puxa quanto cada campanha gastou por dia
 como investimento (o mesmo das Configurações, com "Meta Ads (automático)" ou "Google Ads (automático)" como autor). Só
 **lê** o gasto: nada sai do kit para a Meta ou o Google.
 
-- **Quando:** a cada 6 horas, enquanto o site recebe visitas (`ANUNCIOS_HORAS` muda), olhando os últimos 7 dias completos;
-  e na hora, com **Puxar agora** em Configurações → Atribuição e investimento, que também mostra o resultado da última vez.
+- **Quando:** a cada 6 horas, enquanto o site recebe visitas (`ANUNCIOS_HORAS` muda), olhando os últimos 7 dias completos
+  e o que ficou sem conferir antes deles (pane, token vencido), até 90 dias; na primeira vez, desde o início da campanha
+  mais antiga, também até 90 dias. E na hora, com **Puxar agora** em Configurações → Atribuição e investimento, que
+  também mostra o resultado da última vez.
+- **Dias conferidos:** quando a plataforma responde até a última página e tudo é lançado, cada dia da janela fica
+  conferido para as campanhas dela, inclusive os sem gasto (zero comprovado, não "esqueceram de lançar"). Resposta
+  incompleta (mais de 50 páginas, erro no meio) não confere nem lança nada.
 - **Par:** a campanha do anúncio casa com a campanha do kit cujo `utm_campaign` é o nome dela, sem diferença de maiúscula,
   acento nem entre espaço, `-` e `_` ("Black Friday" casa com `black-friday`). Na Meta, use `utm_campaign={{campaign.name}}`
   nos parâmetros de URL e cadastre a campanha no kit com esse nome. Campanha com gasto e sem par aparece no painel.
@@ -769,8 +774,12 @@ período pela data de fechamento, nas duas visões.
 Os indicadores: **custo por negócio ganho** (investimento ÷ ganhos; não é CAC, porque dois negócios do mesmo cliente
 contam dois), **retorno por real** (receita atribuída ÷ investimento, o ROAS; não é ROI, que descontaria o custo do que
 foi vendido, e atribuição por toque não prova que a campanha causou a venda) e **taxa de fechamento** (ganhos ÷
-ganhos + perdidos). Custo e retorno só aparecem com cobertura completa, investimento lançado e base declarada completa,
-e nunca na visão calendário: lá a receita do mês pode vir de verba de meses antes (é fluxo, não eficiência). Sem nenhum
+ganhos + perdidos). Custo e retorno só aparecem com cobertura completa, investimento lançado, **gasto conferido em todos
+os dias** e base declarada completa, e nunca na visão calendário. Gasto conferido: cada dia de campanha no período (até
+ontem) tem um lançamento que o cobre, digitado ou importado (R$ 0 vale, para dizer que não houve gasto), ou a importação
+dos anúncios consultou o dia e não achou gasto. Com dia faltando, o investimento é só o observado (7 dias de R$ 100 num
+mês de anúncio dariam um retorno mais de 4 vezes maior que o real), e o painel diz quantos dias faltam e quais. Na visão calendário,
+nunca: lá a receita do mês pode vir de verba de meses antes (é fluxo, não eficiência). Sem nenhum
 negócio recebido do CRM, receita, contagens e indicadores ficam vazios (não zero). "~" marca base menor que 30: pista,
 não conclusão. A taxa de fechamento também espera a origem das visitas completa no período. No CSV os números vão puros, uma coluna diz quais têm base pequena (no total também) e o cabeçalho diz
 se a origem das visitas está completa, parcial ou desligada. A maturação (percentil 80 ou 90 do
@@ -889,7 +898,7 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 - Teste dos alertas: `POST ?projeto=loja&alertas=teste` manda uma mensagem ao webhook salvo.
 - Resultado do CRM: `POST ?projeto=loja&resultado=1` com `{ visita, nome, valor }` (veja "Ligar com o CRM").
 - Atribuição: `GET ?projeto=loja&atribuicao=1` devolve `{ atribuicao, guardar_atribuicao_dias, campanhas, investimentos }`; `POST ?projeto=loja&atribuicao=1` com exatamente um de `{ atribuicao }`, `{ guardar_atribuicao_dias }`, `{ campanha }` ou `{ investimento }` (`chave` obrigatória: o reenvio igual devolve o mesmo lançamento e outro conteúdo com a mesma chave dá `409`; `substitui` e `motivo` para corrigir; `valor` em número, arredondado a centavos).
-- Campanhas: `GET ?projeto=loja&campanhas=1&dias=30` (ou `desde`/`ate` ISO, com `ate` exclusivo) devolve cobertura, visitas e contatos por safra e investimento/custo por contato de cada campanha (`investimento: null` = não lançado), e em `sem_campanha` as visitas e contatos das origens sem campanha cadastrada (as 50 maiores e uma linha `outras`), com `total_sem_campanha`. Com conta de anúncios ligada, `anuncios` traz o estado da última importação (o mesmo de `atribuicao=1`; `null` sem conta). `dias=30` = hoje e os 29 dias anteriores; `desde`/`ate` só com a data são dias de São Paulo, e um horário no meio do dia vale o dia inteiro.
+- Campanhas: `GET ?projeto=loja&campanhas=1&dias=30` (ou `desde`/`ate` ISO, com `ate` exclusivo) devolve cobertura, visitas e contatos por safra e investimento/custo por contato de cada campanha (`investimento: null` = não lançado; `cobertura_investimento` = dias de gasto previstos, conferidos e pendentes, por campanha e no total), e em `sem_campanha` as visitas e contatos das origens sem campanha cadastrada (as 50 maiores e uma linha `outras`), com `total_sem_campanha`. Com conta de anúncios ligada, `anuncios` traz o estado da última importação (o mesmo de `atribuicao=1`; `null` sem conta). `dias=30` = hoje e os 29 dias anteriores; `desde`/`ate` só com a data são dias de São Paulo, e um horário no meio do dia vale o dia inteiro.
 - Negócios: `POST ?projeto=loja&negocio=1` recebe um negócio; `POST ?projeto=loja&negocios=1` recebe `{ negocios: [...] }` (até 200; os dois aceitam também a `RESULTADO_CHAVE`); `GET ?projeto=loja&negocios=1` lista os 200 mais recentes. Negócios do CRM (receita) documenta payload, estágios, origem medida/declarada, safra/calendário e toque.
 
 O JSON traz `resumo`, `anterior`, `pessoas` (null se a identificação opcional estiver desligada), `por_dia`, `fontes`, `campanhas`, `dispositivos`, `paginas`, `vitals`,

@@ -266,6 +266,44 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   assert.deepEqual((await um("select resultado from anuncios_estado where projeto = 'anuncio'")).resultado, { meta: { lancados: 1 } });
 }
 
+// cobertura do gasto: dia conferido = lançamento vigente (inclusive de R$ 0) ou importação completa dos anúncios (zero
+// comprovado); hoje nunca é previsto; a importação sabe de onde recomeçar
+{
+  const H = '(now() at time zone fuso())::date';
+  const dia = async (n) => (await um(`select (${H} - ${n})::text d`)).d;
+  await db.exec("insert into projetos(id,nome) values ('cob','Cobertura')");
+  const camp = async (nome, utm, ini, fim) => (await um(`select campanha_salvar('cob',null,'social',$1,$2,null,${H}-${ini},${fim == null ? 'null' : `${H}-${fim}`}) x`, [nome, utm])).x.id;
+  const ca = await camp('Anúncio', 'cob-a', 30, null), cb = await camp('Folheto', 'cob-b', 9, 5);
+  const lanca = (c, ini, fim, valor, por, chave) => um(`select investimento_lancar('cob',$1,${H}-${ini},${H}-${fim},$2,$3,null,null,$4) x`, [c, valor, por, chave]);
+  await lanca(ca, 3, 3, 12, 'Meta Ads (automático)', 'cob-1');
+  const cob = async () => Object.fromEntries((await um(`select investimento_cobertura('cob', ${H}-9, ${H}) x`)).x.map((x) => [x.campanha, x]));
+  let k = await cob();
+  assert.deepEqual([k[ca].previstos, k[ca].verificados, k[ca].anuncios], [9, 1, false], 'de -9 a ontem (hoje não), só o dia lançado');
+  assert.deepEqual([k[cb].previstos, k[cb].verificados, k[cb].pendentes[0]], [5, 0, await dia(9)], 'só a vigência da campanha');
+  const pend = async () => (await um(`select anuncios_pendente('cob','meta','Meta Ads (automático)') x`)).x;
+  assert.deepEqual(await pend(), { ja: false, desde: await dia(30) }, 'campanha da Meta (tem lançamento dela): pendente desde o início');
+  // importação completa de -7 a ontem: confere os dias da campanha da Meta, mesmo os sem gasto; o folheto não é dela
+  assert.equal((await um(`select investimento_conferir('cob','meta','Meta Ads (automático)',${H}-7,${H}-1,'{}') n`)).n, 7);
+  k = await cob();
+  assert.deepEqual([k[ca].verificados, k[ca].anuncios, k[ca].pendentes], [7, true, [await dia(9), await dia(8)]]);
+  assert.equal(k[cb].verificados, 0);
+  // repetir a importação não duplica; R$ 0 lançado à mão confere os dias do folheto
+  await um(`select investimento_conferir('cob','meta','Meta Ads (automático)',${H}-7,${H}-1,'{}') n`);
+  assert.equal((await um(`select count(*)::int n from investimento_conferido where projeto='cob'`)).n, 7);
+  await lanca(cb, 9, 5, 0, 'Ana', 'cob-zero');
+  assert.deepEqual([(await cob())[cb].verificados, (await cob())[cb].pendentes], [5, []]);
+  assert.deepEqual(await pend(), { ja: true, desde: await dia(30) }, 'o buraco de antes da janela continua pendente');
+  await um(`select investimento_conferir('cob','meta','Meta Ads (automático)',${H}-30,${H}-8,'{}') n`);
+  assert.deepEqual(await pend(), { ja: true, desde: null });
+  // campanha que casou agora (p_campanhas) entra mesmo sem lançamento; intervalo inválido é recusado
+  const cc = await camp('Nova', 'cob-c', 2, null);
+  await um(`select investimento_conferir('cob','google','Google Ads (automático)',${H}-2,${H}-1,$1) n`, [[cc]]);
+  assert.deepEqual([(await cob())[cc].verificados, (await cob())[cc].previstos], [2, 2]);
+  await assert.rejects(db.query(`select investimento_conferir('cob','tiktok','x',${H}-2,${H}-1,'{}')`), /parametro invalido/);
+  await assert.rejects(db.query(`select investimento_conferir('cob','meta','x',${H}-1,${H}-2,'{}')`), /parametro invalido/);
+  assert.deepEqual((await um(`select anuncios_dados('cob', ${H}-7, ${H}-1) x`)).x.campanhas.find((c) => c.id === ca).inicio, await dia(30));
+}
+
 // atribuição: identidade imutável, escopo por projeto, idempotência e correção concorrente.
 {
   await db.exec("insert into projetos(id,nome) values ('outro-projeto','Outro')");
@@ -647,7 +685,7 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
 }
 
 for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado', 'campos_erros',
-  'alertas_verificar', 'alertas_confirmar', 'alertas_novos', 'anuncios_vez', 'anuncios_dados', 'anuncios_salvar', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'investimento_lancar_em', 'campanha_salvar', 'campanhas_tabela', 'negocio_salvar', 'negocios_lista', 'negocios_completo_salvar']) {
+  'alertas_verificar', 'alertas_confirmar', 'alertas_novos', 'anuncios_vez', 'anuncios_dados', 'anuncios_salvar', 'anuncios_pendente', 'investimento_conferir', 'investimento_cobertura', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'investimento_lancar_em', 'campanha_salvar', 'campanhas_tabela', 'negocio_salvar', 'negocios_lista', 'negocios_completo_salvar']) {
   const { rows } = await db.query(`select has_function_privilege('anon', p.oid, 'execute') ok from pg_proc p where proname = $1`, [f]);
   assert.equal(rows[0].ok, false, `anon não pode executar ${f}`);
 }
