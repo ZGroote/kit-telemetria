@@ -12,10 +12,12 @@
 
 | Option | What you get and the trade-off |
 |---|---|
-| **Google Analytics** | Full-featured and free, but uses cookies, keeps data with Google, and is complex when you only want the essentials. |
-| **Plausible** | Simple and privacy-friendly, but the hosted service is paid and does not tie campaigns to closed deals and revenue. |
+| **Google Analytics** | Full-featured and free. Uses cookies by default, keeps data with Google, and tying closed CRM deals back takes separate setup; complex when you only want the essentials. |
+| **Plausible** | Simple and cookie-free. The hosted service is paid (the self-hosted edition is free); tracks revenue from on-site goals, but not closed CRM deals per campaign. |
 | **Spreadsheet + gut feeling** | The real alternative for small businesses: costs nothing, but cannot tell where each customer came from. |
 | **This kit** | Privacy + campaign → revenue (ROAS) on your own data. In return, you set it up ([15 min](#quick-start)) and run it on your free [Supabase](https://supabase.com) tier or VPS; misses visitors who block scripts. |
+
+*Comparison written in December 2026; other products change.*
 
 [![MIT License](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![No cookies](https://img.shields.io/badge/cookies-none-brightgreen) ![No IP stored](https://img.shields.io/badge/IP-not%20stored-brightgreen) ![Free Supabase](https://img.shields.io/badge/cost-free%20Supabase%20tier-3ecf8e)
 

@@ -1013,6 +1013,12 @@ console.log('ok — banco v2 confere');
   const rls = (await v.query(`select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname);
   assert.deepEqual(rls, [], 'tabelas sem RLS: ' + rls.join(', '));
+  // DEV-02: o SQL do caminho da venda (docs/api.md, seção 5) leva o negócio até a campanha
+  const caminho = [...readFileSync(new URL('docs/api.md', import.meta.url), 'utf8').matchAll(/```sql\r?\n([\s\S]*?)```/g)]
+    .map((m) => m[1]).find((x) => x.includes('de um negócio até a campanha'));
+  const venda = (await v.query(caminho.replace("'meu-site'", "'piloto'").replace("'opp-123'", "'N1'"))).rows;
+  assert.equal(venda.length, 1);
+  assert.deepEqual([+venda[0].receita, venda[0].visita, venda[0].utm_campaign, venda[0].campanha, venda[0].fonte], [1500, 'pilsessao0', 'lanc', 'Lançamento', 'instagram']);
   await v.close();
   console.log(`ok — atualização da 2.2 (${novas.length} migrações) preserva linhas, relatório, campanhas, permissões e RLS`);
 }

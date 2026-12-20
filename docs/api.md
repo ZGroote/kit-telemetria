@@ -42,12 +42,13 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 
 | Parâmetro | Exemplo | O que faz |
 |---|---|---|
-| `projeto` | `meu-site` | O site. Sem ele, a resposta é a lista de sites (`id`, `nome`, `sessoes`). |
+| `projeto` | `meu-site` | O site. Sem ele, a resposta é a lista de sites (`id`, `nome`, `sessoes` no período e `ultimo`, a hora do último evento recebido, mesmo fora do período; servidor anterior à migração `…_ultimo_evento` não manda `ultimo`). |
 | `dias` | `30` | Os últimos N dias, de 1 a 400. Padrão: 30. |
 | `desde`, `ate` | `2026-11-01T03:00:00Z` | Período livre em ISO 8601, no máximo 400 dias. `ate` não entra (é o fim, exclusivo). Use no lugar de `dias`. |
 | `caminho` | `/precos` | Só visitas que passaram por essa página. |
 | `fonte` | `instagram` | Só visitas que vieram dessa fonte. |
 | `disp` | `celular` | Só visitas desse tipo de aparelho (`celular`, `tablet`, `computador`). |
+| `mapa` | `0` | `0`: o relatório sem `mapa_calor` e `alturas` (mais rápido; é como o painel abre). `1`: só o mapa (`mapa_calor`, `alturas`, `site`). Sem o parâmetro, tudo junto. |
 | `campanhas` | `1` | Em vez do relatório, a tabela de campanhas da aba Campanhas: investimento, contatos, negócios, receita e retorno de cada uma. Aceita `visao` (`safra`, padrão, ou `calendario`) e `toque` (`ultimo`, padrão, ou `primeiro`), com `dias` ou `desde`/`ate`; os filtros acima não valem aqui. Cada campanha e o total trazem `cobertura_investimento` (`estado`: `completa`, `parcial`, `pendente`, `sem_dias` ou `desconhecida`; `dias_previstos`, `dias_verificados`, `dias_pendentes` e, na campanha, os primeiros `pendentes`): sem o gasto conferido em todos os dias, `retorno`, `custo_por_ganho` e `custo_por_contato` vêm `null`. `cobertura.metas_desde` é o primeiro dia inteiro com a medição de contatos de hoje (metas ligadas, mesma definição de contato); com `cobertura.metas_completa = false` (período começa antes), `contatos` e `custo_por_contato` vêm `null`. Uma resposta sem `cobertura_investimento` (servidor anterior) não prova o gasto: o painel trata retorno e custos como indisponíveis. O mesmo vale para campanha com `identidade.estado = "conflito"`
  (duas campanhas com a mesma chave de `utm_campaign` e visitas que não foram para nenhuma; o total lista em `campanhas_em_conflito`). Campos: README, seção 6, "Ler os dados por programa (API)". |
 
@@ -60,8 +61,8 @@ contados no fuso da função `fuso()` do banco (Brasília, se você não mudou).
 |---|---|
 | 200 | O relatório (ou a lista de sites), em JSON. |
 | 400 | Período inválido: datas fora do formato, `desde` depois de `ate` ou mais de 400 dias. |
-| 401 | Chave errada ou ausente. |
-| 403 | Chave de leitura pedindo outra coisa (configurações, gravar) ou, com `projeto:chave`, outro projeto. |
+| 401 | Chave errada ou ausente (a chave do CRM, `RESULTADO_CHAVE`, só grava negócios e resultados: lê nada). |
+| 403 | Chave de leitura pedindo outra coisa (configurações, negócios, gravar, um parâmetro fora da tabela acima) ou, com `projeto:chave`, outro projeto. |
 | 500 | Falha no banco. Os *Logs* da função no Supabase dizem o motivo (quase sempre, faltou rodar uma migração). |
 
 Erros vêm como `{ "erro": "mensagem" }`. A função aceita chamadas de qualquer site (CORS aberto), mas sem a chave
@@ -113,6 +114,24 @@ medições ficam nesse valor ou melhor. Tempos em segundos (`_s`) ou milissegund
 
 Campo sem dado vem `null` (por exemplo, `visitantes` de visitas da versão 1, que não tinham o código do dia). Listas
 vazias vêm `[]`. Nenhum campo traz o código do visitante, IP ou qualquer coisa que identifique alguém: só contagens.
+O cabeçalho `x-chave-tipo` da resposta diz o que a chave pode: `leitura` ou `completa`.
+
+**Por que um campo vem vazio.** `null` ou `[]` quase sempre é uma destas causas, não "zero":
+
+| Campo | Vazio quando |
+|---|---|
+| `visitantes` | "Visitante do dia" desligado nas Configurações, ou visitas da versão 1. |
+| `tempo_*`, `rolagem_media`, `secoes` | Tempo desligado. |
+| `vitals`, `lcp_p75_ms`… | Velocidade desligada. `inp_p75_ms` só existe quando alguém toca ou clica. |
+| `erros` | Erros desligados. |
+| `goals`, `conversoes`, `taxa_conversao` | Metas desligadas, ou o site não chama `Telemetria.goal`. |
+| `funil`, `funil_*`, `tempo_etapas` | O site não chama `Telemetria.etapa`. |
+| `campos*` | Nenhum formulário com campo que tenha `name`, `id` ou `data-tel`. |
+| `pessoas` | "Reconhecer quem volta" desligado. |
+| `mapa_calor`, `alturas` | Pedido com `&mapa=0`, ou cliques desligados. |
+| Campanhas: `contatos` | Nenhuma meta marcada como contato, ou dias antes de ligar as metas (desconhecido, não zero). |
+| Campanhas: `receita`, `fechamentos` | Nenhum negócio recebido do CRM. |
+| Campanhas: `retorno`, `custo_por_ganho` | Falta gasto conferido em algum dia, cobertura da origem parcial, base do CRM não declarada completa, ou visão `calendario`. |
 
 ---
 
@@ -230,3 +249,34 @@ da seção 2.
 
 Cada consulta calcula o relatório inteiro do período. Para painéis que se atualizam a cada poucos minutos com muitos
 dados, prefira períodos curtos ou o cache da própria ferramenta.
+
+---
+
+## 5. O caminho de uma venda, conferível no seu banco
+
+A receita por campanha do painel não é uma estimativa de caixa-preta: cada passo é uma linha no seu Postgres.
+
+1. **Visita.** O script dá um código a cada visita; `visitas_origem` guarda quando ela entrou e de onde veio (fonte,
+   meio, `utm_campaign`), pelo prazo de "Guardar a origem das visitas".
+2. **Contato.** Com `data-tel-visita` no link do WhatsApp, o código vai no texto da conversa; o atendente cola no CRM.
+3. **Negócio.** O CRM manda o negócio com o código (README, "Negócios do CRM"): `negocios` (estágio, data, receita) e
+   `negocios_codigos` (a visita, a data do contato e a origem copiada da visita na hora, que não muda depois).
+4. **Campanha.** `campanha_da_utm()` liga a `utm_campaign` à campanha cadastrada, com a mesma regra do painel.
+5. **Safra e receita.** Na visão safra (padrão), o negócio ganho conta no período em que a visita entrou; o retorno só
+   aparece com gasto conferido em todos os dias e base do CRM completa. Na visão calendário, conta na data do
+   fechamento, sem retorno.
+
+Para abrir um negócio passo a passo (SQL Editor, como dono do banco; troque o projeto e o id):
+
+```sql
+-- de um negócio até a campanha
+select n.id as negocio, n.estagio, n.data as fechado_em, n.receita,
+       c.sessao as visita, c.data as contato_em, c.entrada as visita_entrou,
+       coalesce(c.fonte, o.fonte) as fonte, coalesce(c.meio, o.meio) as meio,
+       coalesce(c.campanha, o.campanha) as utm_campaign, cp.nome as campanha
+from negocios n
+join negocios_codigos c on c.projeto = n.projeto and c.negocio = n.id
+left join visitas_origem o on o.projeto = c.projeto and o.sessao = c.sessao
+left join campanhas cp on cp.projeto = n.projeto and cp.id = campanha_da_utm(n.projeto, coalesce(c.campanha, o.campanha))
+where n.projeto = 'meu-site' and n.id = 'opp-123';
+```

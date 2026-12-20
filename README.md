@@ -12,10 +12,12 @@
 
 | Alternativa | O que entrega e o que cobra em troca |
 |---|---|
-| **Google Analytics** | Completo e gratuito, mas usa cookies, os dados ficam com o Google e é complexo para quem só quer o essencial. |
-| **Plausible** | Simples e respeita a privacidade, mas o serviço pronto é pago e não liga campanha a negócio fechado e receita. |
+| **Google Analytics** | Completo e gratuito. Usa cookies por padrão, os dados ficam com o Google e ligar a venda fechada no CRM pede configuração à parte; é complexo para quem só quer o essencial. |
+| **Plausible** | Simples e sem cookies. O serviço pronto é pago (a edição para instalar por conta própria é grátis); mede receita de metas no site, mas não negócio fechado no CRM por campanha. |
 | **Planilha + feeling** | O concorrente real no pequeno negócio: não custa nada, mas não diz de onde veio cada cliente. |
-| **Este kit** | Privacidade + campanha → receita (retorno por R$ / ROAS) nos seus dados. Em troca, você monta ([15 min](#começo-rápido)) e mantém no seu [Supabase](https://supabase.com) grátis ou VPS; não mede quem bloqueia scripts. |
+| **Este kit** | Privacidade + campanha → receita (retorno por R$ / ROAS) nos seus dados, com cada passo conferível em SQL ([caminho de uma venda](docs/api.md#5-o-caminho-de-uma-venda-conferível-no-seu-banco)). Em troca, você monta ([15 min](#começo-rápido)) e mantém no seu [Supabase](https://supabase.com) grátis ou VPS; não mede quem bloqueia scripts. |
+
+*Comparação escrita em dezembro de 2026; os outros produtos mudam.*
 
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-blue)](LICENSE) ![Sem cookies](https://img.shields.io/badge/cookies-nenhum-brightgreen) ![Sem guardar IP](https://img.shields.io/badge/IP-n%C3%A3o%20%C3%A9%20gravado-brightgreen) ![Supabase grátis](https://img.shields.io/badge/custo-plano%20gr%C3%A1tis%20do%20Supabase-3ecf8e)
 

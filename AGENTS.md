@@ -31,10 +31,10 @@ painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio �
 | `painel/index.html`, bloco `Estudio` | Aba Meu painel (`#painel`): layouts de cartões por projeto no `localStorage`, editor, JSON de importação/exportação validado em `validarPasta`/`validarCartao` (só lista de cartões, nunca código). CSS da aba só com `body.e-ativo`. Guia em `docs/EDITOR.md`; modelos em `modelos/`. | `Estudio.abrir`, `Estudio.ativar`, `metricas()` (o que um cartão pode mostrar), `compativel()` (fórmulas permitidas) |
 | `painel/manifest.webmanifest`, ícones em `painel/` | Manifesto e ícones para instalar o painel pelo navegador (Chrome/Edge) como aplicativo, mantendo `painel/index.html` como arquivo único. | |
 | `app/` | Aplicativo de computador (Tauri 2) para Windows, Mac e Linux: só embrulha `painel/index.html`, sem build no painel. Gerado no GitHub Actions por `.github/workflows/app.yml`. | |
-| `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e banner de consentimento. `monitorar/`: tarefa do GitHub Actions que vigia o sistema de fora (falha = e-mail do GitHub). | `silenciosos()` em `monitorar.mjs` (testado em `teste-regras.mjs`) |
+| `examples/` | Instalação em HTML, WordPress, Next.js, React, Vue e banner de consentimento. `monitorar/`: tarefa do GitHub Actions que vigia o sistema de fora (falha = e-mail do GitHub). | `silenciosos()` e `silencioTotal()` em `monitorar.mjs` (testados em `teste-regras.mjs`) |
 | `teste-regras.mjs`, `teste-instalar.mjs`, `teste-sql.mjs`, `teste-retencao.mjs`, `teste-sdk.mjs`, `teste-painel.mjs`, `teste-transparencia.mjs`, `teste-estudio.mjs` | Testes sem servidor (rodam no CI). | |
 | `teste.mjs` | Teste de ponta a ponta contra um Supabase de verdade (precisa de `TEL_URL` e `TEL_CHAVE`). | |
-| `servidor/` | Opção sem Supabase (VPS): `main.ts` roda as mesmas `coletar` e `relatorio`; `supabase-pg.ts` faz o papel do supabase-js num Postgres comum (o `deno.json` troca o import); `migrar.ts` aplica as migrações ao subir; `compose.yml` com Postgres e Caddy. | Função nova usando outra parte do supabase-js? Implemente em `supabase-pg.ts`. Mudou a versão do supabase-js nas funções? Mude a chave do `deno.json` junto. |
+| `servidor/` | Opção sem Supabase (VPS): `main.ts` roda as mesmas `coletar` e `relatorio`; `supabase-pg.ts` faz o papel do supabase-js num Postgres comum (o `deno.json` troca o import); `migrar.ts` aplica as migrações ao subir; `compose.yml` com Postgres, Caddy e backup diário; `conferir.sql` é a impressão digital do banco para conferir uma restauração. | Função nova usando outra parte do supabase-js? Implemente em `supabase-pg.ts`. Mudou a versão do supabase-js nas funções? Mude a chave do `deno.json` junto. |
 | `instalar.mjs` | Instalação automática do servidor (cadastra o site, migrações, chave e funções). `--simular` só mostra; `--testar` roda o `teste.mjs` no fim. | |
 
 ### Tabelas
@@ -108,7 +108,11 @@ A documentação não garante nada sozinha: as regras acima são conferidas a ca
 | 6. Nada digitado sai do navegador | `teste-sdk.mjs` (cenários 9 e 9b) |
 | 7. Painel sem `innerHTML` | CI: `grep` em `painel/index.html`, `sdk/telemetria.js` e `sdk/transparencia.js`; `teste-painel.mjs` abre o painel com um caminho malicioso e confere que não executa |
 | 8. Desligado = não coletado | `teste-sdk.mjs` (cenários 5 e 5b, modo estrito), `teste-regras.mjs` e `teste.mjs` |
-| Funções SQL fechadas para a chave pública | `teste-sql.mjs` |
+| Funções SQL fechadas para a chave pública | `teste-sql.mjs` (instalação limpa e atualização por cima da 2.2) |
+| Atualização sem perder dados | `teste-sql.mjs`: banco da 2.2 com dados, migrações novas em ordem, mesmas linhas e relatório; o resumo da 2.2 no CHANGELOG precisa citar cada migração nova |
+| Restauração | CI (job "servidor"): backup restaurado num Postgres novo, `servidor/conferir.sql` igual linha a linha e o relatório da cópia igual com a mesma chave |
+| Fronteiras das chaves | `teste.mjs`: matriz de rotas × chaves (sem chave, errada, CRM, leitura global e por projeto); `teste-painel.mjs`: chave fora do CSV e dos layouts |
+| Webhook sem SSRF | `teste-regras.mjs`: `tipoIp` e `destinoWebhook` com DNS simulado (IP resolvido, rede interna só com `WEBHOOK_REDE_INTERNA=1`) |
 | 11. Migração em Postgres comum | `teste-sql.mjs` (recusa `auth.*`, `storage.*`, `net.*`, `cron.*`, `create extension`…) e o CI roda o `teste.mjs` na VPS (`servidor/`) |
 
 ## Rodar os testes
@@ -177,4 +181,6 @@ Só os passos 1, 3, 5 e 6 acima. Campo de velocidade ou de tempo também entra e
 - Anote em `CHANGELOG.md` (seção "Não lançado"), com a etiqueta do que a mudança pede de quem já usa: [migração], [funções] e/ou [JS] (sem etiqueta = nada a fazer).
 - Mudou instalação, privacidade ou o que é coletado? Atualize o `README.md` (e o `README.en.md`, se for da parte de apresentação).
 - Mudou o visual do painel? Refaça os prints de `docs/` a partir de `painel/index.html?demo`.
-- Mudou um campo do JSON do relatório? Atualize a tabela de `docs/api.md` (o `teste-sql.mjs` roda o SQL de lá).
+- Mudou um campo do JSON do relatório? Atualize a tabela de `docs/api.md`, inclusive "Por que um campo vem vazio" (o `teste-sql.mjs` roda o SQL de lá, incluindo o caminho de uma venda).
+- Nova migração? Acrescente o nome ao resumo "Para atualizar a partir da …" do CHANGELOG (o `teste-sql.mjs` cobra).
+- Nova rota no `relatorio`? Entre na matriz de chaves do `teste.mjs` e, se for de leitura, no `LE` da função.
