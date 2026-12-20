@@ -62,6 +62,7 @@
 | **Modo à vista** | O painel diz em que modo o site está (anônimo, privacidade máxima ou reconhecendo quem consentiu) e o que está desligado; cada opção das Configurações tem etiqueta de risco |
 | **Transparência** | Texto para a página de privacidade do site, montado da configuração real: o que é medido, por quantos dias fica, o modo atual e botões para não ser medido e para revogar |
 | **Painel** | Abre na aba Essencial (um resumo com os números que você escolher, fontes, conversões e valor, e os primeiros passos até o primeiro número útil) e guarda o resto em abas com link próprio; manual "Como funciona" dentro do painel; comparação com o período anterior nos números principais, filtros por página, fonte e aparelho, período livre, CSV, tema claro e escuro, celular (filtros e menu recolhidos no topo) |
+| **Meu painel** | Aba para montar o seu painel com cartões, sem programar: indicadores com objetivo, gráficos, rankings, funil, fórmulas e notas, com temas e marca; salvo no navegador, exporta e importa em JSON ([guia](docs/EDITOR.md), [modelos](modelos/)) |
 | **Configurações** | Por site, sem código: ligar e desligar cada coleta, domínios permitidos e por quantos dias guardar |
 | **Aplicativo** | O mesmo painel como aplicativo de computador (Windows, Mac e Linux) ou instalado pelo Chrome e Edge |
 | **Opcional** | Reconhecer quem volta (código no navegador ou impressão do aparelho), desligado por padrão e só com consentimento |

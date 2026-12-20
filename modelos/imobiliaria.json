@@ -1,0 +1,76 @@
+{
+  "versao": 1,
+  "nome": "Imóveis com tour virtual",
+  "marca": "Imobiliária Exemplo",
+  "tema": "mata",
+  "cartoes": [
+    {
+      "tipo": "valor",
+      "metrica": "visitas",
+      "titulo": "",
+      "cor": "auto",
+      "largura": 3
+    },
+    {
+      "tipo": "valor",
+      "metrica": "evento:tour_iniciado",
+      "titulo": "Iniciaram um tour",
+      "cor": "iris",
+      "largura": 3
+    },
+    {
+      "tipo": "calculo",
+      "metrica": "evento:tour_iniciado",
+      "b": "visitas",
+      "op": "%",
+      "titulo": "Taxa de abertura do tour",
+      "cor": "jade",
+      "largura": 3
+    },
+    {
+      "tipo": "valor",
+      "metrica": "meta:agendamento",
+      "titulo": "Com agendamento",
+      "cor": "azul",
+      "largura": 3
+    },
+    {
+      "tipo": "alcance",
+      "titulo": "Alcance por ação",
+      "etapas": [
+        "visitas",
+        "evento:tour_iniciado",
+        "evento:planta_aberta",
+        "meta:whatsapp",
+        "meta:agendamento"
+      ],
+      "largura": 6
+    },
+    {
+      "tipo": "serie",
+      "largura": 6,
+      "metrica": "visitas",
+      "grafico": "linha"
+    },
+    {
+      "tipo": "lista",
+      "lista": "entradas",
+      "largura": 6
+    },
+    {
+      "tipo": "dinheiro",
+      "largura": 6
+    },
+    {
+      "tipo": "lista",
+      "lista": "fontes",
+      "largura": 6
+    },
+    {
+      "tipo": "texto",
+      "titulo": "Como interpretar",
+      "texto": "Conte ações medidas no site e confira os agendamentos no atendimento. Um clique no WhatsApp não comprova uma conversa. No CRM, diferencie comissão efetiva e preço de referência do imóvel.",
+      "largura": 6
+    }
+  ]
+}

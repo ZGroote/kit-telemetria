@@ -1,0 +1,58 @@
+{
+  "versao": 1,
+  "nome": "Orçamentos e contatos",
+  "marca": "Telemetria",
+  "tema": "tinta",
+  "cartoes": [
+    {
+      "tipo": "valor",
+      "metrica": "visitas",
+      "titulo": "",
+      "cor": "auto",
+      "largura": 3
+    },
+    {
+      "tipo": "valor",
+      "metrica": "meta:Pediu orçamento",
+      "titulo": "Com pedido de orçamento",
+      "cor": "iris",
+      "largura": 3
+    },
+    {
+      "tipo": "calculo",
+      "metrica": "meta:Pediu orçamento",
+      "b": "visitas",
+      "op": "%",
+      "titulo": "Taxa de orçamento",
+      "cor": "jade",
+      "largura": 3
+    },
+    {
+      "tipo": "valor",
+      "metrica": "meta:Clicou no WhatsApp",
+      "titulo": "Com clique no WhatsApp",
+      "cor": "azul",
+      "largura": 3
+    },
+    {
+      "tipo": "lista",
+      "lista": "fontes",
+      "largura": 6
+    },
+    {
+      "tipo": "lista",
+      "lista": "goals",
+      "largura": 6
+    },
+    {
+      "tipo": "serie",
+      "largura": 6,
+      "metrica": "visitas",
+      "grafico": "linha"
+    },
+    {
+      "tipo": "alertas",
+      "largura": 6
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "versao": 1,
+  "nome": "Loja e atendimento",
+  "marca": "Telemetria",
+  "tema": "horizonte",
+  "cartoes": [
+    {
+      "tipo": "valor",
+      "metrica": "visitas",
+      "titulo": "",
+      "cor": "auto",
+      "largura": 3
+    },
+    {
+      "tipo": "valor",
+      "metrica": "meta:Compra concluída",
+      "titulo": "Visitas com compra",
+      "cor": "iris",
+      "largura": 3
+    },
+    {
+      "tipo": "calculo",
+      "metrica": "meta:Compra concluída",
+      "b": "visitas",
+      "op": "%",
+      "titulo": "Taxa de compra",
+      "cor": "jade",
+      "largura": 3
+    },
+    {
+      "tipo": "valor",
+      "metrica": "meta:Pediu orçamento",
+      "titulo": "Visitas com orçamento",
+      "cor": "azul",
+      "largura": 3
+    },
+    {
+      "tipo": "serie",
+      "largura": 6,
+      "metrica": "visitas",
+      "grafico": "linha"
+    },
+    {
+      "tipo": "alcance",
+      "titulo": "Alcance por ação",
+      "etapas": [
+        "visitas",
+        "etapa:viu um produto",
+        "evento:adicionou_ao_carrinho",
+        "etapa:iniciou o pagamento",
+        "meta:Compra concluída"
+      ],
+      "largura": 6
+    },
+    {
+      "tipo": "lista",
+      "lista": "fontes",
+      "largura": 6
+    },
+    {
+      "tipo": "lista",
+      "lista": "campos",
+      "largura": 6
+    }
+  ]
+}

@@ -39,6 +39,8 @@ jobs:
         run: node teste-sdk.mjs
       - name: Painel
         run: node teste-painel.mjs
+      - name: Meu painel (editor)
+        run: node teste-estudio.mjs
       - name: Página de transparência
         run: node teste-transparencia.mjs
       - name: Painel monta a tela sem HTML vindo de fora (innerHTML e afins)
