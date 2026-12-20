@@ -18,6 +18,8 @@ Para testar com dados fictícios, use `painel/index.html?demo&idioma=pt#painel` 
 
 ## O que os números significam
 
+Ao editar um cartão, a linha **Definição** diz o que o indicador conta, de onde vem e quando fica vazio. Renomear o cartão muda só o título: o nome e a definição originais continuam no texto que aparece ao passar o mouse (e para leitor de tela).
+
 - **Métricas do site** usam o relatório atual. A comparação exige valor anterior. A variação de taxas usa pontos percentuais. Visitantes são a soma das contagens diárias. As séries exibem dias completos disponíveis para visitas ou visitantes. Dias ausentes podem gerar intervalos.
 - **Metas, eventos e etapas** contam visitas com aquela ação. Um clique no WhatsApp não comprova envio de mensagem. Um travessão indica medição indisponível, origem ausente ou cálculo indefinido. Os dados do servidor têm precedência sobre os nomes dados aos cartões.
 - **Funil por alcance** aceita a ordem do site ou uma lista manual de 2 a 12 ações. As barras mostram contagens independentes. Uma etapa com menos visitas não prova que as demais abandonaram o processo. Para medir progressão real, o servidor precisaria informar a interseção ordenada entre as etapas.
@@ -25,6 +27,8 @@ Para testar com dados fictícios, use `painel/index.html?demo&idioma=pt#painel` 
 - **Campanhas** usam a safra da visita e o último toque, como a aba Campanhas. A classificação de origem das vendas segue a data de fechamento. ROAS e custo por ganho são os do servidor: quando ele não devolve o número (origem ou CRM incompletos), o cartão mostra o motivo, e a fórmula não consegue recriá-lo, porque gasto não entra como operando.
 
 ## Modelos portáteis
+
+Os painéis ficam só neste navegador (`localStorage`): limpar os dados do navegador, trocar de computador ou abrir o `index.html` de outra pasta começa sem eles. Exporte o JSON para guardar uma cópia. Se o navegador recusar por falta de espaço, a versão salva anterior continua lá.
 
 O menu do título permite exportar o painel selecionado ou importar um JSON como cópia. O arquivo contém layout, títulos, textos, objetivos, nomes de métricas e, se marcado, as imagens personalizadas. A exportação não copia as chaves de acesso nem as medições. Revise as notas, os nomes e as imagens que você incluir antes de compartilhar. Não cole credenciais em cartões.
 

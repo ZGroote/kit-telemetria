@@ -40,8 +40,11 @@ try{
   await clicar('Editar Visitas com alguma meta');
   await dialogo.getByLabel('Título do cartão').fill('Visitas pelo WhatsApp');
   await dialogo.getByLabel('Indicador',{exact:true}).selectOption({label:'Clicou no WhatsApp'});
+  assert.match(await dialogo.locator('.e-prev').innerText(),/Definição: Visitas com o acontecimento|Definição: Visitas que cumpriram a meta "Clicou no WhatsApp"/,'definição no editor (ED-03)');
   await dialogo.getByLabel('Valor opcional').fill('120');await clicar('Aplicar');
   assert.match(await card(0).innerText(),/150.*✓/s);
+  assert.match(await card(0).locator('[title*=" — "]').first().getAttribute('title'),/^Clicou no WhatsApp — Visitas que cumpriram a meta/,'renomear mantém a definição original (ED-04)');
+
   await clicar('Adicionar cartão');await texto('Fórmula');
   await dialogo.getByLabel('Título do cartão').fill('Taxa de orçamento');
   await dialogo.getByLabel('Primeiro indicador').selectOption({label:'Pediu orçamento'});
@@ -58,7 +61,10 @@ try{
   await p.waitForSelector('.e-marca img');assert.equal(await cards.count(),11);
   assert.equal(await p.locator('.e-titulo').textContent(),'Meu controle');
   assert.match(await card(0).textContent(),/WhatsApp/);
-  await clicar('Exportar layout');const baixar=p.waitForEvent('download');await clicar('Baixar JSON');
+  await clicar('Exportar layout');
+  assert.match(await dialogo.innerText(),/ficam só neste navegador.*Guarde este JSON/s,'avisa que o layout é local (ED-05)');
+  const baixar=p.waitForEvent('download');await clicar('Baixar JSON');
+
   const raw=readFileSync(await (await baixar).path(),'utf8');
   assert.doesNotMatch(raw,/tel-chave|tel-servidor|base64|18\.200,00|18200/);
   const json=JSON.parse(raw);assert.equal(json.nome,'Meu controle');assert.equal(json.cartoes.length,11);
@@ -106,7 +112,19 @@ try{
     await pg.keyboard.press('Escape');await bot('Aparência',pg).click();await checar();
     await pg.close();
   }
-  console.log('ok — larguras 320, 390, 768, 1024 e 1366');
+  // ED-06: inglês (rótulos mais longos) em tela estreita, editando e na impressão
+  for(const width of [320,390]){
+    const pg=await pagina(width);
+    await pg.goto(arquivo('painel/index.html?demo&idioma=en#painel').href);await pg.waitForSelector('.e-plot svg');
+    const fora=()=>pg.evaluate(()=>[...document.querySelectorAll('#abas,article,.e-editor,.e-modal[open],.e-acoes,.e-hero,.e-card')].filter(el=>el.getBoundingClientRect().right>innerWidth+1).map(el=>el.id||el.className));
+    assert.deepEqual(await fora(),[],`en ${width}px`);
+    await bot('Customize dashboard',pg).click();assert.deepEqual(await fora(),[],`en ${width}px editando`);
+    await pg.keyboard.press('Escape');
+    await pg.emulateMedia({media:'print'});assert.deepEqual(await fora(),[],`en ${width}px impressão`);
+    await pg.close();
+  }
+  console.log('ok — larguras 320, 390, 768, 1024 e 1366 (e inglês a 320 e 390, editando e impresso)');
+
   const real=await pagina();
   const pedidos=[];
   await real.route('https://teste.supabase.co/**',async route=>{

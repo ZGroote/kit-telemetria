@@ -3829,6 +3829,37 @@ const semDados=(t=T('Sem registros neste período.','No records in this period.'
 const fmt=(v,u='n')=>v==null?'—':u==='moeda'?moeda(v):u==='s'?seg(v):u==='ms'?ms(v):num(v,u==='n'?0:u==='decimal'?3:2)+(u==='%'?'%':u==='x'?'×':'');
 const cam=()=>estado.camp;
 function met(k){return estado.m.get(k) || {k,nome:k.split(':').slice(1).join(':')||k,v:null,a:null,icone:'Target',unidade:'n',nota:T('Sem dados neste recorte','No data for this selection')};}
+// Definição de cada indicador (ED-03/04): o que conta, de onde vem e quando fica vazio. Renomear o cartão muda só o
+// título; a definição original continua no editor e no title do cartão.
+const DEFINICOES={
+  visitas:[T('Abas abertas no site (sessões) no período.','Browser tabs opened on the site (sessions) in the period.'),T('relatório · resumo.sessoes','report · resumo.sessoes')],
+  visitantes:[T('Pessoas diferentes de cada dia, somadas: a mesma pessoa em dias diferentes conta de novo.','Distinct people per day, added up: the same person on different days counts again.'),T('relatório · resumo.visitantes; vazio com "visitante do dia" desligado','report · resumo.visitantes; empty when daily visitor is off')],
+  paginas:[T('Vezes que alguma página abriu (recarregar conta de novo).','Times any page opened (reloads count again).'),T('relatório · resumo.visualizacoes','report · resumo.visualizacoes')],
+  conversoes:[T('Visitas que cumpriram pelo menos uma meta.','Visits that completed at least one goal.'),T('relatório · resumo.conversoes; vazio com metas desligadas','report · resumo.conversoes; empty when goals are off')],
+  taxa:[T('Visitas com alguma meta ÷ visitas × 100; compara em pontos percentuais.','Visits with any goal ÷ visits × 100; compared in percentage points.'),T('calculado no painel','computed in the dashboard')],
+  tempo:[T('Tempo médio com a aba visível, por visita.','Average visible time per visit.'),T('relatório · resumo.tempo_medio_sessao_s; vazio com tempo desligado','report · resumo.tempo_medio_sessao_s; empty when time is off')],
+  saida:[T('Visitas que saíram na primeira página ÷ visitas.','Visits that left on the first page ÷ visits.'),T('calculado no painel','computed in the dashboard')],
+  lcp:[T('Tempo até o conteúdo principal aparecer, percentil 75 (bom até 2,5 s).','Time until the main content appears, 75th percentile (good up to 2.5 s).'),T('relatório · vitals; vazio com velocidade desligada','report · vitals; empty when speed is off')],
+  inp:[T('Demora para responder a toque ou clique, percentil 75 (bom até 200 ms).','Delay to respond to taps or clicks, 75th percentile (good up to 200 ms).'),T('relatório · vitals; só existe quando alguém interage','report · vitals; only exists when someone interacts')],
+  cls:[T('Quanto a página pula enquanto carrega, percentil 75 (bom até 0,1).','How much the page jumps while loading, 75th percentile (good up to 0.1).'),T('relatório · vitals','report · vitals')],
+  erros:[T('Erros de JavaScript e arquivos que não carregaram, somados.','JavaScript errors and files that failed to load, added up.'),T('relatório · erros; vazio com erros desligados','report · erros; empty when errors are off')],
+  investimento:[T('Gasto lançado ou importado das campanhas no período.','Spend entered or imported for campaigns in the period.'),T('campanhas · total.investimento','campaigns · total.investimento')],
+  receita:[T('Receita dos negócios ganhos atribuídos às campanhas (safra, último toque).','Revenue from won deals attributed to campaigns (cohort, last touch).'),T('campanhas · total.receita; vazio sem negócios do CRM','campaigns · total.receita; empty without CRM deals')],
+  ganhos:[T('Negócios ganhos atribuídos às campanhas.','Won deals attributed to campaigns.'),T('campanhas · total.fechamentos','campaigns · total.fechamentos')],
+  abertos:[T('Negócios das campanhas ainda abertos.','Campaign deals still open.'),T('campanhas · negocios.maturacao','campaigns · negocios.maturacao')],
+  contatos:[T('Visitas com ação de contato (metas marcadas como contato).','Visits with a contact action (goals marked as contact).'),T('campanhas · total.contatos; vazio sem metas de contato','campaigns · total.contatos; empty without contact goals')],
+  medidos:[T('Vendas fechadas no período com origem medida pela visita.','Sales closed in the period whose source was measured from the visit.'),T('campanhas · negocios.cobertura','campaigns · negocios.cobertura')],
+  semorigem:[T('Vendas fechadas no período sem origem.','Sales closed in the period without a source.'),T('campanhas · negocios.cobertura','campaigns · negocios.cobertura')],
+  retorno:[T('Receita atribuída ÷ gasto. Só aparece com o gasto conferido em todos os dias e o CRM completo; o editor não recalcula.','Attributed revenue ÷ spend. Only shown with spend checked on every day and a complete CRM; the editor does not recompute it.'),T('servidor · total.retorno','server · total.retorno')],
+  custo:[T('Gasto ÷ negócios ganhos, nas mesmas condições do ROAS.','Spend ÷ won deals, under the same conditions as ROAS.'),T('servidor · total.custo_por_ganho','server · total.custo_por_ganho')]
+};
+const definicao=(k)=>{
+  const [tipo,...resto]=String(k).split(':'),nome=resto.join(':');
+  const [o,de]=DEFINICOES[k]||(tipo==='meta'?[T(`Visitas que cumpriram a meta "${nome}".`,`Visits that completed the goal "${nome}".`),T('relatório · goals','report · goals')]
+    :tipo==='evento'?[T(`Visitas com o acontecimento "${nome}" (não prova o resultado, só a ação).`,`Visits with the event "${nome}" (proves the action, not the outcome).`),T('relatório · eventos','report · eventos')]
+    :tipo==='etapa'?[T(`Visitas que chegaram ao passo "${nome}", contadas nele.`,`Visits that reached the step "${nome}", counted there.`),T('relatório · funil','report · funil')]:['','']);
+  return o&&T(`${o} Fonte: ${de}.`,`${o} Source: ${de}.`);
+};
 function conta(c){
   const m=met(c.metrica);
   if(c.tipo!=='calculo')return m;
@@ -3838,6 +3869,8 @@ function conta(c){
   return {...m,icone:'Percent',nome,v:faltaCRM?null:calc('v'),a:calc('a'),unidade:m.k==='receita'?'moeda':c.op==='%'?'%':'decimal',
     nota:faltaCRM?T('Verifique CRM e origem','Check CRM and sources'):b.v===0&&['/','%'].includes(c.op)?T('Divisor igual a zero','Division by zero'):calc('v')==null?T('Dados insuficientes','Insufficient data'):nome};
 }
+// título renomeado: o nome e a definição originais continuam no title (leitor de tela e mouse)
+function dizer(h2,c){ if(c.titulo&&['valor','calculo'].includes(c.tipo)){ const m=conta(c); h2.title=`${m.nome} — ${definicao(c.metrica)}`; } return h2; }
 function titulo(c){
   if(c.titulo) return c.titulo;
   if(['valor','calculo'].includes(c.tipo))return conta(c).nome;
@@ -3854,7 +3887,7 @@ function comparar(m) {
 }
 function valor(c){
   const m=conta(c), objetivo=c.meta!=null&&m.v!=null;
-  const conteudo=div('e-metrica',flex(ic(m.icone),forte(titulo(c))),el('b','e-valor'+(fmt(m.v,m.unidade).length>9?' e-longo':''),fmt(m.v,m.unidade)),comparar(m));
+  const conteudo=div('e-metrica',flex(ic(m.icone),dizer(forte(titulo(c)),c)),el('b','e-valor'+(fmt(m.v,m.unidade).length>9?' e-longo':''),fmt(m.v,m.unidade)),comparar(m));
   if(objetivo){
     const ok=c.direcao==='min'?m.v>=c.meta:m.v<=c.meta;
     conteudo.append(txt((ok?'✓ ':'◐ ')+(c.direcao==='min'?T('Mínimo ','Minimum '):T('Máximo ','Maximum '))+fmt(c.meta,m.unidade),'e-tag '+(ok?'positiva':'negativa')));
@@ -3866,7 +3899,7 @@ function valor(c){
   return conteudo;
 }
 const abrirAba=(id)=>{ location.hash=id; window.scrollTo(0,0); };
-const cabecalho=(c,aba)=>linha(el('h2','',titulo(c)),aba&&ib(T('Abrir relatório','Open report'),'ChevronRight',()=>abrirAba(aba),'e-trans'));
+const cabecalho=(c,aba)=>linha(dizer(el('h2','',titulo(c)),c),aba&&ib(T('Abrir relatório','Open report'),'ChevronRight',()=>abrirAba(aba),'e-trans'));
 const barra=v=>{const b=el('i','');b.style.width=Math.max(0,Math.min(100,v))+'%';return div('e-trilho',b);};
 function barras(itens,formato,comEtapa=false){
   const topo=Math.max(1,...itens.map(x=>N(x[1])||0));
@@ -4094,7 +4127,8 @@ function configurar(tipo,i){
       const fn={tipo,metrica:a.value,op:op.value,b:b.value};
       if(formula&&!compativel(a.value,b.value,op.value)){preview.replaceChildren(T('Combine contagens de mesmo recorte. Receita pode ser dividida por ganhos ou contatos.','Use counts from the same scope. Revenue can be divided by wins or contacts.'));return;}
       const val=conta(fn);
-      preview.replaceChildren(nota(val.nome),forte(fmt(val.v,val.unidade)),val.v==null?nota(val.nota):'');
+      preview.replaceChildren(nota(val.nome),forte(fmt(val.v,val.unidade)),val.v==null?nota(val.nota):'',
+        nota(T('Definição: ','Definition: ')+(formula?`${definicao(a.value)} ${operadores[op.value]} · ${definicao(b.value)}`:definicao(a.value))));
     };
     a.onchange=b.onchange=op.onchange=simular;simular();
     campos.append(campo(formula?T('Primeiro indicador','First metric'):T('Indicador','Metric'),a));
@@ -4192,7 +4226,7 @@ function novos(){
 function exportar(){
   const p=validar(atual());
   const incluir=opcaoCheck(T('Incluir logotipo e capa personalizados','Include custom logo and cover'),false);
-  janela(T('Exportar layout','Export layout'),espaco(forte(p.nome+' · '+p.cartoes.length+T(' cartões',' cards')),nota(T('O JSON contém as definições do painel, incluindo notas e nomes de eventos. Confira esses textos antes de compartilhar. Valores medidos e chaves de acesso ficam de fora.','The JSON file includes layout settings, notes and event names. Review these before sharing. Measurements and access keys are excluded.')),(p.logo||p.capa)&&incluir.el),
+  janela(T('Exportar layout','Export layout'),espaco(forte(p.nome+' · '+p.cartoes.length+T(' cartões',' cards')),nota(T('O JSON contém as definições do painel, incluindo notas e nomes de eventos. Confira esses textos antes de compartilhar. Valores medidos e chaves de acesso ficam de fora.','The JSON file includes layout settings, notes and event names. Review these before sharing. Measurements and access keys are excluded.')),nota(T('Os painéis ficam só neste navegador: limpar os dados do navegador, trocar de computador ou abrir o HTML de outra pasta começa sem eles. Guarde este JSON como cópia.','Dashboards live only in this browser: clearing browser data, switching computers or opening the HTML from another folder starts without them. Keep this JSON as a backup.')),(p.logo||p.capa)&&incluir.el),
     [cancelar(),principal(T('Baixar JSON','Download JSON'),'Download',()=>{
       if(!incluir.input.checked){p.logo='';p.capa='';}
       const u=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}));
