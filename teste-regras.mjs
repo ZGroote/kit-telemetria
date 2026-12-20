@@ -388,9 +388,9 @@ assert.match(R.mensagemAlertas('loja', [{ regra: 'lcp', chave: '/', caminho: '/'
   const pequeno = R.montarCampanhas(lista, { ...periodo(), sem_campanha: [{ fonte: 'direto', meio: null, campanha: null, visitas: 300, contatos: 4 }] }, inv);
   assert.deepEqual(chaves(R.alertasCampanhas(pequeno, inv, null, 30).ativos), ['campanha_sem_visita:1']);
   // retorno: safra madura, retorno calculado e 30+ ganhos
-  const neg = (fechamentos, em_maturacao = false) => ({ ...periodo(), campanhas: [{ campanha: 4, visitas: 500, contatos: 60, contatos_pos_campanha: 0 }],
+  const neg = (fechamentos, em_maturacao = false, receita = 150) => ({ ...periodo(), campanhas: [{ campanha: 4, visitas: 500, contatos: 60, contatos_pos_campanha: 0 }],
     negocios: { configurado: true, recebido_em: '2026-12-01T00:00:00Z', completo: true, cobertura: { fechados: fechamentos, medidos: fechamentos, declarados: 0, sem_origem: 0 },
-      campanhas: { '4': { fechamentos, receita: 150, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } } },
+      campanhas: { '4': { fechamentos, receita, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } } },
       sem_campanha: { fechamentos: 0, receita: 0, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } }, declarados: [],
       sem_origem: { fechamentos: 0, receita: 0 }, codigo_sem_origem: { fechamentos: 0, receita: 0 }, maturacao: { janela_dias: 20, em_maturacao, abertos: 0 } } });
   const madura = (f, em) => ({ m: R.montarCampanhas([camp(4, 'ok')], neg(f, em), [{ campanha: 4, valor: 300, rateado: false }]), desde: '2026-10-03', ate: '2026-11-01' });
@@ -398,6 +398,13 @@ assert.match(R.mensagemAlertas('loja', [{ regra: 'lcp', chave: '/', caminho: '/'
   assert.deepEqual([baixo.chave, baixo.retorno, baixo.n, baixo.receita, baixo.investimento], ['4', 0.5, 30, 150, 300]);
   assert.equal(R.alertasCampanhas(atual, inv, madura(29), 30).avaliados.some((x) => x.regra === 'retorno_baixo'), false, 'menos de 30 ganhos: pista, não alerta');
   assert.equal(R.alertasCampanhas(atual, inv, madura(30, true), 30).avaliados.some((x) => x.regra === 'retorno_baixo'), false, 'safra em maturação: ainda pode subir');
+  // o limite de 1× em centavos, antes de arredondar: só R$ 999 contra R$ 1.000 dispara (0,999 aparece como 1,00)
+  for (const [receita, dispara] of [[999, true], [1000, false], [1001, false]]) {
+    const m = { m: R.montarCampanhas([camp(4, 'ok')], neg(30, false, receita), [{ campanha: 4, valor: 1000, rateado: false }]), desde: '2026-10-03', ate: '2026-11-01' };
+    const a = R.alertasCampanhas(atual, inv, m, 30, 'BRL').ativos.find((x) => x.regra === 'retorno_baixo');
+    assert.equal(!!a, dispara, `receita ${receita} contra 1000`);
+    if (a) assert.match(R.mensagemAlertas('loja', [a], null).text, /0,99 por 1 investido/);
+  }
   const textos = R.mensagemAlertas('loja', [...r.ativos, baixo], 'https://painel.exemplo/').text.split('\n');
   assert.match(textos[2], /^• Campanha "sem-visita": R\$\s200,00 investidos e nenhuma visita com ela em 30 dias\. O link está etiquetado \(utm_campaign\)\? https:\/\/painel\.exemplo\/\?projeto=loja#campanhas$/);
   assert.match(textos[1], /^• Campanha "sem-contato": 60 visitas e nenhum contato em 30 dias \(pela taxa do resto do site, o esperado seria 5,8\)\. R\$\s200,00 investidos\./);

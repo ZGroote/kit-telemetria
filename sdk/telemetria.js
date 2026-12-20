@@ -79,35 +79,39 @@
   }
 
   // ---- configurações do projeto (aba Configurações do painel) ----
-  // Tudo ligado até a resposta chegar; o servidor também descarta o que estiver desligado.
+  // Até a resposta chegar, nada sai além da abertura de página no modo mais restrito (ESTRITO): os eventos esperam
+  // (até 10 s) e saem filtrados pela configuração de verdade. Sem resposta, vale o ESTRITO. O servidor filtra de novo.
   var cfg = { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, identificar: 'off', estrito: false };
-  var cfgChegou = false, consentiuAntes = false;
+  var ESTRITO = { tempo: false, cliques: false, erros: false, velocidade: false, metas: false, estrito: true };
+  var cfgChegou = false, cfgFalhou = false, cfgDesde = +new Date(), consentiuAntes = false;
+  function semConfig() { cfgFalhou = true; for (var k in ESTRITO) cfg[k] = ESTRITO[k]; }
   function aplicarConfig(c) {
     for (var k in cfg) if (c && typeof c[k] === typeof cfg[k]) cfg[k] = c[k];
     modoId = cfg.identificar === 'id' || cfg.identificar === 'impressao' ? cfg.identificar : '';
     cfgChegou = true;
     if (consentiuAntes && modoId) { consentiuAntes = false; gravarConsentimento(); }
     if (lerConsentimento()) { if (!pessoa) ligarIdentificacao(); } else pessoa = '';
+    if (fila && fila.length) enviar();   // o que esperava a configuração
   }
   var cfgGuardada = null;
   try { cfgGuardada = JSON.parse(sessionStorage.getItem('tel-config') || 'null'); } catch (e) {}
   if (cfgGuardada) aplicarConfig(cfgGuardada);
   else if (window.fetch) {   // uma vez por aba
     fetch(COLETA + '?projeto=' + encodeURIComponent(projeto)).then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (c) { if (!c) return; aplicarConfig(c); try { sessionStorage.setItem('tel-config', JSON.stringify(c)); } catch (e) {} })
-      .catch(nada);
-  }
-  function permitido(ev) {
+      .then(function (c) { if (!c) return semConfig(); aplicarConfig(c); try { sessionStorage.setItem('tel-config', JSON.stringify(c)); } catch (e) {} })
+      .catch(semConfig);
+  } else semConfig();
+  function permitido(ev, c) {
     var t = ev.tipo, d = ev.dados;
-    if ((t === 'clique' || t === 'inventario' || t === 'campo') && !cfg.cliques) return false;
-    if (t === 'erro' && !cfg.erros) return false;
-    if ((t === 'goal' || t === 'etapa' || t === 'evento') && !cfg.metas) return false;
+    if ((t === 'clique' || t === 'inventario' || t === 'campo') && !c.cliques) return false;
+    if (t === 'erro' && !c.erros) return false;
+    if ((t === 'goal' || t === 'etapa' || t === 'evento') && !c.metas) return false;
     if (t === 'tempo') {
-      if (!cfg.tempo && !cfg.velocidade) return false;
-      if (!cfg.tempo) { delete d.ativo_s; delete d.rolagem; delete d.secoes; }
-      if (!cfg.velocidade) { delete d.lcp; delete d.cls; delete d.inp; delete d.ttfb; delete d.carga; }
+      if (!c.tempo && !c.velocidade) return false;
+      if (!c.tempo) { delete d.ativo_s; delete d.rolagem; delete d.secoes; }
+      if (!c.velocidade) { delete d.lcp; delete d.cls; delete d.inp; delete d.ttfb; delete d.carga; }
     }
-    if (t === 'view' && cfg.estrito) { delete d.fuso; delete d.rede; d.idioma = String(d.idioma).slice(0, 2); }   // privacidade máxima
+    if (t === 'view' && c.estrito) { delete d.fuso; delete d.rede; d.idioma = String(d.idioma).slice(0, 2); }   // privacidade máxima
     return true;
   }
   // Outra aba revogou (ou limpou os dados do site): para de identificar aqui também; consentiu: liga.
@@ -118,11 +122,22 @@
 
   // ---- envio em lote ----
   var fila = [], timer = 0, pag;
-  function enviar() {
+  function enviar(saindo) {
     clearTimeout(timer); timer = 0;
-    fila = fila.filter(permitido);   // o que estiver desligado nem sai do navegador
-    while (fila.length) {
-      var lote = { projeto: projeto, sessao: sessao, eventos: fila.splice(0, 60) };
+    if (!cfgChegou && !cfgFalhou && +new Date() - cfgDesde > 1e4) semConfig();
+    if (!cfgChegou && !cfgFalhou) {
+      // a configuração ainda não veio: na saída vai só o que qualquer configuração aceita; o resto continua esperando
+      if (!saindo) { timer = setTimeout(enviar, 1000); return; }
+      var ja = fila.filter(function (ev) { return ev.tipo === 'view'; });
+      fila = fila.filter(function (ev) { return ev.tipo !== 'view'; });
+      return mandar(ja.filter(function (ev) { return permitido(ev, ESTRITO); }));
+    }
+    fila = fila.filter(function (ev) { return permitido(ev, cfg); });   // o que estiver desligado nem sai do navegador
+    mandar(fila); fila = [];
+  }
+  function mandar(lista) {
+    while (lista.length) {
+      var lote = { projeto: projeto, sessao: sessao, eventos: lista.splice(0, 60) };
       if (pessoa) lote.pessoa = pessoa;
       var corpo = JSON.stringify(lote);
       var foi = false;
@@ -237,7 +252,7 @@
     var novos = Object.keys(pag.vistos).filter(function (k) { return !pag.enviados[k]; });
     if (novos.length) { novos.forEach(function (k) { pag.enviados[k] = 1; }); por('inventario', { alvos: novos.slice(0, 150) }); }
     por('tempo', d);   // "tempo" é acumulado: mandar de novo não duplica, o relatório usa o maior valor
-    enviar();
+    enviar(true);
     guardar('ultimo', ultimaMexida);
   }
   abrirPagina(true);

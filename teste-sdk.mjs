@@ -23,15 +23,19 @@ const PERFIS = {
 let navegador, perfil, nomePerfil;
 const tempos = {};
 // Abre um "site" em https://site.teste com o script e devolve os lotes que ele enviou.
-async function abrir({ html = pagina(), url = 'https://site.teste/', config = TUDO, ua, ctx } = {}) {
+async function abrir({ html = pagina(), url = 'https://site.teste/', config = TUDO, ua, ctx, atraso = 0 } = {}) {
   const c = ctx ?? await navegador.newContext({ viewport: { width: 1000, height: 700 }, ...perfil, userAgent: ua ?? perfil.userAgent ?? CHROME });
   await c.addInitScript(() => Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }));
   const lotes = [];
   await c.route('https://site.teste/**', (r) => r.request().url().endsWith('/telemetria.js')
     ? r.fulfill({ contentType: 'text/javascript; charset=utf-8', body: SDK })
     : r.fulfill({ contentType: 'text/html; charset=utf-8', body: html }));
-  await c.route(COLETA + '**', (r) => {
-    if (r.request().method() === 'GET') return r.fulfill({ contentType: 'application/json', body: JSON.stringify(config), headers: { 'access-control-allow-origin': '*' } });
+  await c.route(COLETA + '**', async (r) => {
+    if (r.request().method() === 'GET') {
+      if (atraso) await new Promise((ok) => setTimeout(ok, atraso));
+      if (config === null) return r.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
+      return r.fulfill({ contentType: 'application/json', body: JSON.stringify(config), headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
+    }
     if (r.request().method() === 'POST') lotes.push(JSON.parse(r.request().postDataBuffer().toString('utf8')));
     return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
   });
@@ -111,6 +115,41 @@ async function cenarios() {
   const v = t.eventos().find((e) => e.tipo === 'view').dados;
   assert.ok(!('fuso' in v) && !('rede' in v), 'fuso ou rede saíram no modo estrito');
   assert.match(v.idioma, /^[a-z]{2}$/i);
+  await t.c.close();
+}
+// 5c) configuração lenta (1,2 s) num projeto estrito sem cliques nem metas: clique e meta logo no começo e a página
+// fecha antes da resposta. Só a abertura de página sai, já no modo estrito; o resto espera e sai filtrado de verdade.
+{
+  const t = await abrir({ config: { ...TUDO, estrito: true, cliques: false, metas: false }, atraso: 1200, html: pagina('<button>B</button>') });
+  await t.pg.click('text=B'); await t.pg.evaluate(() => Telemetria.goal('cedo'));
+  await t.fechar();
+  assert.deepEqual(t.eventos().map((e) => e.tipo), ['view'], 'antes da configuração, só a abertura de página');
+  const v = t.eventos()[0].dados;
+  assert.ok(!('fuso' in v) && !('rede' in v) && /^[a-z]{2}$/i.test(v.idioma), 'abertura de página no modo estrito');
+  await t.pg.waitForTimeout(1500);
+  const tipos = t.eventos().map((e) => e.tipo);
+  assert.ok(!tipos.includes('clique') && !tipos.includes('goal') && !tipos.includes('inventario'), 'desligado nunca sai: ' + tipos);
+  assert.equal(tipos.filter((x) => x === 'view').length, 1, 'a abertura de página sai uma vez');
+  await t.c.close();
+}
+// 5d) configuração lenta num projeto que mede tudo: a meta do começo espera e sai uma vez quando a resposta chega
+{
+  const t = await abrir({ atraso: 1200 });
+  await t.pg.evaluate(() => Telemetria.goal('cedo'));
+  await t.pg.waitForTimeout(400);
+  assert.equal(t.eventos().length, 0, 'nada sai antes da configuração');
+  await t.pg.waitForTimeout(1600);
+  assert.equal(t.eventos().filter((e) => e.tipo === 'goal').length, 1);
+  assert.equal(t.eventos().filter((e) => e.tipo === 'view').length, 1);
+  await t.c.close();
+}
+// 5e) a configuração não vem (erro do servidor): vale o modo mais restrito
+{
+  const t = await abrir({ config: null });
+  await t.pg.evaluate(() => Telemetria.goal('x')); await t.pg.waitForTimeout(300);
+  await t.fechar();
+  assert.deepEqual([...new Set(t.eventos().map((e) => e.tipo))], ['view']);
+  assert.ok(!('fuso' in t.eventos()[0].dados));
   await t.c.close();
 }
 // 6) reconhecer quem volta: só depois de consentir; revogar para; sem identificação ligada, nada

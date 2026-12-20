@@ -534,8 +534,10 @@ export function alertasCampanhas(atual: Montado, investidoAntes: InvestimentoCam
   if (madura && mm && neg?.maturacao?.em_maturacao === false) {
     for (const c of mm.campanhas as (Montado['campanhas'][number] & { retorno?: number | null; receita?: number | null; fechamentos?: number | null; incerto?: { retorno: boolean } })[]) {
       if (c.retorno == null || c.incerto?.retorno) continue;
-      julgar('retorno_baixo', String(c.id), c.retorno < 1, { campanha: c.nome, investimento: c.investimento ?? 0, receita: c.receita ?? 0,
-        retorno: c.retorno, n: c.fechamentos ?? 0, desde: madura.desde, ate: madura.ate });
+      // compara em centavos, antes de arredondar: R$ 999 contra R$ 1.000 dá 0,999, que o retorno mostra como 1,00
+      const rec = c.receita ?? 0, inv = c.investimento ?? 0;
+      julgar('retorno_baixo', String(c.id), Math.round(rec * 100) < Math.round(inv * 100), { campanha: c.nome, investimento: inv, receita: rec,
+        retorno: inv > 0 ? rec / inv : c.retorno, n: c.fechamentos ?? 0, desde: madura.desde, ate: madura.ate });
     }
   }
   return { ativos, avaliados };
@@ -678,7 +680,7 @@ export function mensagemAlertas(projeto: string, alertas: Alerta[], painel?: str
     : a.regra === 'campanha_sem_contato'
     ? `Campanha "${solto(a.campanha)}": ${a.n} visitas e nenhum contato em ${a.dias} dias (pela taxa do resto do site, o esperado seria ${virgula(a.esperado ?? 0, 1)}). ${dinheiroTexto(a.investimento, a.moeda)} investidos.`
     : `Campanha "${solto(a.campanha)}": receita atribuída (${dinheiroTexto(a.receita, a.moeda)}) menor que o investimento registrado (${dinheiroTexto(a.investimento, a.moeda)}), ` +
-      `${virgula(a.retorno ?? 0, 2)} por 1 investido, ${a.n} negócios ganhos, visitas de ${diaBr(a.desde)} a ${diaBr(a.ate)} (safra madura).`;
+      `${virgula(Math.floor((a.retorno ?? 0) * 100 + 1e-9) / 100, 2)} por 1 investido, ${a.n} negócios ganhos, visitas de ${diaBr(a.desde)} a ${diaBr(a.ate)} (safra madura).`;
   const link = (a: Alerta) => {
     if (!painel || !urlValida(painel)) return null;
     const u = new URL(painel);

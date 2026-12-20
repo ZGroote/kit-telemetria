@@ -961,10 +961,10 @@ async function carregar() {
     projeto, dias: $('dias').value, desde: $('desde').value, ate: $('ate').value,
     caminho: $('f-caminho').value, fonte: $('f-fonte').value, disp: $('f-disp').value, idioma
   }));
+  desenhar = null;   // até chegar o novo relatório (ou com datas inválidas), trocar de aba não mostra o antigo
   if (!per) return relatorio.replaceChildren(h('p', { className: 'vazio' }, T('Escolha as duas datas (o início não pode ser depois do fim).', 'Choose both dates (the start date must be on or before the end date).')));
   let qs = `?projeto=${encodeURIComponent(projeto)}&${per}`;
   for (const f of FILTROS) if ($('f-' + f).value) qs += `&${f}=${encodeURIComponent($('f-' + f).value)}`;
-  desenhar = null;   // até chegar o novo relatório, trocar de aba não mostra o antigo
   relatorio.replaceChildren(h('p', { className: 'vazio' }, 'Carregando…'));
   let r;
   try { r = await pedir(qs); }
@@ -982,7 +982,7 @@ async function carregar() {
   const maxFonte = Math.max(0, ...L('fontes').map((d) => N(d.sessoes) || 0));
   const funil = [...L('funil')].sort((x, y) => N(x.ordem) - N(y.ordem));
   const topoFunil = N(funil[0]?.sessoes) || 0;
-  let pior = -1, menor = 1;   // maior queda entre etapas consecutivas
+  let pior = -1, menor = 1;   // maior diferença proporcional entre passos seguidos (alcance, não sequência)
   funil.forEach((f, i) => { const p = i && N(funil[i - 1].sessoes); if (p > 0 && N(f.sessoes) / p < menor) { menor = N(f.sessoes) / p; pior = i; } });
   const v = r.vitals || {};
   const vit = (titulo, val, txt, bom, ruim, k) => {
@@ -1066,8 +1066,9 @@ async function carregar() {
       h('button', { type: 'button', className: 'link', onclick: () => { gravar('tel-passos', '1'); caixa.remove(); } }, T('Dispensar', 'Dismiss')));
     return caixa;
   };
-  // Funil visual: barra por passo (largura = % do início), e entre os passos a perda e o tempo mediano. A maior queda
-  // proporcional leva ✕ e o texto, não só a cor. A tabela continua embaixo para conferir e exportar.
+  // Funil visual: barra por passo (largura = % do início), e entre os passos a diferença e o tempo mediano. O relatório
+  // conta as visitas que chegaram a cada passo (alcance), não a sequência: a diferença entre dois passos não prova que
+  // alguém desistiu, então nada aqui fala em perda ou abandono. A maior diferença leva ✕ e o texto, não só a cor.
   const funilVisual = () => {
     if (funil.length < 2 || !topoFunil) return '';
     const ultimo = funil.at(-1);
@@ -1075,14 +1076,14 @@ async function carregar() {
     funil.forEach((f, i) => { if (i) { const d = (N(funil[i - 1].sessoes) || 0) - (N(f.sessoes) || 0); if (d > nAbs) { nAbs = d; maiorAbs = i; } } });
     const perda = (i) => (N(funil[i - 1].sessoes) || 0) - (N(funil[i].sessoes) || 0);
     const cards = h('div', { className: 'cards' },
-      pior > 0 && card(T('Maior perda proporcional', 'Largest proportional drop'), pctCurto(perda(pior), funil[pior - 1].sessoes), h('small', null, `${funil[pior - 1].etapa} → ${funil[pior].etapa}`)),
-      card(T('Maior perda em visitas', 'Largest drop in visits'), num(perda(maiorAbs), 0), h('small', null, T(`não avançaram de ${funil[maiorAbs - 1].etapa} para ${funil[maiorAbs].etapa}`, `did not go from ${funil[maiorAbs - 1].etapa} to ${funil[maiorAbs].etapa}`))),
-      card(T('Do início ao fim', 'Start to finish'), pctCurto(ultimo.sessoes, topoFunil), h('small', null, T(`${num(ultimo.sessoes, 0)} de ${num(topoFunil, 0)} visitas`, `${num(ultimo.sessoes, 0)} of ${num(topoFunil, 0)} visits`))));
+      pior > 0 && card(T('Maior diferença entre passos', 'Largest gap between steps'), pctCurto(perda(pior), funil[pior - 1].sessoes), h('small', null, `${funil[pior - 1].etapa} → ${funil[pior].etapa}`)),
+      card(T('Maior diferença em visitas', 'Largest gap in visits'), num(perda(maiorAbs), 0), h('small', null, T(`a menos em ${funil[maiorAbs].etapa} que em ${funil[maiorAbs - 1].etapa}`, `fewer at ${funil[maiorAbs].etapa} than at ${funil[maiorAbs - 1].etapa}`))),
+      card(T('No último passo', 'At the last step'), pctCurto(ultimo.sessoes, topoFunil), h('small', null, T(`${num(ultimo.sessoes, 0)} de ${num(topoFunil, 0)} visitas`, `${num(ultimo.sessoes, 0)} of ${num(topoFunil, 0)} visits`))));
     const passos = h('ol', { className: 'cv-funil' }, funil.map((f, i) => {
       const t = L('tempo_etapas').find((x) => x.etapa === f.etapa);
       return [i > 0 && h('li', { className: 'cv-perda' + (i === pior ? ' cv-pior' : ''), 'aria-hidden': 'true' },
-          i === pior && h('strong', { className: 'ruim' }, '✕ ' + T('maior queda', 'largest drop') + ' · '),
-          T(`−${num(perda(i), 0)} · −${pctCurto(perda(i), funil[i - 1].sessoes)} da etapa`, `−${num(perda(i), 0)} · −${pctCurto(perda(i), funil[i - 1].sessoes)} of the step`),
+          i === pior && h('strong', { className: 'ruim' }, '✕ ' + T('maior diferença', 'largest gap') + ' · '),
+          T(`−${num(perda(i), 0)} · −${pctCurto(perda(i), funil[i - 1].sessoes)} do passo anterior`, `−${num(perda(i), 0)} · −${pctCurto(perda(i), funil[i - 1].sessoes)} vs. the previous step`),
           t && T(` · ${seg(t.mediana_s)} desde o passo anterior`, ` · ${seg(t.mediana_s)} from the previous step`)),
         h('li', { className: 'cv-passo' },
           h('div', null, h('strong', null, f.etapa), h('span', null, `${num(f.sessoes, 0)} · ${pctCurto(f.sessoes, topoFunil)}`)),
@@ -1142,9 +1143,9 @@ async function carregar() {
     const nomeDaAba = (id) => { const a = ABAS.find(([x]) => x === id); return T(a[1], a[2]); };
     if (pior > 0) {
       const de = funil[pior - 1], para = funil[pior], perdidos = (N(de.sessoes) || 0) - (N(para.sessoes) || 0);
-      if (N(de.sessoes) >= BASE && perdidos > 0) itens.push(['med', T(`Maior queda no funil: ${de.etapa} → ${para.etapa}`, `Largest funnel drop: ${de.etapa} → ${para.etapa}`),
-        T(`${num(perdidos, 0)} visitas não avançaram (${pctCurto(perdidos, de.sessoes)} da etapa).`, `${num(perdidos, 0)} visits did not continue (${pctCurto(perdidos, de.sessoes)} of the step).`), 'conversao',
-        { titulo: T('Funil', 'Funnel'), sel: '.cv-pior' }, T('Ver a queda no funil', 'See the drop in the funnel')]);
+      if (N(de.sessoes) >= BASE && perdidos > 0) itens.push(['med', T(`Maior diferença no funil: ${de.etapa} → ${para.etapa}`, `Largest funnel gap: ${de.etapa} → ${para.etapa}`),
+        T(`${num(perdidos, 0)} visitas a menos no passo seguinte (${pctCurto(perdidos, de.sessoes)}). O funil conta quem chegou a cada passo, não quem desistiu.`, `${num(perdidos, 0)} fewer visits at the next step (${pctCurto(perdidos, de.sessoes)}). The funnel counts who reached each step, not who gave up.`), 'conversao',
+        { titulo: T('Funil', 'Funnel'), sel: '.cv-pior' }, T('Ver no funil', 'See in the funnel')]);
     }
     if (funil.length < 2 || topoFunil < BASE) semBase.push(T('funil', 'funnel'));
     const comBase = L('campos').filter((c) => N(c.chegaram) >= BASE);
@@ -1322,9 +1323,9 @@ async function carregar() {
           tabela(L('eventos_props'), [[T('O quê', 'Event'), (e) => e.nome], [T('Campo', 'Field'), (e) => e.campo], [T('Valor', 'Value'), (e) => e.valor], [T('Vezes', 'Times'), (e) => num(e.vezes, 0), 1], [T('Visitas', 'Visits'), (e) => num(e.sessoes, 0), 1]])))],
     conversao: () => [
       metas(),
-      bloco(T('Funil', 'Funnel'), T('Das visitas ao site, quantas chegaram em cada passo. A maior queda (em vermelho) é onde as pessoas desistem.', 'How many site visits reached each step. The largest drop (in red) is where people leave.'),
+      bloco(T('Funil', 'Funnel'), T('Das visitas ao site, quantas chegaram a cada passo, contadas em cada um (não em sequência). Em vermelho, a maior diferença entre passos seguidos: comece a investigar por ali.', 'How many site visits reached each step, counted at each step (not in sequence). In red, the largest gap between consecutive steps: start investigating there.'),
         funilVisual(),
-        tabela(funil, [[T('Passo', 'Step'), (f) => funil.indexOf(f) === pior ? T(`${f.etapa} (maior queda)`, `${f.etapa} (largest drop)`) : f.etapa], ['', (f) => barra(f.sessoes, topoFunil)],
+        tabela(funil, [[T('Passo', 'Step'), (f) => funil.indexOf(f) === pior ? T(`${f.etapa} (maior diferença)`, `${f.etapa} (largest gap)`) : f.etapa], ['', (f) => barra(f.sessoes, topoFunil)],
           [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('% do início', '% of start'), (f) => pct(f.sessoes, topoFunil), 1, (f) => razao(f.sessoes, topoFunil)],
           [T('% da etapa anterior', '% of previous step'), (f) => funil.indexOf(f) ? pct(f.sessoes, funil[funil.indexOf(f) - 1].sessoes) : '—', 1],
           [T('Tempo desde o passo anterior', 'Time from previous step'), (f) => { const t = L('tempo_etapas').find((x) => x.etapa === f.etapa);
@@ -1388,6 +1389,7 @@ async function carregar() {
     Estudio.ativar(aba === 'painel');
     if (aba === 'painel') delete feitas.painel;
     // Campanhas mostra o projeto inteiro: os filtros de página, fonte e aparelho não valem lá (ficam desativados)
+    contarFiltros();
     for (const f of FILTROS) { $('f-' + f).disabled = aba === 'campanhas'; $('f-' + f).title = aba === 'campanhas' ? T('Não vale na aba Campanhas: ela mostra o projeto inteiro.', 'Does not apply on the Campaigns tab: it shows the whole project.') : ''; }
     for (const link of $('abas').querySelectorAll('a')) link.setAttribute('aria-current', link.hash === '#' + aba ? 'page' : 'false');
     $('abas').hidden = false;
@@ -1965,10 +1967,10 @@ const MANUAL = [
     ['Use para decidir o que subir ou cortar: uma parte importante com pouco alcance está longe demais do topo; um botão em "Ninguém clicou" talvez não pareça clicável.',
       'Use it to decide what to move up or cut: an important section with low reach is too far down; a button under "No clicks" may not look clickable.']]],
   ['conversao', ['Aba Conversão', 'Conversion tab'], [
-    ['Metas são os objetivos do site (pedir orçamento, chamar no WhatsApp, comprar) e são marcadas no código do site. O funil mostra quantas visitas chegaram a cada passo; a maior queda fica em vermelho: é ali que as pessoas desistem.',
-      'Goals are what you want visitors to do (request a quote, message you on WhatsApp, buy) and are marked in the site code. The funnel shows how many visits reached each step; the largest drop is in red: that is where people give up.'],
-    ['Acima do funil, três números: a maior perda proporcional (onde mais gente desiste, em %), a maior perda em visitas (onde mais gente se perde, em número) e quanto vai do início ao fim. Entre os passos aparecem a perda e o tempo mediano desde o passo anterior.',
-      'Above the funnel are three numbers: the largest proportional drop (where the most people give up, in %), the largest drop in visits (where the most people are lost, in number), and how many go from start to finish. Between the steps are the drop and the median time from the previous step.'],
+    ['Metas são os objetivos do site (pedir orçamento, chamar no WhatsApp, comprar) e são marcadas no código do site. O funil mostra quantas visitas chegaram a cada passo, contadas em cada um: uma visita pode chegar ao passo 3 sem passar pelo 2. Por isso a diferença entre passos não prova abandono; a maior fica em vermelho como ponto de partida.',
+      'Goals are what you want visitors to do (request a quote, message you on WhatsApp, buy) and are marked in the site code. The funnel shows how many visits reached each step, counted at each one: a visit can reach step 3 without step 2. So the gap between steps does not prove anyone gave up; the largest is in red as a starting point.'],
+    ['Acima do funil, três números: a maior diferença entre passos seguidos (em %), a maior diferença em visitas (em número) e quantas visitas chegaram ao último passo. Entre os passos aparecem a diferença e o tempo mediano desde o passo anterior.',
+      'Above the funnel are three numbers: the largest gap between consecutive steps (in %), the largest gap in visits (in number), and how many visits reached the last step. Between the steps are the gap and the median time from the previous step.'],
     ['Atritos no formulário: um cartão por campo, com quantos pararam ali, o período anterior e a diferença em pontos percentuais. Campos com 30 visitas ou mais vêm sempre antes; "Ordenar" troca entre maior taxa de abandono, mais pessoas perdidas e maior piora. "Piorou" marca o campo que subiu 5 p.p. ou mais: um problema novo, mesmo que outro campo ainda tenha mais abandono.',
       'Form friction: one card per field, with how many stopped there, the previous period, and the difference in percentage points. Fields with 30 or more visits always come first; "Sort" switches between highest drop-off rate, most people lost, and biggest increase. "Got worse" marks a field that rose 5 pp or more: a new problem, even if another field still has more drop-off.'],
     ['Formulário mostra até qual campo as pessoas chegaram e onde pararam, com o motivo da recusa mais comum (só o nome do campo, nunca o que foi digitado). Quando 30 visitas ou mais chegam a um campo e 10% ou mais param nele, aparece uma sugestão.',
@@ -3100,9 +3102,15 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
         (r.gravados + r.sem_mudanca ? T(`Parou no meio: ${num(r.gravados, 0)} gravados e ${num(r.sem_mudanca, 0)} sem mudança nas partes anteriores já valem. `, `Stopped partway: ${num(r.gravados, 0)} saved and ${num(r.sem_mudanca, 0)} unchanged from earlier parts are kept. `) : '') + err.message));
     } finally { btnNeg.disabled = false; }
   };
+  // A prévia vale só para o arquivo e as opções com que foi feita: mudou qualquer um (ou outra leitura começou), ela sai
+  // e uma leitura atrasada não a traz de volta.
+  let seqPrevia = 0;
+  const descartarPrevia = () => { seqPrevia++; if (resultadoNeg.querySelector('.negocios-confirmar')) resultadoNeg.replaceChildren(); };
+  for (const el of [formNeg, compDesde, compAte]) for (const ev of ['input', 'change']) el.addEventListener(ev, descartarPrevia);
   // primeiro lê e mostra o que vai entrar (quantos, quanto, em que moeda); só envia depois de confirmar
   formNeg.onsubmit = async (e) => {
     e.preventDefault();
+    const minha = ++seqPrevia;
     const arq = arquivoNeg.files[0];
     if (!arq) { resultadoNeg.replaceChildren(h('p', { className: 'ruim' }, T('Escolha o arquivo CSV.', 'Choose the CSV file.'))); return; }
     if (arq.size > 5e6) { resultadoNeg.replaceChildren(h('p', { className: 'ruim' }, T('Arquivo maior que 5 MB: divida a planilha.', 'File larger than 5 MB: split it.'))); return; }
@@ -3113,10 +3121,13 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
       // a moeda e a definição da receita que a prévia usou: mudaram até o envio, o servidor recusa o lote
       esperado: { moeda: MOEDA, receita: { tipo: rec.tipo, unidade: rec.unidade, base: rec.base } } };
     const lido = negociosDaPlanilha(await textoDoArquivo(arq), estado.campanhas, formatoNeg.value, formatoNumNeg.value, MOEDA);
+    if (minha !== seqPrevia) return;
     if (lido.erro) { resultadoNeg.replaceChildren(h('p', { className: 'ruim' }, lido.erro)); return; }
     if (!lido.negocios.length) { resultadoNeg.replaceChildren(h('p', { className: 'ruim' }, T('Nenhum negócio para enviar.', 'No deals to send.')), tabRejeitadas(lido.locais)); return; }
     const confirmar = h('button', { type: 'button', className: 'negocios-confirmar' }, T(`Enviar ${num(lido.negocios.length, 0)} negócios`, `Send ${num(lido.negocios.length, 0)} deals`));
     confirmar.onclick = () => {
+      if (minha !== seqPrevia) return;
+      confirmar.disabled = true;   // um clique, um envio
       if (DEMO) { resultadoNeg.replaceChildren(h('p', { className: 'dica' }, T(`Modo demonstração: nada é salvo (${lido.negocios.length} negócios lidos).`, `Demo mode: nothing is saved (${lido.negocios.length} deals read).`))); return; }
       enviarPlanilha(lido, op);
     };
@@ -3155,8 +3166,9 @@ document.addEventListener('click', (e) => { if (!largo.matches) for (const d of 
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !largo.matches) for (const d of gavetas) d.open = false; });
 // "Filtros (2)": quantos estão ligados, para não esquecer um filtro escondido na gaveta.
 function contarFiltros() {
-  const n = FILTROS.filter((f) => $('f-' + f).value).length;
-  $('filtros').firstElementChild.replaceChildren(T('Filtros', 'Filters'), n ? h('b', null, ` (${n})`) : '');
+  // na aba Campanhas os filtros não valem (projeto inteiro): o contador diz que estão pausados, não que estão ativos
+  const n = FILTROS.filter((f) => $('f-' + f).value).length, pausados = n && abaAtual() === 'campanhas';
+  $('filtros').firstElementChild.replaceChildren(T('Filtros', 'Filters'), n ? h('b', null, pausados ? T(` (${n}, pausados)`, ` (${n}, paused)`) : ` (${n})`) : '');
 }
 
 // ---- Início ----

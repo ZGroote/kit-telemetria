@@ -7,7 +7,7 @@
 [![Aba Essencial do painel: resumo com a variação, gráfico das visitas por dia contra o período anterior e pontos de atenção](docs/painel.png)](https://zgroote.github.io/kit-telemetria/)
 
 - **Privacidade de verdade:** sem cookies, sem guardar IP e sem dado pessoal por padrão (ver [Privacidade](#7-privacidade-lgpd--gdpr)).
-- **Conversão e formulário:** mostra onde as pessoas desistem, tanto no funil quanto em cada campo do formulário.
+- **Conversão e formulário:** mostra quantas visitas chegam a cada passo do funil e onde as pessoas param em cada campo do formulário.
 - **Campanhas e retorno nos seus dados:** investimento → contatos → negócios do CRM → receita e retorno por R$ (ROAS) em cada campanha.
 
 | Alternativa | O que entrega e o que cobra em troca |
@@ -24,7 +24,7 @@
 - **Privacidade por padrão.** Sem cookies e sem guardar IP: para contar pessoas, o servidor usa um código diário
   calculado com um sal aleatório que é apagado no dia seguinte. Na configuração padrão, ninguém é seguido entre dias.
 - **Seus dados, seu banco.** Tudo fica num Postgres que é seu. Dá para consultar em SQL, exportar CSV ou ler pela API ([guia](docs/api.md): Google Planilhas, Excel, Metabase, Looker Studio).
-- **Respostas, não só números.** Metas e taxa de conversão por fonte, funil com a etapa onde mais gente desiste,
+- **Respostas, não só números.** Metas e taxa de conversão por fonte, funil com a maior diferença entre passos,
   botões que apareceram na tela e ninguém clicou, partes da página que ninguém alcança.
 - **Sabe de onde a visita veio, mesmo quando o app esconde.** Quem toca no link da bio do Instagram abre o site no
   navegador do próprio app, que muitas vezes chega como "direto". O kit reconhece esse caso, além de `utm`, anúncios
@@ -42,7 +42,7 @@
     <td rowspan="2"><img src="docs/painel-celular.png" alt="Painel no celular"></td>
   </tr>
   <tr>
-    <td><img src="docs/painel-funil.png" alt="Funil com a perda entre os passos e a maior queda marcada"></td>
+    <td><img src="docs/painel-funil.png" alt="Funil com a diferença entre os passos e a maior diferença marcada"></td>
   </tr>
 </table>
 
@@ -53,7 +53,7 @@
 | **Audiência** | Visitas, visitantes únicos do dia, páginas abertas, tempo ativo, saída na 1ª página, aparelhos, navegadores e qualidade da rede |
 | **Origem** | Fonte e meio (busca, social, pago, e-mail, IA, indicação, direto), campanhas `utm`, conversão por fonte e por página de entrada |
 | **Conteúdo** | Páginas com tempo, rolagem e saídas; alcance de cada parte da página; mais clicados (com o domínio de destino dos links) e "ninguém clicou" |
-| **Conversão** | Metas com taxa e valor somado, funil com a maior queda em destaque e o tempo entre os passos, funil por página de entrada e o formulário: onde as pessoas param, a recusa mais comum de cada campo, a comparação com o período anterior e o que corrigir |
+| **Conversão** | Metas com taxa e valor somado, funil com a maior diferença entre passos em destaque e o tempo entre os passos, funil por página de entrada e o formulário: onde as pessoas param, a recusa mais comum de cada campo, a comparação com o período anterior e o que corrigir |
 | **Qualidade** | LCP, INP e CLS em p75 por página e por aparelho × rede, tempo de carga, erros de JavaScript e arquivos que não carregaram |
 | **Mapa de calor** | Onde as pessoas clicam em cada página, por aparelho, inclusive fora de botões, sobre a página do site, que rola junto com o mapa |
 | **CRM** | O CRM avisa o que a visita virou (proposta, contrato) e com que valor; entra como meta da visita, por fonte e campanha |
@@ -338,7 +338,7 @@ window.Telemetria?.goal('cadastro');
 window.Telemetria?.etapa('carrinho', 1);
 window.Telemetria?.etapa('pagamento', 2);
 ```
-O painel mostra quantas visitas chegaram a cada passo e onde mais gente desiste.
+O painel mostra quantas visitas chegaram a cada passo e a maior diferença entre passos seguidos (cada passo é contado à parte, então a diferença aponta onde investigar, não prova abandono).
 
 **Acontecimento solto** (algo que você quer contar):
 ```js
@@ -518,7 +518,10 @@ Para cada site, sem mexer em código e sem republicar o site:
 O que estiver desligado **nem sai do navegador** do visitante (o script lê as configurações uma vez por aba) e,
 se chegar mesmo assim, o servidor descarta. O servidor passa a obedecer em até 1 minuto. No navegador, uma aba
 já aberta segue com as configurações que leu ao abrir; abas novas recebem as novas em até 5 minutos. Como o servidor
-descarta o que estiver desligado, nada desligado é gravado depois desse 1 minuto. Salvar exige a chave do painel.
+descarta o que estiver desligado, nada desligado é gravado depois desse 1 minuto. Enquanto as configurações não
+chegam (normalmente menos de 1 segundo), os eventos esperam no navegador; se a pessoa sai antes, vai só a abertura
+da página, sem fuso nem rede, e se elas não chegam em 10 segundos vale o modo mais restrito. Numa visita que dura
+menos que isso, um clique ou meta do começo pode não ser contado. Salvar exige a chave do painel.
 
 Os números principais (visitas, visitantes, páginas, tempo, saídas e conversões) vêm com a **comparação com o período anterior** de mesma duração (▲ subiu, ▼ caiu).
 Toda tabela tem **Exportar CSV**, que abre certo no Excel.
@@ -541,7 +544,7 @@ Toda tabela tem **Exportar CSV**, que abre certo no Excel.
 | **p75** | 75% das visitas ficam nesse valor ou melhor (mais rápido); só 25% ficam piores. É a medida usada pelo Google. |
 | **Aberturas × Visitas (Páginas)** | Aberturas conta cada carregamento (recarregar conta de novo); Visitas conta visitas diferentes. O funil conta visitas. |
 | **Partes da página: alcance** | Em quantas aberturas a pessoa chegou a ver aquela parte. |
-| **Funil** | Quantas visitas chegaram a cada passo, em % do início e do passo anterior, e a mediana do tempo desde o passo anterior. A maior queda fica em destaque. O **funil por página de entrada** repete o mesmo funil para cada página por onde as visitas entraram. |
+| **Funil** | Quantas visitas chegaram a cada passo, em % do início e do passo anterior, e a mediana do tempo desde o passo anterior. A maior diferença fica em destaque; como cada passo é contado à parte, ela não prova que alguém desistiu ali. O **funil por página de entrada** repete o mesmo funil para cada página por onde as visitas entraram. |
 | **Formulário** | Chegaram = visitas que entraram no campo; Erros = recusas da validação do navegador; Pararam aqui = último campo alcançado por quem não converteu; Antes = o mesmo no período anterior (só com 30 ou mais nos dois); Recusa mais comum = o motivo (campo em branco, formato…), nunca o valor. As sugestões listam até 3 campos com 30 visitas ou mais e 10% ou mais parando neles. |
 | **Rede** | Qualidade estimada da conexão (`4g` = boa, mesmo no wi-fi; `3g`/`2g` = lenta). Só Chrome, Edge e Android informam; os outros aparecem como "—". |
 | **Ninguém clicou** | Botões e links que apareceram de fato na tela (pelo menos metade visível) e não tiveram nenhum clique. Botão de rodapé que ninguém alcançou não entra. |

@@ -7,7 +7,7 @@
 [![Essential tab of the dashboard: summary with changes, visits by day against the previous period, and points of attention](docs/painel.png)](https://zgroote.github.io/kit-telemetria/)
 
 - **Real privacy:** no cookies, no IP stored, and no personal data by default.
-- **Conversion and forms:** shows where people drop off across funnel steps and individual form fields.
+- **Conversion and forms:** shows how many visits reach each funnel step and where people stop on each form field.
 - **Campaigns and return on your own data:** spend → contacts → CRM deals → revenue and return per $ (ROAS) by campaign.
 
 | Option | What you get and the trade-off |
@@ -23,7 +23,7 @@
 
 - **Privacy by default.** No cookies and no IP stored: to count visitors, the server uses a daily hash calculated with a random salt that is wiped the next day. In the default configuration, no one is tracked across days.
 - **Your data, your database.** Everything lives in a Postgres database that belongs to you. You can query via SQL, export to CSV, or read via the API ([guide, in Portuguese](docs/api.md): Google Sheets, Excel, Metabase, Looker Studio).
-- **Answers, not just numbers.** Goals and conversion rates by source, a funnel highlighting the step where most people drop off, buttons that appeared on screen that nobody clicked ("Ninguém clicou" / nobody clicked), and page sections that nobody reaches.
+- **Answers, not just numbers.** Goals and conversion rates by source, a funnel highlighting the largest gap between steps, buttons that appeared on screen that nobody clicked ("Ninguém clicou" / nobody clicked), and page sections that nobody reaches.
 - **Knows where visitors came from, even when apps hide it.** Clicking a bio link on Instagram opens the website inside the app's in-app browser, which often arrives as "direct". The kit recognizes this case, as well as `utm` parameters, ads (`gclid`, `fbclid`…), search engines, social networks, and AI tools like ChatGPT.
 - **Speed measured the way Google measures it.** LCP, INP, and CLS at p75, per site and per page, with zero configuration.
 - **Lightweight and dependency-free.** A single script file, compatible with plain HTML, WordPress, React, Next.js, and Vue (route changes count as new pages automatically).
@@ -35,7 +35,7 @@
     <td rowspan="2"><img src="docs/painel-celular.png" alt="Mobile dashboard"></td>
   </tr>
   <tr>
-    <td><img src="docs/painel-funil.png" alt="Funnel with the drop between steps and the largest drop marked"></td>
+    <td><img src="docs/painel-funil.png" alt="Funnel with the gap between steps and the largest gap marked"></td>
   </tr>
 </table>
 
@@ -46,7 +46,7 @@
 | **Audience** | Visits, unique daily visitors, pages viewed, active time, visits that left after the first page, devices, browsers, and network quality |
 | **Acquisition** | Source and medium (search, social, paid, email, AI, referral, direct), `utm` campaigns, conversion by source and by landing page |
 | **Content** | Pages with time, scroll depth, and exits; reach of each page section; most clicked (with the destination domain of links) and "Ninguém clicou" (nobody clicked) |
-| **Conversion** | Goals with conversion rate and total value, funnel with the biggest drop-off highlighted and the time between steps, funnel by landing page, and forms: where people stop, the most common validation failure per field, a comparison with the previous period, and what to fix |
+| **Conversion** | Goals with conversion rate and total value, funnel with the largest gap between steps highlighted and the time between steps, funnel by landing page, and forms: where people stop, the most common validation failure per field, a comparison with the previous period, and what to fix |
 | **Quality** | LCP, INP, and CLS at p75 per page and per device × network, load time, JavaScript errors, and failed assets |
 | **Heatmap** | Where people click on each page, by device, including outside buttons, overlaid on the website page, which scrolls along with the map |
 | **CRM** | Your CRM reports what a visit turned into (proposal, contract) and its value; it counts as a goal of that visit, by source and campaign |

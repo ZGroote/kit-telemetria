@@ -418,7 +418,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.match(await atencao.locator('li').first().textContent(), /✕/, 'o mais grave primeiro, com ícone além da cor');
   await atencao.getByText(/^Ver todos/).click();
   const todos = await atencao.locator('li').allTextContents();
-  assert.ok(todos.some((x) => /Maior queda no funil/.test(x)) && todos.some((x) => /Página lenta/.test(x)) && todos.some((x) => /Erros no site/.test(x)));
+  assert.ok(todos.some((x) => /Maior diferença no funil/.test(x)) && todos.some((x) => /Página lenta/.test(x)) && todos.some((x) => /Erros no site/.test(x)));
   const pedidosCamp = t.pedidos.filter((p) => p.params.campanhas === '1').length;
   assert.equal(pedidosCamp, 1, 'a Essencial consulta as campanhas uma vez');
   // a taxa de saída compara em pontos percentuais
@@ -564,15 +564,15 @@ for (const largura of [390, 1280]) {
   await t2.c.close();
 }
 
-// 8b) Conversão e Conteúdo: funil visual com a maior queda marcada por texto, atritos do formulário com "Piorou" e
+// 8b) Conversão e Conteúdo: funil visual com a maior diferença marcada por texto, atritos do formulário com "Piorou" e
 //     retenção das partes das páginas mais abertas
 {
   const t = await abrir(); await entrar(t.pg); await aba(t.pg, 'Conversão');
   const funilSec = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Funil$/ }) });
-  assert.deepEqual(await funilSec.locator('.cards .card span').allTextContents(), ['Maior perda proporcional', 'Maior perda em visitas', 'Do início ao fim']);
+  assert.deepEqual(await funilSec.locator('.cards .card span').allTextContents(), ['Maior diferença entre passos', 'Maior diferença em visitas', 'No último passo']);
   assert.equal(await funilSec.locator('.cv-passo').count(), 5);
   assert.equal(await funilSec.locator('.cv-perda.cv-pior').count(), 1);
-  assert.match(await funilSec.locator('.cv-perda.cv-pior').textContent(), /✕ maior queda.*−502.*−81% da etapa.*3 min 30 s desde o passo anterior/);
+  assert.match(await funilSec.locator('.cv-perda.cv-pior').textContent(), /✕ maior diferença.*−502.*−81% do passo anterior.*3 min 30 s desde o passo anterior/);
   const atr = t.pg.locator('.cv-atritos .card');
   assert.equal(await atr.count(), 4);
   assert.match(await atr.nth(0).textContent(), /53,3%.*cartao.*n = 300.*Maior abandono/, 'pior primeiro');
@@ -1184,6 +1184,13 @@ for (const largura of [390, 1280]) {
   assert.ok(pedCustom.params.desde && pedCustom.params.ate && !pedCustom.params.dias, 'período personalizado envia desde/ate');
   assert.deepEqual([pedCustom.params.desde, pedCustom.params.ate], ['2026-11-11', '2026-12-11'], 'datas puras de São Paulo (ate exclusivo), sem o fuso do navegador');
   assert.equal(await t.pg.locator('#f-fonte').isDisabled(), true, 'filtros desativados na aba Campanhas');
+  // datas inválidas (início depois do fim): trocar de aba não traz de volta o relatório anterior
+  await t.pg.fill('#desde', '2026-12-29'); await t.pg.dispatchEvent('#desde', 'change'); await t.pg.waitForTimeout(150);
+  await t.pg.evaluate(() => { location.hash = '#conteudo'; }); await t.pg.waitForTimeout(150);
+  assert.equal(await t.pg.locator('#relatorio table').count(), 0, 'datas inválidas: nenhuma tabela antiga reaparece');
+  assert.ok((await t.pg.locator('#relatorio').textContent()).includes('Escolha as duas datas'));
+  await t.pg.fill('#desde', '2026-11-11'); await t.pg.dispatchEvent('#desde', 'change');
+  await t.pg.evaluate(() => { location.hash = '#campanhas'; }); await t.pg.waitForTimeout(300);
 
   // Aviso 1: desligada (investimento continua aparecendo; visitas/contatos/custo/pós-campanha null viram "—", nunca 0)
   t.definirCampanhas({
@@ -1473,13 +1480,24 @@ for (const largura of [390, 1280]) {
   assert.match(previa, /Negócios atualizados pela API serão sobrescritos/);
   assert.equal(t.pedidos.filter((p) => p.metodo === 'POST' && p.params.negocios === '1').at(-1).params.sobrescrever, '1');
   await neg.locator('input[name=sobrescrever]').uncheck();
-  // as opções valem como estavam na prévia: desmarcar "Sobrescrever" depois da prévia não muda o envio confirmado
+  // a prévia vale só para o arquivo e as opções com que foi feita: mudar uma opção ou o arquivo a descarta
+  const envios = () => t.pedidos.filter((p) => p.metodo === 'POST' && p.params.negocios === '1');
   await neg.locator('input[name=sobrescrever]').check();
-  await neg.locator('input[name=planilha_negocios]').setInputFiles({ name: 'cong.csv', mimeType: 'text/csv', buffer: Buffer.from('id;codigos;estagio\nAPI-2;;lead\n') });
+  await neg.locator('input[name=planilha_negocios]').setInputFiles({ name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from('id;codigos;estagio;receita\nA-1;;fechado;"900,00"\n') });
   await neg.getByText('Importar planilha').click(); await t.pg.waitForTimeout(150);
+  const antesA = envios().length;
   await neg.locator('input[name=sobrescrever]').uncheck();
-  await neg.locator('.negocios-confirmar').click(); await t.pg.waitForTimeout(250);
-  assert.equal(t.pedidos.filter((p) => p.metodo === 'POST' && p.params.negocios === '1').at(-1).params.sobrescrever, '1', 'congelado na prévia');
+  assert.equal(await neg.locator('.negocios-confirmar').count(), 0, 'opção mudou: a prévia sai');
+  await neg.getByText('Importar planilha').click(); await t.pg.waitForTimeout(150);
+  await neg.locator('input[name=planilha_negocios]').setInputFiles({ name: 'b.csv', mimeType: 'text/csv', buffer: Buffer.from('id;codigos;estagio;receita\nB-1;;fechado;"100,00"\n') });
+  assert.equal(await neg.locator('.negocios-confirmar').count(), 0, 'arquivo mudou: a prévia de A sai');
+  assert.equal(envios().length, antesA, 'nada de A foi enviado');
+  await neg.getByText('Importar planilha').click(); await t.pg.waitForTimeout(150);
+  assert.match(await neg.locator('.negocios-previa').textContent(), /100,00/);
+  await neg.locator('.negocios-confirmar').dblclick(); await t.pg.waitForTimeout(250);
+  assert.equal(envios().length, antesA + 1, 'B vai uma vez, mesmo com dois cliques');
+  assert.equal(envios().at(-1).corpo.negocios[0].id, 'B-1');
+  assert.equal(envios().at(-1).params.sobrescrever, undefined, 'com as opções da prévia de B');
   // a planilha declara o período completo: depois de todas as partes, numa operação à parte, e só sem recusa
   const hojeIso = await t.pg.evaluate(() => dataIso());
   const declaracoes = () => t.pedidos.filter((p) => p.corpo?.negocios_completo !== undefined).length;
