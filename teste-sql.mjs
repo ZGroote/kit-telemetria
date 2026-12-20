@@ -939,3 +939,55 @@ const tabelas = (await db.query(`select tablename from pg_tables where schemanam
 for (const t of tabelas) for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4.4.4', '9.9.9.9'])
   assert.equal((await um(`select count(*)::int n from public.${t} x where x::text like $1`, [`%${ip}%`])).n, 0, `IP ${ip} gravado em ${t}`);
 console.log('ok — banco v2 confere');
+
+// OPS-02: atualizar por cima da 2.2 não perde dado. Banco só com as migrações da 2.2, dados de uso real,
+// depois as migrações novas em ordem: contagens, relatório, campanhas, negócios e permissões continuam.
+{
+  const todas = readdirSync(PASTA).filter((f) => f.endsWith('.sql')).sort();
+  const ate22 = todas.filter((f) => f <= '20261212000000_negocios.sql'), novas = todas.filter((f) => !ate22.includes(f));
+  assert.ok(novas.includes('20261216000000_amostras_vitais.sql') && novas.length >= 8, 'migrações depois da 2.2');
+  const changelog = readFileSync(new URL('./CHANGELOG.md', import.meta.url), 'utf8');
+  const resumo22 = changelog.split('\n').find((l) => l.startsWith('**Para atualizar a partir da 2.2:**'));
+  for (const f of novas) assert.ok(resumo22.includes(f), `CHANGELOG: o resumo da atualização a partir da 2.2 não cita ${f}`);
+  const v = new PGlite();
+  await v.exec('create role anon; create role authenticated;');
+  for (const f of ate22) await v.exec(readFileSync(new URL(f, PASTA), 'utf8'));
+  const um2 = async (sql, p = []) => (await v.query(sql, p)).rows[0];
+  await v.exec(`insert into projetos (id, nome, origens, guardar_atribuicao_dias, atribuicao_desde) values ('piloto', 'Piloto', array['https://piloto.invalid'], 400, now() - interval '30 days');
+    insert into campanhas (projeto, canal, nome, utm_campaign, inicio) values ('piloto', 'social', 'Lançamento', 'lanc', current_date - 20);`);
+  const camp = (await um2(`select id from campanhas where projeto = 'piloto'`)).id;
+  for (let i = 0; i < 6; i++) {
+    const s = 'pilsessao' + i, quando = `now() - interval '${i + 1} days'`;
+    await v.exec(`insert into eventos (projeto, sessao, pv, tipo, caminho, dados, visitante, criado) values
+      ('piloto','${s}','pv${s}','view','/','{"fonte":"instagram","meio":"social","campanha":"lanc","disp":"celular"}','vis${i}', ${quando}),
+      ('piloto','${s}','pv${s}','tempo','/','{"ativo_s":40,"lcp":1800}','vis${i}', ${quando})`);
+    if (i < 2) await v.exec(`insert into eventos (projeto, sessao, pv, tipo, caminho, dados, visitante, criado) values ('piloto','${s}','pv${s}','goal','/','{"nome":"whatsapp"}','vis${i}', ${quando})`);
+  }
+  await v.exec(`insert into investimentos (projeto, campanha, inicio, fim, valor, lancado_por, chave) values ('piloto', ${camp}, current_date - 10, current_date - 1, 500, 'teste', 'inv-1');
+    insert into negocios (projeto, id, estagio, data, receita) values ('piloto', 'N1', 'fechado', current_date - 2, 1500);
+    insert into negocios_codigos (projeto, negocio, sessao, data, fonte, meio, campanha) values ('piloto', 'N1', 'pilsessao0', current_date - 2, 'instagram', 'social', 'lanc');`);
+  const tabelas22 = (await v.query(`select tablename from pg_tables where schemaname = 'public' order by 1`)).rows.map((t) => t.tablename);
+  const contar = async () => Object.fromEntries(await Promise.all(tabelas22.filter((t) => t !== 'sais').map(async (t) => [t, (await um2(`select count(*)::int n from public.${t}`)).n])));
+  const relV = async () => (await um2(`select relatorio('piloto', now() - interval '30 days', now() + interval '1 minute', null, null, null) r`)).r.resumo;
+  const campV = async () => (await um2(`select campanhas_periodo('piloto', current_date - 29, current_date) x`)).x;
+  const antes = { linhas: await contar(), rel: await relV(), camp: await campV(), proj: (await um2(`select to_jsonb(p) - 'criado' j from projetos p where id = 'piloto'`)).j };
+  for (const f of novas) await v.exec(readFileSync(new URL(f, PASTA), 'utf8'));
+  assert.deepEqual(await contar(), antes.linhas, 'nenhuma linha some na atualização');
+  const depois = await relV();
+  for (const k of ['sessoes', 'visualizacoes', 'visitantes', 'conversoes']) assert.equal(depois[k], antes.rel[k], `relatório: ${k}`);
+  const porCampanha = (x) => Object.fromEntries((x.campanhas ?? []).map((l) => [l.campanha, l.visitas]));
+  assert.deepEqual(porCampanha(antes.camp), { [camp]: 6 });
+  assert.deepEqual(porCampanha(await campV()), porCampanha(antes.camp), 'campanhas: visitas por campanha');
+  const proj = (await um2(`select to_jsonb(p) j from projetos p where id = 'piloto'`)).j;
+  for (const [k, val] of Object.entries(antes.proj)) assert.deepEqual(proj[k], val, `projetos.${k} preservado`);
+  // permissões: nenhuma função fica aberta para anon/authenticated, fora fuso() e fonte_de() (puras: não leem tabela)
+  const abertas = (await v.query(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'))
+    order by 1`)).rows.map((r) => r.proname);
+  assert.deepEqual(abertas, ['fonte_de', 'fuso'], 'funções abertas para anon/authenticated: ' + abertas.join(', '));
+  const rls = (await v.query(`select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r' and not c.relrowsecurity`)).rows.map((r) => r.relname);
+  assert.deepEqual(rls, [], 'tabelas sem RLS: ' + rls.join(', '));
+  await v.close();
+  console.log(`ok — atualização da 2.2 (${novas.length} migrações) preserva linhas, relatório, campanhas, permissões e RLS`);
+}

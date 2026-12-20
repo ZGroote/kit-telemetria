@@ -11,7 +11,7 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 
 ## Não lançado
 
-**Para atualizar a partir da 2.2:** [migração] `20261213000000_alertas_campanhas.sql`, `20261214000000_anuncios.sql`, `20261215000000_serie_anterior.sql`, `20261216000000_amostras_vitais.sql`, `20261217000000_cobertura_gasto.sql`, `20261218000000_identidade_campanha.sql`, `20261219000000_entrada_e_metas.sql` e `20261220000000_funil_e_mapa.sql` · [funções] `coletar` e `relatorio` · [JS] `painel/index.html`.
+**Para atualizar a partir da 2.2:** [migração] `20261213000000_alertas_campanhas.sql`, `20261214000000_anuncios.sql`, `20261215000000_serie_anterior.sql`, `20261216000000_amostras_vitais.sql`, `20261217000000_cobertura_gasto.sql`, `20261218000000_identidade_campanha.sql`, `20261219000000_entrada_e_metas.sql` e `20261220000000_funil_e_mapa.sql` · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
 
 ### Adicionado
 - [JS: `painel/index.html`] Aba **Meu painel** (`#painel`): monte o próprio painel com cartões (indicador com objetivo, evolução diária, ranking, funil por alcance, fórmula de dois indicadores, pontos de atenção, aparelhos, receita atribuída e nota), arraste ou setas para reorganizar, temas, marca, logotipo e capa. Até 12 painéis por projeto, salvos neste navegador; exporta e importa layout em JSON (validado: lista de cartões, nunca código; sem chaves nem medições). Modelos de loja, serviços e imobiliária em `modelos/`; guia em `docs/EDITOR.md`. ROAS e custo por ganho são os do servidor, e a fórmula não os recria. A demonstração guarda as preferências à parte dos projetos conectados.
