@@ -65,7 +65,9 @@ tr.queda td{color:var(--ruim);font-weight:600}
 .sugestoes{margin:0 0 12px;padding-inline-start:20px}
 .sugestoes li{margin-bottom:4px}
 .mais{display:inline-block;margin-top:8px;color:var(--cor);font-size:14px}
-#entrar{max-width:420px;margin:60px auto;padding:0 16px;display:grid;gap:10px}
+#entrar{max-width:420px;margin:60px auto;padding:0 16px;display:grid;gap:10px}#entrar label:not(.lembrar){display:grid;gap:4px}#entrar label.lembrar{display:flex;gap:8px;align-items:center}
+body.sem-conexao :is(#projeto,#dias,#custom,#filtros){display:none!important}
+.so-leitura{font-size:12px;border:1px solid var(--linha);border-radius:999px;padding:2px 8px;color:var(--mut)}
 #relatorio{display:contents}
 #configuracoes form{display:grid;gap:14px;margin-top:12px}
 #configuracoes fieldset{min-width:0;margin:0;border:1px solid var(--linha);border-radius:8px}
@@ -425,6 +427,7 @@ b.e-valor{display:block;font-size:clamp(24px,12cqi,36px);line-height:1.1;font-we
 <body>
 <header>
   <h1 id="titulo-painel">Telemetria</h1>
+  <span id="selo-leitura" class="so-leitura" hidden title="Esta chave só consulta: nada é gravado no servidor">Somente leitura</span>
   <select id="projeto" aria-label="Projeto"></select>
   <select id="dias" aria-label="Período">
     <option value="1">Últimas 24 h</option><option value="7">7 dias</option>
@@ -443,16 +446,20 @@ b.e-valor{display:block;font-size:clamp(24px,12cqi,36px);line-height:1.1;font-we
   <details id="menu"><summary aria-label="Mais opções" title="Mais opções">⋮</summary><div class="gaveta">
     <select id="idioma-painel" aria-label="Idioma"><option value="pt">PT</option><option value="en">EN</option></select>
     <button id="atualizar">Atualizar</button>
+    <button id="sair" type="button">Sair e esquecer a chave</button>
   </div></details>
 </header>
 <div id="demo" hidden>Modo demonstração: dados inventados de um site fictício (exemplo.com.br). <a href="https://github.com/ZGroote/kit-telemetria#começo-rápido" target="_blank" rel="noopener">Instale no seu site em 15 minutos</a></div>
 <nav id="abas" aria-label="Partes do painel" hidden></nav>
 <form id="entrar" hidden>
   <p id="entrar-texto">Cole a chave do relatório (fica salva só neste navegador).</p>
-  <input id="servidor" placeholder="https://SEU-ID.supabase.co" aria-label="Endereço do projeto Supabase" autocomplete="url" hidden>
-  <input id="chave" type="password" autocomplete="off" required aria-label="Chave do relatório">
-  <button>Entrar</button>
+  <label id="rotulo-servidor" hidden><span>Endereço do projeto</span>
+    <input id="servidor" placeholder="https://SEU-ID.supabase.co" autocomplete="url"></label>
+  <label><span id="rotulo-chave">Chave do relatório</span> <input id="chave" type="password" autocomplete="off" required></label>
+  <label class="lembrar"><input id="lembrar" type="checkbox" checked> <span id="rotulo-lembrar">Lembrar neste dispositivo</span></label>
+  <button>Conectar</button>
   <a class="e-demo" href="?demo&amp;idioma=pt#painel">Experimentar com dados fictícios</a>
+  <a id="link-instalar" href="https://github.com/ZGroote/kit-telemetria#começo-rápido" target="_blank" rel="noopener">Ainda não instalou? Instalar no meu site</a>
 </form>
 <main id="main"></main>
 <script>
@@ -468,7 +475,14 @@ const apiDe = (v) => { v = v.trim().replace(/\/+$/, '');
   return !v ? '' : !/^https?:\/\//.test(v) ? `https://${v}.supabase.co/functions/v1/relatorio`
     : /\/relatorio$/.test(v) ? v : v + '/functions/v1/relatorio'; };
 let API = PERGUNTAR ? apiDe(ler('tel-servidor') || '') : API_FIXA;
-let chave = ler('tel-chave') || '';
+// "Lembrar neste dispositivo" desmarcado: a chave fica só nesta aba (sessionStorage) e some ao fechar
+const chaveDaAba = () => { try { return sessionStorage.getItem('tel-chave'); } catch (e) { return null; } };
+let chave = ler('tel-chave') || chaveDaAba() || '';
+function guardarChave(k, lembrar) {
+  try { sessionStorage.removeItem('tel-chave'); localStorage.removeItem((DEMO ? 'demo:' : '') + 'tel-chave'); } catch (e) {}
+  if (!k) return;
+  if (lembrar) gravar('tel-chave', k); else try { sessionStorage.setItem('tel-chave', k); } catch (e) {}
+}
 let CHAVE_TIPO = 'completa';   // "leitura" quando o servidor diz (x-chave-tipo); servidor anterior não diz: completa
 
 let prefs = {}; try { prefs = JSON.parse(ler('tel-prefs')) || {}; } catch (e) {}
@@ -815,11 +829,12 @@ function qsCampanhas(projeto, per) {
   return `?projeto=${encodeURIComponent(projeto)}&campanhas=1&${per}&visao=${visaoCamp}&toque=${toqueCamp}`;
 }
 async function pedirRede(qs, opcoes) {
-  const r = await fetch(`${API}${qs}`, { ...opcoes, headers: { 'x-chave': chave, ...(EN ? { 'x-idioma': 'en' } : {}), ...opcoes.headers } }).catch((e) => {
-    if (PERGUNTAR) { mostrarEntrar(T('Não consegui falar com esse endereço. Confira o endereço do projeto.', 'Could not reach this address. Check the project URL.')); throw new Error('chave'); }
-    throw e;
+  // rede indisponível ou endereço errado (nada respondeu) ≠ chave incorreta (401) ≠ sem permissão (403, mensagem do servidor)
+  const r = await fetch(`${API}${qs}`, { ...opcoes, headers: { 'x-chave': chave, ...(EN ? { 'x-idioma': 'en' } : {}), ...opcoes.headers } }).catch(() => {
+    if (PERGUNTAR && $('abas').hidden) { mostrarEntrar(T('Não consegui falar com esse endereço: confira o endereço do projeto e a internet.', 'Could not reach this address: check the project URL and your connection.')); throw new Error('chave'); }
+    throw new Error(T('sem conexão com o servidor (internet fora do ar ou servidor parado). Tente "Atualizar" daqui a pouco.', 'no connection to the server (offline or server down). Try "Refresh" in a moment.'));
   });
-  if (r.status === 401) { try { localStorage.removeItem('tel-chave'); } catch (e) {} chave = ''; mostrarEntrar(T('Chave inválida.', 'Invalid key.')); throw new Error('chave'); }
+  if (r.status === 401) { guardarChave('', false); chave = ''; mostrarEntrar(T('Chave incorreta: confira se copiou a chave inteira.', 'Incorrect key: check that you copied the whole key.')); throw new Error('chave'); }
   if (!r.ok) {
     const erro = await r.json().catch(() => null);
     throw Object.assign(new Error(erro?.erro || 'HTTP ' + r.status), { status: r.status });
@@ -833,10 +848,11 @@ async function pedirRede(qs, opcoes) {
 function mostrarEntrar(aviso) {
   Estudio.ativar(false);
   $('entrar').hidden = false;
+  document.body.classList.add('sem-conexao');
   $('entrar-texto').textContent = (aviso ? aviso + ' ' : '') + (PERGUNTAR
-    ? T('Informe o endereço do seu projeto Supabase e a chave do relatório (ficam salvos só neste navegador).', 'Enter your Supabase project URL and report key (saved only in this browser).')
-    : T('Cole a chave do relatório (fica salva só neste navegador).', 'Paste the report key (saved only in this browser).'));
-  $('servidor').hidden = !PERGUNTAR; $('servidor').required = PERGUNTAR;
+    ? T('Informe o endereço do seu projeto Supabase e a chave do relatório.', 'Enter your Supabase project URL and report key.')
+    : T('Cole a chave do relatório.', 'Paste the report key.'));
+  $('rotulo-servidor').hidden = !PERGUNTAR; $('servidor').required = PERGUNTAR;
   if (PERGUNTAR && !$('servidor').value) $('servidor').value = ler('tel-servidor') || '';
   fecharConfig();
   botaoConfig.disabled = true;
@@ -845,7 +861,8 @@ function mostrarEntrar(aviso) {
   relatorio.replaceChildren();
 }
 $('entrar').onsubmit = (e) => {
-  e.preventDefault(); chave = $('chave').value.trim(); gravar('tel-chave', chave);
+  e.preventDefault(); chave = $('chave').value.trim(); guardarChave(chave, $('lembrar').checked);
+
   if (PERGUNTAR) { gravar('tel-servidor', $('servidor').value.trim()); API = apiDe($('servidor').value); }
   $('entrar').hidden = true; iniciar().catch(erroTela);
 };
@@ -865,16 +882,24 @@ function traduzirEstrutura() {
   $('f-caminho').setAttribute('aria-label', T('Página', 'Page')); $('f-fonte').setAttribute('aria-label', T('Fonte', 'Source'));
   $('f-disp').setAttribute('aria-label', T('Dispositivo', 'Device'));
   $('atualizar').textContent = T('Atualizar', 'Refresh');
+  $('sair').textContent = T('Sair e esquecer a chave', 'Sign out and forget the key');
+  $('selo-leitura').textContent = T('Somente leitura', 'Read-only');
+  $('selo-leitura').title = T('Esta chave só consulta: nada é gravado no servidor', 'This key can only view: nothing is saved on the server');
+  $('rotulo-servidor').firstElementChild.textContent = T('Endereço do projeto', 'Project URL');
+  $('rotulo-chave').textContent = T('Chave do relatório', 'Report key');
+  $('rotulo-lembrar').textContent = T('Lembrar neste dispositivo', 'Remember on this device');
+  $('entrar').querySelector('button').textContent = T('Conectar', 'Connect');
+  $('link-instalar').textContent = T('Ainda não instalou? Instalar no meu site', 'Not installed yet? Install on my site');
+
   for (const a of ['aria-label', 'title']) $('menu').firstElementChild.setAttribute(a, T('Mais opções', 'More options'));
   $('abas').setAttribute('aria-label', T('Partes do painel', 'Dashboard sections'));
   $('demo').firstChild.textContent = T('Modo demonstração: dados inventados de um site fictício (exemplo.com.br). ', 'Demo mode: fictional data from a sample website (example.com). ');
   $('demo').querySelector('a').textContent = T('Instale no seu site em 15 minutos', 'Install on your site in 15 minutes');
   $('demo').querySelector('a').href = 'https://github.com/ZGroote/kit-telemetria#quick-start';
-  $('entrar-texto').textContent = T('Cole a chave do relatório (fica salva só neste navegador).', 'Paste the report key (saved only in this browser).');
+  $('entrar-texto').textContent = T('Cole a chave do relatório.', 'Paste the report key.');
   $('servidor').placeholder = T('https://SEU-ID.supabase.co', 'https://YOUR-ID.supabase.co');
   $('servidor').setAttribute('aria-label', T('Endereço do projeto Supabase', 'Supabase project URL'));
   $('chave').setAttribute('aria-label', T('Chave do relatório', 'Report key'));
-  $('entrar').querySelector('button').textContent = T('Entrar', 'Sign in');
 }
 traduzirEstrutura();
 if (EN) { const link = document.querySelector('.e-demo'); link.textContent='Try with sample data'; link.href='?demo&idioma=en#painel'; }
@@ -914,10 +939,19 @@ async function iniciar() {
   if ((!chave || !API) && !DEMO) return mostrarEntrar();
   const d = $('dias').value;
   const projetos = await pedir(`?dias=${d === 'p' ? 365 : d}`);
+  document.body.classList.remove('sem-conexao');
+  // chave de leitura: sem Configurações nem gravações (o servidor barra de qualquer jeito); Meu painel continua local
+  const soLeitura = CHAVE_TIPO === 'leitura';
+  document.body.classList.toggle('chave-leitura', soLeitura);
+  $('selo-leitura').hidden = !soLeitura;
+  botaoConfig.hidden = soLeitura;
   botaoConfig.disabled = !projetos.length;
   if (!projetos.length) {
     fecharConfig();
-    return relatorio.replaceChildren(h('p', { className: 'vazio' }, 'Nenhum projeto ainda.'));
+    return relatorio.replaceChildren(h('div', { className: 'vazio-projeto' },
+      h('p', { className: 'vazio' }, soLeitura ? T('Esta chave não dá acesso a nenhum projeto. Peça a quem instalou uma chave do seu projeto.', 'This key does not give access to any project. Ask whoever installed it for a key to your project.')
+        : T('Nenhum site cadastrado nesta instalação ainda.', 'No site registered in this installation yet.')),
+      !soLeitura && h('a', { className: 'botao', href: 'https://github.com/ZGroote/kit-telemetria#4-cadastrar-um-site', target: '_blank', rel: 'noopener' }, T('Cadastrar site', 'Register a site'))));
   }
   // ?projeto=… vem do link de um alerta
   const atual = $('projeto').value || new URLSearchParams(location.search).get('projeto') || prefs.projeto;
@@ -1492,6 +1526,10 @@ async function carregar() {
           : cfg.estrito ? T('privacidade máxima (estrito): anônimo, sem cookie e sem IP, sem fuso horário e sem qualidade da rede, só a língua do navegador. Fuso e rede ficam vazios no painel.', 'maximum privacy (strict): anonymous, no cookies or IP, no time zone or network quality, and browser language only. Time zone and network fields are blank in the dashboard.')
           : T('anônimo: sem cookie e sem IP; a mesma pessoa em dias diferentes conta de novo.', 'anonymous: no cookies or IP; the same person is counted again on different days.'),
         desligado.length ? T(` Desligado: ${desligado.join(', ')}.`, ` Off: ${desligado.join(', ')}.`) : ''),
+      // projeto sem nenhuma visita no período: não é "deu zero", é provavelmente instalação ou período (UX-04)
+      N(s.sessoes) !== 0 || ['campanhas', 'painel'].includes(aba) ? '' : h('p', { className: 'aviso sem-atividade', role: 'note' },
+        T('Nenhuma visita registrada neste período. Se o site acabou de ser instalado, abra uma página dele e clique em "Atualizar"; se continuar vazio, confira se o script está na página e se o endereço do site está nos domínios permitidos (Configurações). Ou escolha um período maior.',
+          'No visits recorded in this period. If the site was just installed, open one of its pages and click "Refresh"; if it stays empty, check that the script is on the page and that the site address is in the allowed domains (Settings). Or choose a longer period.')),
       ...(feitas[aba] ??= abas[aba]().flat()));
     irAoAlvo();
   };
@@ -2333,7 +2371,9 @@ function abaCampanhas(projeto, per, n, feitas) {
     if (painelConfig.hidden) await abrirConfig();
     $('atribuicao')?.scrollIntoView();
   };
-  const linkConfig = (txt) => h('button', { type: 'button', className: 'link', onclick: abrirAtrib }, txt);
+  // chave de leitura não abre Configurações: o nome fica como texto
+  const linkConfig = (txt) => CHAVE_TIPO === 'leitura' ? h('strong', null, txt) : h('button', { type: 'button', className: 'link', onclick: abrirAtrib }, txt);
+
   // período personalizado em datas puras (dias de São Paulo), não na meia-noite do fuso do navegador
   let perCamp = per;
   if ($('dias').value === 'p') {
@@ -3391,6 +3431,7 @@ $('desde').onchange = $('ate').onchange = carregar;
 for (const f of FILTROS) $('f-' + f).onchange = carregar;
 $('projeto').onchange = () => { zerarFiltros(); if (!painelConfig.hidden) abrirConfig(); carregar(); };
 $('atualizar').onclick = () => iniciar().catch(erroTela);
+$('sair').onclick = () => { guardarChave('', false); chave = ''; $('chave').value = ''; $('menu').open = false; mostrarEntrar(T('Chave esquecida neste navegador.', 'Key forgotten on this browser.')); };
 
 // Meu painel: editor de layouts sobre o mesmo relatório. Um layout é uma lista de cartões validada, nunca código.
 const Estudio = (() => {

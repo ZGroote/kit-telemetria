@@ -230,7 +230,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   const t = await abrir();
   await entrar(t.pg, 'abc123', 'errada');
   assert.ok(await t.pg.isVisible('#entrar'));
-  assert.match(await t.pg.textContent('#entrar-texto'), /Chave inválida/);
+  assert.match(await t.pg.textContent('#entrar-texto'), /Chave incorreta/);
   await entrar(t.pg);
   assert.ok(await t.pg.isHidden('#entrar'));
   assert.equal(t.ultimo().chave, 'k1');
@@ -1793,7 +1793,36 @@ for (const largura of [390, 1280]) {
   assert.match(await t.pg.locator('#atribuicao .atrib-investimentos').textContent(), /Gasto puxado\..*|Meta Ads: 3 campanhas com gasto, 1 lançamentos/s);
   await t.c.close();
 }
+// UX-04/05: entrada com rótulos, "Lembrar neste dispositivo", sair e esquecer, chave de leitura e projeto sem visitas
+{
+  let t = await abrir();
+  assert.ok(await t.pg.isVisible('#entrar'));
+  assert.deepEqual(await t.pg.locator('#entrar label > span').allTextContents(), ['Endereço do projeto', 'Chave do relatório', 'Lembrar neste dispositivo']);
+  assert.equal(await t.pg.locator('#entrar button').textContent(), 'Conectar');
+  assert.ok(await t.pg.isHidden('#filtros') && await t.pg.isHidden('#dias'), 'filtros só depois de conectar');
+  await t.pg.uncheck('#lembrar'); await entrar(t.pg);
+  assert.ok(await t.pg.isVisible('#filtros'));
+  assert.deepEqual(await t.pg.evaluate(() => [localStorage.getItem('tel-chave'), sessionStorage.getItem('tel-chave')]), [null, 'k1'], 'sem lembrar: só nesta aba');
+  await t.pg.click('#sair'); await t.pg.waitForTimeout(150);   // no computador o menu fica aberto na barra
+  assert.ok(await t.pg.isVisible('#entrar'));
+  assert.match(await t.pg.textContent('#entrar-texto'), /Chave esquecida neste navegador/);
+  assert.deepEqual(await t.pg.evaluate(() => [localStorage.getItem('tel-chave'), sessionStorage.getItem('tel-chave')]), [null, null]);
+  await t.c.close();
+  // chave de leitura: selo, sem Configurações; Meu painel continua (local)
+  t = await abrir({ chaveTipo: 'leitura' }); await entrar(t.pg);
+  assert.ok(await t.pg.isVisible('#selo-leitura'));
+  assert.equal(await t.pg.locator('header button:text-is("Configurações")').count() && await t.pg.isVisible('header button:text-is("Configurações")'), false, 'sem Configurações');
+  await aba(t.pg, 'Campanhas'); await t.pg.waitForTimeout(250);
+  assert.equal(await t.pg.locator('section.campanhas-roi button.link').count(), 0, 'nenhum atalho para Configurações');
+  await t.c.close();
+  // projeto sem nenhuma visita no período
+  const salvo = REL.resumo; REL.resumo = { ...REL.resumo, sessoes: 0 };
+  t = await abrir(); await entrar(t.pg);
+  assert.match(await t.pg.locator('.sem-atividade').textContent(), /Nenhuma visita registrada neste período/);
+  REL.resumo = salvo; await t.c.close();
+}
 // Chave de leitura num servidor anterior ao &mapa: o 403 do parâmetro não derruba o painel (pede como antes)
+
 {
   const t = await abrir({ leituraAntiga: true });
   await entrar(t.pg); await t.pg.waitForTimeout(300);
