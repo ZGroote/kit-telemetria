@@ -902,8 +902,8 @@ for (const largura of [390, 1280]) {
   const t = await abrir();
   await entrar(t.pg); await aba(t.pg, 'Saúde do site');
   const hs = await t.pg.$$eval('#relatorio h2', (xs) => xs.map((x) => x.textContent));
-  assert.deepEqual(hs.slice(0, 2), ['Velocidade (Web Vitals)', 'Páginas que mais precisam de atenção'], 'logo depois dos indicadores');
-  const vitSec = t.pg.locator('#relatorio section').nth(0);
+  assert.deepEqual(hs.slice(0, 3), ['Resumo da saúde', 'Velocidade (Web Vitals)', 'Páginas que mais precisam de atenção'], 'logo depois dos indicadores');
+  const vitSec = t.pg.locator('#relatorio section').nth(1);
   assert.equal(await vitSec.locator('.ql-faixas').count(), 3);
   assert.equal(await vitSec.locator('.ql-pino').count(), 3);
   assert.deepEqual(await vitSec.locator('.card').nth(0).locator('.ql-limites i').allTextContents(), ['2,5 s', '4 s']);
@@ -912,7 +912,7 @@ for (const largura of [390, 1280]) {
   assert.deepEqual(await vitSec.locator('.card > small').allTextContents(),
     ['◐ precisa melhorar', '5.120 medições', '◐ precisa melhorar', '1.840 medições', '✓ bom', '5.010 medições'], 'cada indicador com a sua base');
   // Páginas que mais precisam de atenção: só fora do bom, pior primeiro, com colorir() (ícone + classe)
-  const atSec = t.pg.locator('#relatorio section').nth(1);
+  const atSec = t.pg.locator('#relatorio section').nth(2);
   const caminhos = await atSec.locator('tbody tr td:first-child').allTextContents();
   assert.deepEqual(caminhos, ['/produtos/camiseta-basica', '/produtos'], 'só fora do bom e a pior primeiro');
   assert.match(await atSec.locator('tbody tr').nth(0).textContent(), /✕ 4,3 s.*✕ 540 ms.*✕ 0,31/);
@@ -933,23 +933,23 @@ for (const largura of [390, 1280]) {
   REL.vitals = { lcp_p75_ms: 9500, inp_p75_ms: 180, cls_p75: 0.05, amostras: 12 };
   REL.paginas = REL.paginas.map((p) => ({ ...p, lcp_p75_ms: 1800, inp_p75_ms: 100, cls_p75: 0.02 }));
   const t2 = await abrir(); await entrar(t2.pg); await aba(t2.pg, 'Saúde do site');
-  const card0 = t2.pg.locator('#relatorio section').nth(0).locator('.card').first();
+  const card0 = t2.pg.locator('#relatorio section').nth(1).locator('.card').first();
   assert.match(await card0.textContent(), /✕ ruim.*pista: menos de 30 amostras/);
   const preso = await card0.evaluate((c) => {
     const barra = c.querySelector('.ql-barra').getBoundingClientRect(), pino = c.querySelector('.ql-pino').getBoundingClientRect();
     return pino.right <= barra.right + 0.5 && pino.right >= barra.right - 2;
   });
   assert.ok(preso, 'marcador preso ao fim da régua quando o valor passa');
-  assert.match(await t2.pg.locator('#relatorio section').nth(1).textContent(), /Todas as páginas medidas estão na faixa boa/);
+  assert.match(await t2.pg.locator('#relatorio section').nth(2).textContent(), /Todas as páginas medidas estão na faixa boa/);
   await t2.c.close();
 
   // coleta de velocidade desligada: "coleta desligada" em vez de "sem dados"
   REL.config = { velocidade: false };
   REL.vitals = { lcp_p75_ms: null, inp_p75_ms: null, cls_p75: null, amostras: 0 };
   const t3 = await abrir(); await entrar(t3.pg); await aba(t3.pg, 'Saúde do site');
-  const txtsOff = await t3.pg.locator('#relatorio section').nth(0).locator('.card > small').allTextContents();
+  const txtsOff = await t3.pg.locator('#relatorio section').nth(1).locator('.card > small').allTextContents();
   assert.deepEqual(txtsOff, ['coleta desligada', 'coleta desligada', 'coleta desligada']);
-  assert.ok(!(await t3.pg.locator('#relatorio section').nth(0).textContent()).includes('sem dados'));
+  assert.ok(!(await t3.pg.locator('#relatorio section').nth(1).textContent()).includes('sem dados'));
   await t3.c.close();
   REL.config = salvoC;
 
@@ -960,10 +960,10 @@ for (const largura of [390, 1280]) {
     { caminho: '/so-toque', visualizacoes: 500, sessoes: 400, lcp_p75_ms: 1500, inp_p75_ms: 900, cls_p75: 0.02, amostras_lcp: 450, amostras_inp: 3, amostras_cls: 440 },
     { caminho: '/lenta', visualizacoes: 300, sessoes: 250, lcp_p75_ms: 3000, inp_p75_ms: 150, cls_p75: 0.02, amostras_lcp: 200, amostras_inp: 90, amostras_cls: 200 }];
   const t4 = await abrir(); await entrar(t4.pg); await aba(t4.pg, 'Saúde do site');
-  const cards4 = t4.pg.locator('#relatorio section').nth(0).locator('.card');
+  const cards4 = t4.pg.locator('#relatorio section').nth(1).locator('.card');
   assert.ok(!(await cards4.nth(0).textContent()).includes('pista'), 'LCP com 500 medições');
   assert.match(await cards4.nth(1).textContent(), /✕ ruim.*4 medições.*pista: menos de 30 amostras/, 'INP com 4 medições é pista');
-  const at4 = t4.pg.locator('#relatorio section').nth(1);
+  const at4 = t4.pg.locator('#relatorio section').nth(2);
   assert.deepEqual(await at4.locator('tbody tr td:first-child').allTextContents(), ['/lenta', '/so-toque'], 'pouca base vai para o fim');
   assert.match(await at4.locator('tbody tr').nth(1).textContent(), /✕ 900 ms · n=3/);
   assert.match(await at4.textContent(), /menos de 30 medições e vai para o fim/);
@@ -1944,7 +1944,21 @@ for (const largura of [390, 1280]) {
   assert.match(await form.textContent(), /não prova que causou/);
   await t.c.close();
 }
+// TEL-04: Saúde do site abre com a página e o sintoma em palavras; o link leva à linha exata
+{
+  const pg = await (await navegador.newContext({ locale: 'pt-BR' })).newPage();
+  await pg.goto(PAINEL + '?demo#qualidade'); await pg.waitForTimeout(400);
+  assert.equal(await pg.locator('#relatorio h2').first().textContent(), 'Resumo da saúde');
+  const itens = await pg.locator('.saude-resumo li').allTextContents();
+  assert.ok(itens.length > 0 && itens.every((x) => /demora para aparecer|responde devagar|pula enquanto carrega|erro "/.test(x)), 'sintoma em palavras');
+  assert.equal(new Set(itens.map((x) => x.split(' ')[1])).size, itens.length, 'uma linha por página');
+  assert.ok(itens.some((x) => /medições/.test(x)), 'com a base');
+  await pg.locator('.saude-resumo li a').first().click(); await pg.waitForTimeout(500);
+  assert.equal(await pg.locator('tr.alvo').count(), 1, 'destaca a linha');
+  await pg.context().close();
+}
 // Chave de leitura num servidor anterior ao &mapa: o 403 do parâmetro não derruba o painel (pede como antes)
+
 
 
 {

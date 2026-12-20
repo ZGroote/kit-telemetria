@@ -1593,7 +1593,37 @@ async function carregar() {
         return (my - mx) || (sy - sx) || (ty - tx) || ((N(y.sessoes) || 0) - (N(x.sessoes) || 0));
       });
       const temMedida = L('paginas').some((p) => [p.lcp_p75_ms, p.inp_p75_ms, p.cls_p75].some((x) => N(x) != null));
+      // TEL-04: abre pela página afetada e o sintoma em palavras; velocidade e erros da mesma página ficam juntos,
+      // e cada item leva à linha exata (tabela de páginas ou de erros)
+      const SINTOMA = {
+        lcp: [T('o conteúdo principal demora para aparecer', 'the main content takes long to appear'), ms, T('bom até 2,5 s', 'good up to 2.5 s')],
+        inp: [T('responde devagar ao toque ou clique', 'responds slowly to taps or clicks'), ms, T('bom até 200 ms', 'good up to 200 ms')],
+        cls: [T('a página pula enquanto carrega', 'the page jumps while loading'), (x) => num(x, 3), T('bom até 0,1', 'good up to 0.1')]
+      };
+      const porPagina = new Map();
+      const item = (caminho) => porPagina.get(caminho) || porPagina.set(caminho, { caminho, partes: [], pior: 'med', alvo: null }).get(caminho);
+      for (const p of atencao.slice(0, 5)) for (const [k, [c, bom, ruim]] of Object.entries(VITAL)) {
+        const val = N(p[c]); if (val == null || val <= bom) continue;
+        const it = item(p.caminho), [txt, fmt, ref] = SINTOMA[k];
+        it.partes.push(T(`${txt} (${k.toUpperCase()} ${fmt(val)} no p75, ${ref}, ${num(amostrasDe(p, k) ?? p.sessoes, 0)} medições${poucaBase(p, k) ? ', pista' : ''})`,
+          `${txt} (${k.toUpperCase()} ${fmt(val)} at p75, ${ref}, ${num(amostrasDe(p, k) ?? p.sessoes, 0)} measurements${poucaBase(p, k) ? ', a hint' : ''})`));
+        if (val > ruim && !poucaBase(p, k)) it.pior = 'ruim';
+        it.alvo ??= { titulo: T('Páginas que mais precisam de atenção', 'Pages needing attention'), sel: 'tr', chave: caminhoNome(p.caminho) };
+      }
+      for (const e of [...L('erros')].sort((x, y) => N(y.vezes) - N(x.vezes)).slice(0, 5)) {
+        const it = item(e.caminho);
+        it.partes.push(T(`erro "${String(e.mensagem).slice(0, 60)}" ${num(e.vezes, 0)} vezes`, `error "${String(e.mensagem).slice(0, 60)}" ${num(e.vezes, 0)} times`));
+        if (N(e.vezes) >= 10) it.pior = 'ruim';
+        it.alvo ??= { titulo: T('Erros no site', 'Site errors'), sel: 'tr', chave: String(e.mensagem).slice(0, 40) };
+      }
+      const resumoSaude = [...porPagina.values()].sort((x, y) => (x.pior === 'ruim' ? 0 : 1) - (y.pior === 'ruim' ? 0 : 1));
       return [
+        bloco(T('Resumo da saúde', 'Health summary'), T('Cada página com problema, em palavras, com o número que mostra. Clique para ver a linha.', 'Each page with a problem, in plain words, with the number behind it. Click to see the row.'),
+          resumoSaude.length ? h('ul', { className: 'atencao saude-resumo' }, resumoSaude.map((it) => h('li', { className: 'atencao-' + it.pior },
+            h('strong', null, h('span', { className: it.pior, title: FAIXA_TXT[it.pior] }, FAIXA_ICONE[it.pior] + ' '), caminhoNome(it.caminho)),
+            h('span', null, it.partes.join('; ') + '. ',
+              h('a', { href: '#qualidade', onclick: (ev) => { ev.preventDefault(); alvo = { ...it.alvo, tentativas: 0 }; irAoAlvo(); } }, T('Ver a linha →', 'See the row →'))))))
+            : h('p', { className: 'vazio' }, temMedida || L('erros').length ? T('Nenhuma página com problema medido no período.', 'No page with a measured problem in this period.') : T('Nada medido ainda.', 'Nothing measured yet.'))),
         bloco(T('Velocidade (Web Vitals)', 'Performance (Web Vitals)'), T(`p75: 75% das visitas medidas ficam neste valor ou melhor. Cada indicador tem a sua base (o INP só existe quando a pessoa toca ou clica); com menos de ${BASE} medições é pista. LCP: bom até 2,5 s. INP: bom até 200 ms. CLS: bom até 0,1.`, `p75: 75% of measured visits are at or below this value. Each metric has its own base (INP only exists when the visitor taps or clicks); under ${BASE} measurements it is a hint. LCP: good up to 2.5 s. INP: good up to 200 ms. CLS: good up to 0.1.`),
           h('div', { className: 'cards' },
             vit(T('LCP (conteúdo principal aparece)', 'LCP (main content rendered)'), v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000, 'lcp'),
