@@ -28,6 +28,8 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 
 - [migração] [JS: `painel/index.html`] O painel mostra o **Último evento recebido** do projeto, mesmo fora do período escolhido: separa "a coleta chega" de "não houve visita neste período". Começo rápido (português e inglês) com o cadastro dos endereços do site, a conferência da primeira visita e os próximos passos (meta, primeiro link, negócio fictício em projeto separado).
 
+- `examples/monitorar`: avisa também quando nenhum site manda nada há mais de 24 horas (coleta parada: alertas e importação de gasto param junto), mesmo com sites de pouca visita, e diz o último evento de cada site silencioso. README, seção 9: rotina de operação com os quatro sinais (último evento, monitor externo, sincronização do gasto e dias não conferidos).
+
 ### Mudado
 - [funções] [JS: `painel/index.html`] Entrada com rótulos visíveis (endereço e chave), Conectar, demonstração e instalar; "Lembrar neste dispositivo" (desmarcado, a chave fica só na aba) e "Sair e esquecer a chave". Erros separados: sem conexão, chave incorreta, sem permissão, nenhum site cadastrado (com "Cadastrar site") e nenhuma visita no período. Com chave de leitura, o painel mostra "Somente leitura" e esconde Configurações (o relatório passa a mandar `x-chave-tipo` e a aceitar `mapa` dessa chave; o painel novo continua abrindo num servidor anterior).
 - [JS: `painel/index.html`] Abas renomeadas e reordenadas: Visão geral, Campanhas, Conversão, Audiência, Páginas, Saúde do site, Mapa de calor e Meu painel. Os endereços antigos (`#essencial`, `#origem`, `#conteudo`, `#qualidade`) continuam. No celular, barra fixa embaixo com Início, Campanhas, Conversão e Mais; voltar a uma aba devolve a rolagem em que ela estava.

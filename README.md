@@ -893,6 +893,8 @@ Os alertas acima rodam dentro da coleta: se a coleta parar, eles param junto. Pa
 GitHub Actions confere o sistema **de fora**, a cada 6 horas, de graça, sem servidor:
 
 - a coleta e o relatório respondem (pega função quebrada, projeto do Supabase pausado e chave trocada);
+- nenhum evento chegou de nenhum site há mais de 24 horas (coleta parada: os alertas e a importação de gasto, que
+  rodam dentro da coleta, param junto e não conseguem avisar sozinhos);
 - nenhum site que costuma ter visitas ficou em silêncio (pega script tirado do site por engano ou coleta recusando).
   Só alarma quando a semana anterior prometia pelo menos 5 visitas na janela de 24 horas; site com pouca visita não
   dispara à toa.
@@ -1014,6 +1016,15 @@ jurídico do site.
 ---
 
 ## 9. Manutenção
+
+**Rotina de operação.** Quatro sinais diferentes, cada um no seu lugar:
+- **último evento recebido** (topo do relatório): a coleta está chegando, mesmo num período sem visita;
+- **monitor externo** ([Monitorar o próprio sistema](#monitorar-o-próprio-sistema-opcional)): avisa por e-mail quando
+  a coleta, o relatório ou todos os sites param. Ligue-o em toda instalação em uso: é o único sinal que não depende
+  da própria coleta;
+- **sincronização do gasto** (aba Campanhas): a última tentativa, o último sucesso e quantas falhas seguidas;
+- **dias de gasto ainda não conferidos** (aba Campanhas): enquanto houver algum no período, o retorno e o custo por
+  negócio ficam suspensos.
 
 **Limpeza automática.** Uma vez por dia (na primeira visita do dia), o kit apaga os eventos mais antigos que
 `guardar_dias` de cada projeto (padrão 400 dias). Para mudar: Configurações → Guardar dados por.

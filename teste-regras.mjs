@@ -457,6 +457,13 @@ assert.match(R.mensagemAlertas('loja', [{ regra: 'lcp', chave: '/', caminho: '/'
   const antes = [{ id: 'loja', nome: 'Loja', sessoes: 40 }, { id: 'blog', sessoes: 20 }, { id: 'teste', sessoes: 99 }, { id: 'ok', sessoes: 50 }];
   assert.deepEqual(silenciosos(agora, antes, 24).map((p) => p.id), ['loja'], '40 por semana ≈ 5,7 por dia: zero é estranho; 20 não');
   assert.deepEqual(silenciosos(agora, antes, 48).map((p) => p.id), ['loja', 'blog'], 'janela maior, mais sites contam');
+  // silêncio total: vale para site de pouca visita; servidor anterior (sem "ultimo") e instalação nova não alarmam
+  const { silencioTotal } = await import('./examples/monitorar/monitorar.mjs');
+  const T0 = Date.parse('2026-12-20T12:00:00Z'), h = (n) => new Date(T0 - n * 36e5).toISOString();
+  assert.equal(silencioTotal([{ id: 'a', ultimo: h(30) }, { id: 'b', ultimo: h(26) }, { id: 'teste', ultimo: h(1) }], 24, T0)?.toISOString(), h(26), 'tudo parado há 26 h');
+  assert.equal(silencioTotal([{ id: 'a', ultimo: h(30) }, { id: 'b', ultimo: h(2) }], 24, T0), null, 'um site ainda manda');
+  assert.equal(silencioTotal([{ id: 'a', ultimo: null }], 24, T0), null, 'instalação que nunca recebeu nada');
+  assert.equal(silencioTotal([{ id: 'a', sessoes: 0 }], 24, T0), null, 'servidor anterior');
   const { spawnSync } = await import('node:child_process');
   const r = spawnSync(process.execPath, ['examples/monitorar/monitorar.mjs'], { env: { ...process.env, TEL_URL: 'http://127.0.0.1:9', TEL_CHAVE: 'x', TEL_WEBHOOK: '' }, encoding: 'utf8' });
   assert.equal(r.status, 1, 'servidor fora do ar: falha (e o GitHub avisa)');

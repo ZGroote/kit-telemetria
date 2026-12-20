@@ -1,6 +1,7 @@
 // Vigia o próprio sistema de telemetria. Roda sozinho no GitHub Actions (monitorar.yml, ao lado) e falha
 // (o GitHub manda e-mail) quando: a coleta ou o relatório não respondem (função quebrada, projeto pausado, chave
-// trocada) ou um site que costuma ter visitas ficou em silêncio (script removido do site, bloqueio, coleta recusando).
+// trocada), nenhum site manda nada há mais de TEL_HORAS (coleta parada: alertas e importações param junto) ou um site
+// que costuma ter visitas ficou em silêncio (script removido do site, bloqueio, coleta recusando).
 // Variáveis: TEL_URL (https://SEU-ID.supabase.co), TEL_CHAVE (chave do relatório), opcionais TEL_WEBHOOK
 // (Slack, Discord, Google Chat, n8n…) e TEL_HORAS (janela do silêncio, 24 por padrão).
 import { pathToFileURL } from 'node:url';
@@ -12,6 +13,17 @@ export const silenciosos = (agora, antes, horas) => antes.filter((p) => {
   const recente = agora.find((a) => a.id === p.id)?.sessoes ?? 0;
   return p.id !== 'teste' && recente === 0 && (p.sessoes - recente) * horas / 168 >= 5;
 });
+
+// Silêncio total: nenhum evento em nenhum projeto há mais de `horas`, numa instalação que já recebeu algum. Pega o que
+// o teste por site deixa passar (sites de pouca visita) e avisa que alertas e importações de gasto, que rodam dentro
+// da coleta, pararam junto. Servidor anterior não manda `ultimo`: devolve null (sem opinião).
+export const silencioTotal = (lista, horas, agora = Date.now()) => {
+  const datas = lista.filter((p) => p.id !== 'teste' && p.ultimo !== undefined).map((p) => p.ultimo);
+  if (!datas.length || datas.every((u) => u == null)) return null;
+  const ultimo = Math.max(...datas.filter(Boolean).map((u) => Date.parse(u)));
+  return agora - ultimo > horas * 36e5 ? new Date(ultimo) : null;
+};
+const quando = (u) => u ? new Date(u).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' }) : 'nunca';
 
 async function main() {
   const { TEL_URL, TEL_CHAVE, TEL_WEBHOOK } = process.env;
@@ -29,8 +41,11 @@ async function main() {
     const [agora, antes] = await Promise.all([lista(horas), lista(horas + 168)]);
     const c = await fetch(`${base}/coletar?projeto=${encodeURIComponent(agora[0]?.id ?? 'teste')}`, { signal: AbortSignal.timeout(30_000) });
     if (!c.ok) problemas.push(`a coleta respondeu ${c.status}: as visitas não estão sendo gravadas`);
-    for (const p of silenciosos(agora, antes, horas)) {
-      problemas.push(`${p.nome}: nenhuma visita nas últimas ${horas} h (nos 7 dias antes foram ${p.sessoes}). O script ainda está no site?`);
+    const total = silencioTotal(agora, horas);
+    if (total) problemas.push(`nenhum evento em nenhum site desde ${quando(total)}: a coleta parou. Alertas e importação de gasto rodam dentro dela e pararam junto.`);
+    else for (const p of silenciosos(agora, antes, horas)) {
+      const u = agora.find((a) => a.id === p.id)?.ultimo;
+      problemas.push(`${p.nome}: nenhuma visita nas últimas ${horas} h (nos 7 dias antes foram ${p.sessoes}; último evento: ${quando(u)}). O script ainda está no site?`);
     }
   } catch (e) {
     problemas.push(`o servidor não respondeu (${e.message}). Projeto pausado ou fora do ar?`);
