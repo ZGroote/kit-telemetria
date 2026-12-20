@@ -413,6 +413,14 @@ assert.match(R.mensagemAlertas('loja', [{ regra: 'lcp', chave: '/', caminho: '/'
   assert.equal(r.ativos.find((x) => x.chave === '2').esperado, 5.8, 'a taxa de referência exclui a própria campanha: 60 × 35/360');
   // investimento só de agora (nada até 7 dias antes): ainda não dá para dizer que a verba não trouxe visita
   assert.deepEqual(chaves(R.alertasCampanhas(atual, [], null, 30).ativos), ['campanha_sem_contato:2']);
+  // metas religadas no meio do período: "sem contato" fica indeterminado (nem avisa nem limpa); "sem visita" segue
+  const religadas = { ...periodo(), cobertura: { estado: 'completa', desde: '2026-01-01', metas: true, metas_desde: '2026-01-20', metas_completa: false } };
+  const mr = montar(lista, religadas, inv);
+  assert.deepEqual([mr.campanhas[1].contatos, mr.campanhas[1].custo_por_contato, mr.total.contatos], [null, null, null], 'contatos desconhecidos, não zero');
+  const rr = R.alertasCampanhas(mr, inv, null, 30);
+  assert.deepEqual(chaves(rr.ativos), ['campanha_sem_visita:1']);
+  assert.ok(!rr.avaliados.some((x) => x.regra === 'campanha_sem_contato'));
+
   // origem das visitas parcial: nada é julgado (e o silêncio de antes fica)
   assert.deepEqual(R.alertasCampanhas(montar(lista, periodo('parcial'), inv), inv, null, 30), { ativos: [], avaliados: [] });
   // referência pequena (menos de 100 visitas ou 10 contatos no resto do site): não julga sem contato

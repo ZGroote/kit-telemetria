@@ -91,7 +91,10 @@ tr.substituido td{color:var(--mut);text-decoration:line-through}
 tfoot tr.total td,.camp-simples tr.total td{font-weight:600;border-top:2px solid var(--linha);border-bottom:0}
 .passos{margin:0;padding-inline-start:20px;display:grid;gap:6px}
 .camp-resumo{display:grid;gap:8px;margin:8px 0 12px}.camp-resumo .card b{white-space:normal}.camp-resumo p{margin:0}
-.camp-detalhes{margin-top:12px}.camp-detalhes summary{cursor:pointer;color:var(--cor);font-size:14px}
+@media (max-width:600px){.camp-simples th:nth-child(n+3),.camp-simples td:nth-child(n+3){display:none}
+  .camp-simples.com-neg :is(th,td):nth-child(6),.camp-simples:not(.com-neg) :is(th,td):nth-child(4){display:table-cell}}
+.camp-detalhes{margin-top:12px}
+.camp-detalhes summary{cursor:pointer;color:var(--cor);font-size:14px}
 .nota-rateado{margin:8px 0 0}
 .links form{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr));gap:10px;align-items:end}
 .links label{display:grid;gap:4px;font-size:14px}
@@ -783,9 +786,20 @@ async function pedir(qs, opcoes = {}) {
   // GET de campanhas: a Essencial (pontos de atenção) e a aba Campanhas usam a mesma resposta; carregar() e salvar limpam
   if (qs.includes('campanhas=1') && !opcoes.method) {
     if (!cacheCampanhas.has(qs)) cacheCampanhas.set(qs, pedirRede(qs, opcoes).catch((e) => { cacheCampanhas.delete(qs); throw e; }));
-    return cacheCampanhas.get(qs).then((d) => { MOEDA = d?.moeda || 'BRL'; return structuredClone(d); });
+    return cacheCampanhas.get(qs).then((d) => { MOEDA = d?.moeda || 'BRL'; return semProvaDoGasto(structuredClone(d)); });
   }
   return pedirRede(qs, opcoes);
+}
+// Servidor anterior à conferência do gasto (sem cobertura_investimento): ele calculava retorno e custos com o gasto
+// que houvesse, mesmo faltando dias. Sem a prova, ficam indisponíveis aqui também (aba, Essencial, CSV e editor);
+// investimento, receita e contatos observados continuam.
+function semProvaDoGasto(d) {
+  if (!d?.total || 'cobertura_investimento' in d.total) return d;
+  for (const x of [...(d.campanhas || []), d.total]) {
+    Object.assign(x, { retorno: null, custo_por_ganho: null, custo_por_contato: null, cobertura_investimento: { estado: 'desconhecida' } });
+  }
+  return d;
+
 }
 const cacheCampanhas = new Map();
 // Mesmo endereço que a aba Campanhas pede: período personalizado em datas puras (dias de São Paulo).
@@ -1996,8 +2010,8 @@ const MANUAL = [
   ['campanhas', ['Aba Campanhas', 'Campaigns tab'], [
     ['Quanto cada campanha custou e quantos contatos trouxe. Contato é uma visita que atingiu uma meta marcada como contato em Configurações → Atribuição e investimento: não são pessoas diferentes nem negócios fechados.',
       'How much each campaign cost and how many contacts it brought. A contact is a visit that reached a goal marked as a contact in Settings → Attribution and spend: not unique people, and not closed deals.'],
-    [['Safra (padrão): conta as visitas pela data em que entraram no site, e os contatos e negócios dessas visitas mesmo que venham depois. É a visão para avaliar campanha e decidir verba.', 'Cohort (default): counts visits by the date they arrived, plus the contacts and deals from those visits even if they come later. Use it to judge a campaign and decide budget.'],
-      ['Calendário: os fechamentos datados no período. Mostra o movimento do mês, mas não o custo nem o retorno, porque a receita pode vir de verba de meses antes.', 'Calendar: deals closed in the period. It shows the month\'s activity, but not cost or return, since revenue may come from earlier spend.'],
+    [['Pela data da visita, ou safra (padrão): conta as visitas pela data em que entraram no site, e os contatos e negócios dessas visitas mesmo que venham depois. É a visão para avaliar campanha e decidir verba.', 'Cohort (default): counts visits by the date they arrived, plus the contacts and deals from those visits even if they come later. Use it to judge a campaign and decide budget.'],
+      ['Pela data da venda, ou calendário: os fechamentos datados no período. Mostra o movimento do mês, mas não o custo nem o retorno, porque a receita pode vir de verba de meses antes.', 'Calendar: deals closed in the period. It shows the month\'s activity, but not cost or return, since revenue may come from earlier spend.'],
       ['Último ou primeiro toque: quando um negócio do CRM tem mais de uma visita, qual delas leva o crédito.', 'Last or first touch: when a CRM deal has more than one visit, which one gets the credit.'],
       ['Não lançado: investimento sem valor não é R$ 0, e sem ele não há custo por contato. Se a campanha foi de graça, lance R$ 0.', 'Not entered: a campaign without spend is not $0, and has no cost per contact. If it was free, enter 0.'],
       ['Cobertura parcial: parte da origem das visitas já foi apagada pela limpeza; os números são só os que ficaram.', 'Partial coverage: some visit sources were already deleted by the cleanup; the numbers only include what remains.'],
@@ -2229,8 +2243,9 @@ function abaCampanhas(projeto, per, n, feitas) {
   const btnCsv = h('button', { className: 'mini', hidden: true }, T('Exportar CSV', 'Export CSV'));
   // "Pra chefe": a impressão do navegador salva em PDF; o CSS de impressão deixa só o resumo, os avisos e as tabelas
   const btnPdf = h('button', { className: 'mini', hidden: true, onclick: () => print() }, T('Imprimir / PDF', 'Print / PDF'));
-  const sec = h('section', { className: 'campanhas-roi' }, h('div', { className: 'topo' }, h('h2', null, T('Campanhas', 'Campaigns')),
-    escolha('camp-visao', T('Visão:', 'View:'), [['safra', T('Safra', 'Cohort')], ['calendario', T('Calendário', 'Calendar')]], visaoCamp, (v) => { visaoCamp = v; }),
+  const sec = h('section', { className: 'campanhas-roi' }, h('div', { className: 'topo' }, h('h2', null, T('Campanhas', 'Campaigns')), h('small', { className: 'visao-titulo' }, visaoCamp === 'safra' ? T('pela data da visita', 'by visit date') : T('pela data da venda', 'by sale date')),
+
+    escolha('camp-visao', T('Visão:', 'View:'), [['safra', T('Pela data da visita (safra)', 'By visit date (cohort)')], ['calendario', T('Pela data da venda (calendário)', 'By sale date (calendar)')]], visaoCamp, (v) => { visaoCamp = v; }),
     escolha('camp-toque', T('Atribuição:', 'Attribution:'), [['ultimo', T('Último toque', 'Last touch')], ['primeiro', T('Primeiro toque', 'First touch')]], toqueCamp, (v) => { toqueCamp = v; }),
     btnPdf, btnCsv), corpo);
   const abrirAtrib = async () => {
@@ -2292,7 +2307,8 @@ function abaCampanhas(projeto, per, n, feitas) {
         T(`Gasto conferido em ${num(tc.dias_verificados, 0)} de ${num(tc.dias_previstos, 0)} dias de campanha no período. Sem os outros, o investimento é só o observado: retorno, custo por negócio ganho e custo por contato não aparecem. Faltam: `,
           `Spend checked on ${num(tc.dias_verificados, 0)} of ${num(tc.dias_previstos, 0)} campaign days in the period. Without the rest, investment is only what was observed, so return, cost per won deal, and cost per contact are not shown. Missing: `),
         linhas.filter(gastoFalta).map((c) => { const k = c.cobertura_investimento, ds = (k.pendentes || []).slice(0, 3).map(diaBR);
-          return `${c.nome} (${ds.join(', ')}${k.dias_pendentes > ds.length ? T(` e mais ${num(k.dias_pendentes - ds.length, 0)}`, ` and ${num(k.dias_pendentes - ds.length, 0)} more`) : ''})`; }).join('; '),
+          const pl = (k.fontes_pendentes || []).map((f) => f === 'meta' ? 'Meta Ads' : 'Google Ads');
+          return `${c.nome} (${ds.join(', ')}${k.dias_pendentes > ds.length ? T(` e mais ${num(k.dias_pendentes - ds.length, 0)}`, ` and ${num(k.dias_pendentes - ds.length, 0)} more`) : ''}${pl.length ? T(`; falta conferir ${pl.join(' e ')}`, `; ${pl.join(' and ')} not checked`) : ''})`; }).join('; '),
         T('. Lance o gasto desses dias em ', '. Enter the spend for those days in '), linkConfig(T('Configurações', 'Settings')),
         T(` (sem gasto, lance ${moeda(0)}) ou espere a importação dos anúncios conferir.`, ` (no spend: enter ${moeda(0)}) or wait for the ad import to check them.`)),
       linhas.some((c) => c.identidade) && h('p', { className: 'aviso identidade-conflito', role: 'note' },
@@ -2306,6 +2322,11 @@ function abaCampanhas(projeto, per, n, feitas) {
         T('Escolha em ', 'Choose in '), linkConfig(T('Configurações', 'Settings')), T(' quais metas contam como contato.', ' which goals count as a contact.')),
       cob.metas === false && h('p', { className: 'aviso', role: 'note' },
         T('A coleta de metas está desligada: não dá para contar contatos.', 'Goal tracking is off, so contacts cannot be counted.')),
+      cob.metas !== false && cob.metas_completa === false && h('p', { className: 'aviso metas-parcial', role: 'note' },
+        cob.metas_desde ? T(`Contatos medidos só a partir de ${diaBR(cob.metas_desde)}: antes disso a coleta de metas esteve desligada ou o que conta como contato mudou. Para este período, contatos e custo por contato ficam desconhecidos (não zero); escolha um período a partir dessa data.`,
+          `Contacts are measured only from ${diaBR(cob.metas_desde)}: before that, goal tracking was off or the contact definition changed. For this period, contacts and cost per contact are unknown (not zero); pick a period starting on that date.`)
+          : T('A medição de contatos não cobre este período: contatos e custo por contato ficam desconhecidos (não zero).', 'Contact tracking does not cover this period: contacts and cost per contact are unknown (not zero).')),
+
       neg && neg.configurado === false && h('p', { className: 'aviso', role: 'note' },
         T('Configure os estágios em ', 'Set up the stages in '), linkConfig(T('Configurações', 'Settings')), T(' para receber negócios do CRM.', ' to receive CRM deals.')),
       neg && neg.configurado !== false && !neg.recebido_em && h('p', { className: 'aviso nunca-sincronizado', role: 'note' },
@@ -2315,6 +2336,9 @@ function abaCampanhas(projeto, per, n, feitas) {
         T('Receita observada: o CRM mandou negócios, mas ninguém declarou que mandou todos os deste período. Custo por negócio ganho, retorno e taxa de fechamento só aparecem depois de declarar o período completo em ',
           'Observed revenue: the CRM sent deals, but nobody declared that it sent every deal for this period. Cost per won deal, return, and win rate appear only after you declare the complete period in '),
         linkConfig(T('Configurações → Negócios do CRM', 'Settings → CRM deals')), '.'),
+      comReceita && safra && nc && h('p', { className: 'camp-calendarios' },
+        T(`Duas contagens, não subtraia uma da outra: a tabela tem ${num(tot.fechamentos, 0)} negócios ganhos vindos das visitas deste período, fechados em qualquer data até hoje, com o crédito para a ${toqueCamp === 'primeiro' ? 'primeira' : 'última'} visita de campanha antes da venda (as outras aparecem como toques intermediários). A linha abaixo conta os ${num(nc.fechados, 0)} fechamentos datados no período, de visitas de qualquer data.`,
+          `Two counts; do not subtract one from the other: the table has ${num(tot.fechamentos, 0)} won deals from visits in this period, closed on any date through today, credited to the ${toqueCamp === 'primeiro' ? 'first' : 'last'} campaign visit before the sale (the others show as middle touches). The line below counts the ${num(nc.fechados, 0)} deals closed in the period, from visits on any date.`)),
       comReceita && nc && h('p', { className: 'camp-cobertura' },
         T(`Negócios fechados no período (pela data de fechamento): ${num(nc.fechados, 0)}. ${num(nc.medidos, 0)} com origem medida, ${num(nc.declarados, 0)} declarados, ${num(nc.sem_origem, 0)} sem origem; a tabela usa só os de origem medida. Último negócio recebido: ${diaBR(String(neg.recebido_em).slice(0, 10))}.`,
           `Deals closed in the period (by close date): ${num(nc.fechados, 0)}. ${num(nc.medidos, 0)} with a measured source, ${num(nc.declarados, 0)} declared, ${num(nc.sem_origem, 0)} without a source; the table uses deals with a measured source only. Last deal received: ${diaBR(String(neg.recebido_em).slice(0, 10))}.`)),
@@ -2395,7 +2419,9 @@ function abaCampanhas(projeto, per, n, feitas) {
       [['meta', 'Meta Ads'], ['google', 'Google Ads']].filter(([id]) => an[id]).map(([id, nome]) => {
         const r = resAn[id], quando = resAn.em ? new Date(resAn.em).toLocaleString(LOC, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
         const [nivel, txt] = !r ? ['', T('ligado; ainda não puxou', 'on; not pulled yet')]
-          : r.erro ? ['ruim', T('erro na última vez: ', 'error last time: ') + r.erro + dicaCredencial(id, r)]
+          : r.erro ? ['ruim', T('erro na última vez: ', 'error last time: ') + r.erro + dicaCredencial(id, r)
+            + (N(r.falhas) > 1 ? T(` (${num(r.falhas, 0)} tentativas seguidas com erro)`, ` (${num(r.falhas, 0)} failed attempts in a row)`) : '')
+            + (r.ok_em ? T(`; último sucesso em ${new Date(r.ok_em).toLocaleString(LOC, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`, `; last success ${new Date(r.ok_em).toLocaleString(LOC, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`) : '')]
           : anuncioParado(resAn.em) ? ['med', T(`última sincronização em ${quando}: parada há mais de 1 dia`, `last synced ${quando}: stalled for over a day`)]
           : r.sem_par?.length ? ['med', T(`${r.sem_par.length === 1 ? '1 campanha' : r.sem_par.length + ' campanhas'} sem correspondência: ${r.sem_par.join(', ')}`, `${r.sem_par.length} unmatched campaign${r.sem_par.length === 1 ? '' : 's'}: ${r.sem_par.join(', ')}`)]
           : ['bom', T(`sincronizado em ${quando}`, `synced ${quando}`)];
@@ -2449,26 +2475,37 @@ function abaCampanhas(projeto, per, n, feitas) {
     // Indicadores em linha. O retorno nunca aparece sozinho: base pequena e maturação ficam no próprio cartão.
     const selo = (cls, txt, title) => h('span', { className: 'selo ' + cls, title }, txt);
     const motivo = (txt) => h('small', null, txt);
+    // FIN-09: o que sustenta (ou suspende) o número fica no próprio cartão. Suspenso = falta prova, sem número;
+    // provisório = há número, mas base pequena ou safra em maturação.
+    const suspenso = !comReceita ? null : !safra ? T('suspenso: pela data da venda não há retorno', 'on hold: no return by sale date')
+      : gastoFalta(tot) || tc?.estado === 'desconhecida' ? T('suspenso: gasto não conferido em todos os dias', 'on hold: spend not checked on every day')
+      : tot.campanhas_em_conflito?.length ? T('suspenso: campanhas com a mesma utm_campaign', 'on hold: campaigns sharing a utm_campaign')
+      : !neg.completo ? T('suspenso: período do CRM não declarado completo', 'on hold: CRM period not declared complete')
+      : tot.investimento == null ? T('suspenso: falta lançar investimento', 'on hold: investment missing') : null;
+    const cobGasto = tc?.dias_previstos != null ? T(` · gasto conferido em ${num(tc.dias_verificados, 0)} de ${num(tc.dias_previstos, 0)} dias`, ` · spend checked on ${num(tc.dias_verificados, 0)} of ${num(tc.dias_previstos, 0)} days`) : '';
     const cartaoRetorno = neg && card(T('Retorno (ROAS)', 'Return (ROAS)'), tot.retorno != null ? til(tot.retorno, tot.incerto?.retorno, retTxt) : '—',
-      tot.retorno == null && comReceita && naoConclui, !comReceita && motivo(T('chega com os negócios do CRM', 'arrives with CRM deals')),
-      tot.retorno != null && motivo(T(`${num(tot.fechamentos, 0)} negócios ganhos`, `${num(tot.fechamentos, 0)} won deals`)),
+      tot.retorno == null && comReceita && (suspenso ? motivo(suspenso) : naoConclui), !comReceita && motivo(T('chega com os negócios do CRM', 'arrives with CRM deals')),
+      tot.retorno != null && motivo(T(`${num(tot.fechamentos, 0)} negócios ganhos${safra && N(mat?.abertos) != null ? ` · ${num(mat.abertos, 0)} em aberto` : ''}${cobGasto}`,
+        `${num(tot.fechamentos, 0)} won deals${safra && N(mat?.abertos) != null ? ` · ${num(mat.abertos, 0)} open` : ''}${cobGasto}`)),
       h('div', null,
         tot.retorno != null && tot.incerto?.retorno && selo('med', T('◐ Base pequena', '◐ Small base'), T('menos de 30 negócios: pista, não conclusão', 'fewer than 30 deals: a hint, not a conclusion')),
         comReceita && safra && mat?.em_maturacao && selo('med', T('◐ Em maturação', '◐ Still maturing'), T('ainda há negócios abertos: o número pode mudar', 'some deals are still open: the number may change'))),
-      tot.retorno != null && (tot.incerto?.retorno || (safra && mat?.em_maturacao)) && motivo(T('Não conclusivo: ainda não use sozinho para decidir verba.', 'Not conclusive: do not use it alone to decide spend yet.')));
+      tot.retorno != null && (tot.incerto?.retorno || (safra && mat?.em_maturacao)) && motivo(T('Estimativa provisória: ainda não use sozinha para decidir verba.', 'Provisional estimate: do not use it alone to decide spend yet.')));
+
     const cartaoMaturacao = comReceita && safra && mat && card(T('Maturação', 'Maturity'),
       mat.janela_dias != null ? T(`${num(mat.janela_dias, 0)} dias`, `${num(mat.janela_dias, 0)} days`) : T('desconhecida', 'unknown'),
       motivo(mat.janela_dias != null ? T(`tempo típico até fechar (${num(mat.observacoes, 0)} fechamentos)`, `typical time to close (${num(mat.observacoes, 0)} closed deals)`) : T('menos de 5 fechamentos para estimar', 'fewer than 5 closed deals to estimate')),
       N(mat.abertos) != null && motivo(T(`${num(mat.abertos, 0)} negócios ainda abertos`, `${num(mat.abertos, 0)} deals still open`)));
     const resumo = h('div', { className: 'camp-resumo' }, papel,
       h('div', { className: 'cards' },
+        neg && card(T('Receita atribuída', 'Attributed revenue'), comReceita ? moeda(tot.receita) : '—', comReceita && !neg.completo && motivo(T('observada, pode faltar negócio', 'observed, deals may be missing')), !comReceita && motivo(T('nenhum negócio recebido do CRM', 'no CRM deals received'))),
         card(T('Investimento', 'Investment'), tot.investimento == null ? T('não lançado', 'not entered') : moeda(tot.investimento), tot.investimento == null && motivo(T('falta lançar em alguma campanha', 'missing for some campaign')),
           tot.investimento != null && gastoFalta(tot) && motivo(T(`observado: faltam ${num(tc.dias_pendentes, 0)} dias conferir`, `observed: ${num(tc.dias_pendentes, 0)} days not checked`))),
-        neg && card(T('Receita atribuída', 'Attributed revenue'), comReceita ? moeda(tot.receita) : '—', comReceita && !neg.completo && motivo(T('observada, pode faltar negócio', 'observed, deals may be missing')), !comReceita && motivo(T('nenhum negócio recebido do CRM', 'no CRM deals received'))),
-        card(T('Contatos', 'Contacts'), num(tot.contatos, 0)),
+        cartaoRetorno,
         neg && card(T('Negócios ganhos', 'Won deals'), comReceita ? num(tot.fechamentos, 0) : '—'),
+        card(T('Contatos', 'Contacts'), num(tot.contatos, 0)),
         card(T('Custo por contato', 'Cost per contact'), til(tot.custo_por_contato, tot.incerto?.custo_por_contato, moeda), tot.custo_por_contato == null && motivo(tot.investimento == null ? T('sem investimento lançado', 'no investment entered') : gastoFalta(tot) || tc?.estado === 'desconhecida' ? T('gasto não conferido', 'spend not checked') : T('sem contatos', 'no contacts'))),
-        cartaoRetorno, cartaoMaturacao),
+        cartaoMaturacao),
       // com base pequena a campanha de maior retorno não é "a melhor": é só o que se observou até agora
       melhor && (() => { const madura = !(safra && N(melhor.abertos) > 0), incerto = melhor.incerto?.retorno || !madura;
         return h('p', null, incerto ? T('Maior retorno observado: ', 'Highest observed return: ') : T('Onde mais voltou: ', 'Best return: '), h('strong', null, melhor.nome),
@@ -2503,7 +2540,8 @@ function abaCampanhas(projeto, per, n, feitas) {
           partes.filter(([v]) => v > 0).map(([v, t, cor]) => h('i', { style: `flex:${v};background:${cor}`, title: `${t}: ${num(v, 0)}` }))),
         h('div', { className: 'legenda' }, partes.map(([v, t, cor]) => h('span', null, h('i', { style: `border-color:${cor};border-top-width:8px` }), `${t} ${num(v, 0)}`))));
     })();
-    const simples = h('div', { className: 'tabela' }, h('table', { className: 'camp-simples' },
+    // no celular: nome e dois valores (investimento e retorno; sem CRM, custo por contato); o resto em "Ver todos os números"
+    const simples = h('div', { className: 'tabela' }, h('table', { className: 'camp-simples' + (neg ? ' com-neg' : '') },
       h('thead', null, h('tr', null, h('th', null, T('Campanha', 'Campaign')), h('th', { className: 'n' }, T('Investimento', 'Investment')), h('th', { className: 'n' }, T('Contatos', 'Contacts')),
         neg ? [h('th', { className: 'n' }, T('Negócios ganhos', 'Won deals')), h('th', { className: 'n' }, T('Receita', 'Revenue')),
           h('th', { className: 'n', title: T('Receita ÷ investimento (ROAS). Não é ROI: não desconta o custo do que foi vendido.', 'Revenue divided by investment (ROAS). Not ROI: it does not subtract the cost of what was sold.') }, T('Retorno por R$ 1', 'Return per 1')),

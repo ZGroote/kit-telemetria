@@ -42,7 +42,9 @@ painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio �
 - `projetos (id, nome, origens text[], guardar_dias, config jsonb, alertas jsonb, alertas_checado)`: um por site. `config` vazio = padrão (`CONFIG_PADRAO` em `regras.ts`); é público (o script lê). `alertas` = `{ webhook, painel }`, segredo: nunca entra no `GET` da coleta.
 - `alertas_estado (projeto, regra, chave, desde)`: alertas já enviados e ainda ativos (o silêncio até a condição limpar). `alertas_verificar` só limpa as próprias regras (conversao, lcp, erro); as de campanha saem por `alertas_novos`, e só quando julgadas normais.
 - `anuncios_estado (projeto, tentativa, resultado jsonb)`: última importação do gasto de anúncios (quantos lançou, campanhas sem par, erro). Nunca guarda conta nem token: eles ficam nos segredos.
+- `coleta_mudancas (projeto, em, metas, conversoes, guardar_atribuicao_dias, contatos_mudou)`: histórico de liga/desliga das metas, da definição de contato e da retenção da origem (gatilho `projetos_coleta`). `metas_desde()` dá o primeiro dia inteiro medido; `campanhas_periodo` não conta contatos antes dele (desconhecido, não zero).
 - `eventos (id, criado, projeto, sessao, pv, tipo, caminho, dados jsonb, visitante, pessoa)`: tudo que o site manda.
+
   `sessao` = aba (sessionStorage), renovada depois de 30 min parada ou ao chegar por outra campanha (`novaVisita()` no script); `pv` = uma abertura de página; `visitante` = código do dia; `pessoa` = só com consentimento.
 - `visitas_origem (projeto, sessao, entrada, fonte, meio, campanha, caminho, marcada)` e `visitas_metas (projeto, sessao, nome, primeiro)`:
   retenção própria da atribuição (`projetos.guardar_atribuicao_dias`; null = desligado e apagado na faxina). Gravadas pelo

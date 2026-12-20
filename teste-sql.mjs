@@ -263,9 +263,19 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   assert.equal(dd.moeda, 'BRL');
   assert.ok(dd.campanhas.some((c) => c.id === c1 && c.utm_campaign === 'anuncio-x'));
   assert.deepEqual(dd.lancamentos.filter((l) => l.campanha === c1).map((l) => Number(l.valor)), [12], 'só o ativo e dentro da janela');
-  await db.query('select anuncios_salvar($1, $2)', ['anuncio', JSON.stringify({ meta: { lancados: 1 } })]);
-  assert.deepEqual((await um("select resultado from anuncios_estado where projeto = 'anuncio'")).resultado, { meta: { lancados: 1 } });
+  const salvar = (r) => db.query('select anuncios_salvar($1, $2)', ['anuncio', JSON.stringify(r)]);
+  const res = async () => (await um("select resultado from anuncios_estado where projeto = 'anuncio'")).resultado;
+  await salvar({ em: 'T1', meta: { lancados: 1 } });
+  assert.deepEqual(await res(), { em: 'T1', meta: { lancados: 1, ok_em: 'T1', falhas: 0 } });
+  // falhas seguidas não apagam o último sucesso; a plataforma que deu certo zera as dela
+  await salvar({ em: 'T2', meta: { erro: 'Meta Ads: 500' }, google: { lancados: 0 } });
+  await salvar({ em: 'T3', meta: { erro: 'Meta Ads: 500' }, google: { erro: 'Google Ads: 401' } });
+  const r3 = await res();
+  assert.deepEqual([r3.meta.ok_em, r3.meta.falhas, r3.google.ok_em, r3.google.falhas], ['T1', 2, 'T2', 1]);
+  await salvar({ em: 'T4', meta: { lancados: 2 } });
+  assert.deepEqual([(await res()).meta.ok_em, (await res()).meta.falhas], ['T4', 0]);
 }
+
 
 // cobertura do gasto: dia conferido = lançamento vigente (inclusive de R$ 0) ou importação completa dos anúncios (zero
 // comprovado); hoje nunca é previsto; a importação sabe de onde recomeçar
@@ -412,6 +422,8 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
 
   await db.query(`update projetos set atribuicao=$1::jsonb where id='teste'`, [JSON.stringify({ conversoes: ['lead', 'orcamento'] })]);
   await db.exec(`update projetos set eventos_desde = now() - interval '400 days' where id='teste'`);   // projeto antigo
+  await db.exec(`update coleta_mudancas set em = em - interval '400 days' where projeto='teste'`);   // metas medidas desde então
+
   await db.exec(`update projetos set guardar_atribuicao_dias=730 where id='teste'`);
   const dia = (n) => `now() - interval '${n} days'`;
   await db.exec(`insert into eventos(projeto,sessao,tipo,caminho,dados,criado) values
@@ -756,7 +768,58 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   assert.deepEqual([religado.recebido_em, religado.completo, religado.completo_desde], [null, false, null]);
 }
 
-for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado', 'campos_erros',
+// MED-01: a página interna cujo lote chegou antes da entrada marcada não vira a entrada em nenhum relatório
+{
+  await db.exec("insert into projetos(id,nome,guardar_atribuicao_dias) values ('entr','Entrada',365)");
+  await db.exec(`insert into eventos(projeto,sessao,pv,tipo,caminho,dados,criado) values
+    ('entr','e1','p2','view','/produto','{"disp":"celular"}',now() - interval '2 hours'),
+    ('entr','e1','p1','view','/oferta','{"fonte":"instagram","meio":"social","campanha":"natal","entrada":1,"disp":"celular"}',now() - interval '2 hours' + interval '3 seconds'),
+    ('entr','e2','p3','view','/sobre','{"disp":"computador"}',now() - interval '1 hour'),
+    ('entr','e2','p4','view','/','{"disp":"computador"}',now() - interval '1 hour' + interval '1 second')`);
+  const r = (await um(`select relatorio_periodo('entr', now() - interval '1 day', now()) x`)).x;
+  assert.deepEqual(r.entradas.map((x) => x.entrada).sort(), ['/oferta', '/sobre'], 'marcada vence; sem marca (script antigo), a que chegou antes');
+  assert.deepEqual(r.fontes.map((x) => x.fonte).sort(), ['direto', 'instagram']);
+  const filtradas = (await db.query(`select distinct sessao from eventos_filtrados('entr', now() - interval '1 day', now(), null, 'instagram', null)`)).rows;
+  assert.deepEqual(filtradas.map((x) => x.sessao), ['e1'], 'o filtro de fonte usa a mesma entrada');
+  assert.equal((await um(`select relatorio_extra('entr', now() - interval '1 day', now()) x`)).x != null, true);
+  const vo = await um(`select caminho, fonte, campanha from visitas_origem where projeto='entr' and sessao='e1'`);
+  assert.deepEqual(vo, { caminho: '/oferta', fonte: 'instagram', campanha: 'natal' }, 'atribuição concorda');
+}
+
+// MED-02/03: contatos só no período medido por inteiro; religar não cria "zero contatos" para trás
+{
+  await db.exec("insert into projetos(id,nome,guardar_atribuicao_dias,atribuicao) values ('med','Medição',365,'{\"conversoes\":[\"lead\"]}')");
+  const hist = async () => (await db.query(`select metas, conversoes, contatos_mudou from coleta_mudancas where projeto='med' order by id`)).rows;
+  assert.deepEqual(await hist(), [{ metas: true, conversoes: ['lead'], contatos_mudou: true }], 'o cadastro abre o histórico');
+  await db.exec(`update coleta_mudancas set em = now() - interval '60 days' where projeto='med'`);
+  const cp = async (d) => (await um(`select campanhas_periodo('med',current_date-${d},current_date) x`)).x;
+  const c1 = (await cp(30)).cobertura;
+  assert.equal(c1.metas_completa, true);
+  // desligar e religar no meio do dia de hoje: o período de 30 dias não foi medido por inteiro
+  await db.exec(`update projetos set config='{"metas":false}' where id='med'`);
+  assert.equal((await um(`select metas_desde('med') x`)).x, null, 'desligada: sem medição');
+  await db.exec(`update projetos set config='{}' where id='med'`);
+  await db.exec(`update coleta_mudancas set em = date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo' + interval '14 hours' where projeto='med' and id = (select max(id) from coleta_mudancas where projeto='med')`);
+  const c2 = await cp(30);
+  assert.equal(c2.cobertura.metas_completa, false);
+  assert.equal(c2.cobertura.metas, true, 'a coleta está ligada agora: o aviso não é "desligada"');
+  assert.equal(c2.cobertura.metas_desde, (await um(`select ((now() at time zone 'America/Sao_Paulo')::date + 1)::text d`)).d, 'o dia da mudança não conta');
+  const camp = (await um(`select campanha_salvar('med',null,'social','Natal','natal',null,current_date-20,null) x`)).x.id;
+  await db.exec(`insert into visitas_origem(projeto,sessao,entrada,fonte,meio,campanha) values ('med','m1',now() - interval '10 days','facebook','social','natal')`);
+  const linha = c2.campanhas ? (await cp(30)).campanhas.find((x) => x.campanha === camp) : null;
+  assert.deepEqual([linha.visitas, linha.contatos], [1, null], 'contatos desconhecidos, não zero');
+  // mudar o que conta como contato também recomeça a medição; mudar só a retenção, não
+  await db.exec(`update coleta_mudancas set em = now() - interval '60 days' where projeto='med'`);
+  await db.exec(`update projetos set guardar_atribuicao_dias=400 where id='med'`);
+  assert.equal((await cp(30)).cobertura.metas_completa, true, 'retenção não mexe nos contatos');
+  await db.exec(`update projetos set atribuicao='{"conversoes":["lead","whatsapp"]}' where id='med'`);
+  assert.equal((await cp(30)).cobertura.metas_completa, false, 'nova definição de contato');
+  assert.equal((await hist()).length, 5);
+  assert.equal((await db.query(`select 1 from coleta_mudancas where projeto='med'`)).rows.length, 5);
+}
+
+
+for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado', 'campos_erros', 'metas_desde', 'coleta_registrar',
   'alertas_verificar', 'alertas_confirmar', 'alertas_novos', 'anuncios_vez', 'anuncios_dados', 'anuncios_salvar', 'anuncios_pendente', 'investimento_conferir', 'investimento_cobertura', 'campanha_da_utm', 'campanhas_mapa', 'anuncio_vincular', 'campanha_apelidar', 'campanhas_identidade', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'investimento_lancar_em', 'campanha_salvar', 'campanhas_tabela', 'negocio_salvar', 'negocios_lista', 'negocios_completo_salvar']) {
   const { rows } = await db.query(`select has_function_privilege('anon', p.oid, 'execute') ok from pg_proc p where proname = $1`, [f]);
   assert.equal(rows[0].ok, false, `anon não pode executar ${f}`);

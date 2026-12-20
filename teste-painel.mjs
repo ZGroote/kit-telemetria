@@ -69,7 +69,13 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt
       if (isNaN(+desde) || isNaN(+ate) || desde >= ate || +ate - +desde > 400 * 864e5) return json({ erro: 'período inválido' }, 400);
       const periodo = { desde: diaSP(desde), ate: diaSP(new Date(+ate - 1)) };
       const base = typeof campanhasRoi === 'function' ? campanhasRoi(periodo) : campanhasRoi;
+      // servidor atual: sem cobertura_investimento na resposta de teste, o gasto está conferido; _antigo simula o anterior
+      if (base?.total && !('cobertura_investimento' in base.total) && !base._antigo) {
+        const ok = { estado: 'completa' };
+        return json({ periodo, ...base, campanhas: (base.campanhas || []).map((c) => ({ cobertura_investimento: ok, ...c })), total: { ...base.total, cobertura_investimento: ok } });
+      }
       return json({ periodo, ...base });
+
     }
     if (u.searchParams.get('negocios')) {
       if (q.method() === 'GET') return json({ negocios: negociosLista });
@@ -1102,8 +1108,8 @@ for (const largura of [390, 1280]) {
   assert.match(await secDemo.textContent(), /parte do investimento que cai nos dias do período/);
   assert.ok(!(await secDemo.textContent()).includes('false'), 'aviso que não se aplica não vira o texto "false"');
   // Resumo para ler em 10 segundos: indicadores em linha; o retorno leva base pequena e maturação no próprio cartão
-  assert.deepEqual(await secDemo.locator('.camp-resumo .card b').allTextContents(), [brl.format(1900), brl.format(18200), '78', '7', brl.format(24.36), `~${brl.format(9.58)} por ${brl.format(1)}`, '38 dias']);
-  assert.match(await secDemo.locator('.camp-resumo .card').nth(5).textContent(), /Retorno \(ROAS\).*7 negócios ganhos.*Base pequena.*Em maturação.*Não conclusivo/, 'a incerteza aparece colada no retorno');
+  assert.deepEqual(await secDemo.locator('.camp-resumo .card b').allTextContents(), [brl.format(18200), brl.format(1900), `~${brl.format(9.58)} por ${brl.format(1)}`, '7', '78', brl.format(24.36), '38 dias']);
+  assert.match(await secDemo.locator('.camp-resumo .card').nth(2).textContent(), /Retorno \(ROAS\).*7 negócios ganhos · \d+ em aberto · gasto conferido em 80 de 80 dias.*Base pequena.*Em maturação.*Estimativa provisória/, 'a incerteza aparece colada no retorno');
   assert.match(await secDemo.locator('.camp-resumo .card').nth(6).textContent(), /Maturação.*41 fechamentos.*14 negócios ainda abertos/);
   assert.match(await secDemo.locator('.camp-resumo').textContent(), /Maior retorno observado: Black Friday Instagram.*base pequena, em maturação: 9 negócios abertos: ainda não conclusivo.*Investimento sem nenhum contato: Vitrine QR Code/, 'base pequena não vira "a melhor"');
   // sincronização dos anúncios, gráficos e cobertura
@@ -1797,7 +1803,48 @@ for (const largura of [390, 1280]) {
   assert.match(await t.pg.locator('#atribuicao .atrib-identidade').textContent(), /Anúncios ligados \(1\).*Black Friday antiga → BF A \(por Ana\).*Histórico das decisões.*10\/12\/2026 · Ana: meta:55 · nenhuma → BF A/s);
   await t.c.close();
 }
+// Grupo 3: servidor antigo sem prova do gasto, contatos medidos só em parte do período, as duas contagens de vendas
+{
+  const base = (extra = {}) => ({ cobertura: { estado: 'completa', desde: '2026-01-01', metas: true, ...extra.cob }, contatos_configurados: true, moeda: 'BRL',
+    negocios: { configurado: true, recebido_em: '2026-12-10T10:00:00Z', completo: true, maturacao: { em_maturacao: false, janela_dias: 20, observacoes: 40, abertos: 3 },
+      cobertura: { fechados: 18, medidos: 13, declarados: 3, sem_origem: 2 } },
+    campanhas: [{ id: 1, nome: 'Natal', canal: 'social', utm_campaign: 'natal', proxy: null, inicio: '2026-11-01', fim: null, visitas: 300, contatos: 30, contatos_pos_campanha: 0,
+      investimento: 1000, rateado: false, custo_por_contato: 33.33, fechamentos: 7, receita: 4290, perdidos: 2, abertos: 3, assistidos: { negocios: 0, receita: 0 }, retorno: 4.29, custo_por_ganho: 142.86 }],
+    total: { visitas: 300, contatos: 30, investimento: 1000, custo_por_contato: 33.33, fechamentos: 7, receita: 4290, retorno: 4.29, custo_por_ganho: 142.86 }, ...extra.raiz });
+  let t = await abrir(); t.definirCampanhas({ ...base(), _antigo: true });
+  await entrar(t.pg); await aba(t.pg, 'Campanhas'); await t.pg.waitForTimeout(250);
+  let sec = t.pg.locator('section.campanhas-roi');
+  assert.match(await sec.locator('.camp-resumo .card', { hasText: 'Retorno (ROAS)' }).textContent(), /—Retorno \(ROAS\)suspenso: gasto não conferido em todos os dias/, 'servidor antigo: sem prova do gasto, sem 4,29');
+  assert.ok(!(await sec.textContent()).includes('4,29'));
+  assert.match(await sec.locator('.camp-resumo .card', { hasText: 'Receita atribuída' }).textContent(), /4\.290/, 'o observado continua');
+  assert.match(await sec.locator('.camp-calendarios').textContent(), /Duas contagens, não subtraia uma da outra: a tabela tem 7 negócios ganhos vindos das visitas deste período.*última visita.*os 18 fechamentos datados no período/);
+  assert.match(await sec.locator('.visao-titulo').textContent(), /pela data da visita/);
+  await t.c.close();
+  t = await abrir(); t.definirCampanhas(base({ cob: { metas_desde: '2026-12-05', metas_completa: false } }));
+  await entrar(t.pg); await aba(t.pg, 'Campanhas'); await t.pg.waitForTimeout(250);
+  sec = t.pg.locator('section.campanhas-roi');
+  assert.match(await sec.locator('.metas-parcial').textContent(), /Contatos medidos só a partir de 05\/12\/2026: .*desconhecidos \(não zero\)/);
+  assert.match(await sec.locator('.camp-resumo .card', { hasText: 'Retorno (ROAS)' }).textContent(), /7 negócios ganhos · 3 em aberto/, 'o retorno com o que o sustenta');
+  await t.c.close();
+  // TEL-01: receita, gasto e retorno primeiro; falhas seguidas com o último sucesso; no celular, nome e dois valores
+  const pend = { estado: 'parcial', dias_previstos: 30, dias_verificados: 29, dias_pendentes: 1, pendentes: ['2026-12-09'], fontes: ['google', 'meta'], fontes_pendentes: ['google'] };
+  t = await abrir(); t.definirCampanhas(((b) => ({ ...b, campanhas: b.campanhas.map((c) => ({ ...c, retorno: null, custo_por_ganho: null, custo_por_contato: null, cobertura_investimento: pend })),
+    total: { ...b.total, retorno: null, custo_por_ganho: null, custo_por_contato: null, cobertura_investimento: { ...pend, campanhas_pendentes: [1] } } }))(base({ raiz: { anuncios: { meta: true, google: true, tentativa: new Date().toISOString(),
+    resultado: { em: new Date().toISOString(), meta: { lancados: 0, ok_em: new Date().toISOString(), falhas: 0 }, google: { erro: 'Google Ads: 500', falhas: 3, ok_em: '2026-12-08T09:00:00Z' } } } } })));
+  await t.pg.setViewportSize({ width: 390, height: 800 });
+  await entrar(t.pg); await aba(t.pg, 'Campanhas'); await t.pg.waitForTimeout(250);
+  sec = t.pg.locator('section.campanhas-roi');
+  const titulos = await sec.locator('.camp-resumo .cards > *').evaluateAll((xs) => xs.slice(0, 3).map((x) => x.textContent));
+  assert.match(titulos.join(' | '), /Receita atribuída \| .*Investimento.* \| .*Retorno \(ROAS\)/);
+  assert.match(await sec.locator('.cp-sinc').textContent(), /Google Ads ✕ erro na última vez: Google Ads: 500 \(3 tentativas seguidas com erro\); último sucesso em 08\/12/);
+  assert.match(await sec.locator('.gasto-incompleto').first().textContent(), /Natal \(09\/12\/2026; falta conferir Google Ads\)/);
+  const visiveis = await sec.locator('table.camp-simples thead th').evaluateAll((xs) => xs.filter((x) => getComputedStyle(x).display !== 'none').map((x) => x.textContent));
+  assert.deepEqual(visiveis, ['Campanha', 'Investimento', 'Retorno por R$ 1']);
+  await t.c.close();
+
+}
 // Aba Campanhas: campanha em conflito de identidade avisa e não mostra retorno
+
 {
   const t = await abrir();
   t.definirCampanhas({ cobertura: { estado: 'completa', desde: '2026-01-01', metas: true }, contatos_configurados: true,

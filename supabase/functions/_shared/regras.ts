@@ -413,7 +413,9 @@ export function lerPlanilhaCodigos(celula: unknown): CodigoNegocio[] {
 
 type CampanhaLinha = { id: number | string; nome: string; canal: string; utm_campaign: string | null; proxy: string | null; inicio: string; fim: string | null };
 type MetricaCampanha = { campanha: number | string; visitas: number | null; contatos: number | null; contatos_pos_campanha: number | null };
-type CoberturaCampanhas = { estado: 'desligada' | 'parcial' | 'completa'; desde: string | null; metas: boolean | null };
+// metas_completa: a medição de contatos (metas ligadas e a mesma definição de contato) cobre o período inteiro;
+// false = mudou depois do início (metas_desde), os contatos são desconhecidos, não zero
+type CoberturaCampanhas = { estado: 'desligada' | 'parcial' | 'completa'; desde: string | null; metas: boolean | null; metas_desde?: string | null; metas_completa?: boolean };
 type SemCampanha = { fonte: string; meio: string | null; campanha: string | null; visitas: number; contatos: number | null; origens?: number };
 type ResumoNegocio = { fechamentos: number; receita: number; perdidos: number; abertos: number; assistidos: { negocios: number; receita: number } };
 type OrigemNegocios = ResumoNegocio & { fonte: string; meio: string | null; campanha: string | null };
@@ -462,7 +464,8 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
   }
   const desligada = periodo.campanhas === null, completa = periodo.cobertura?.estado === 'completa';
   const contatosConfigurados = periodo.contatos_configurados ?? (periodo.campanhas?.some((x) => x.contatos != null) ?? false);
-  const contam = !desligada && contatosConfigurados && periodo.cobertura?.metas !== false;
+  const contam = !desligada && contatosConfigurados && periodo.cobertura?.metas !== false && periodo.cobertura?.metas_completa !== false;
+
   const negocios = periodo.negocios;
   // contagens e receita só com o CRM configurado E algum negócio recebido: sem nenhum, não é "zero", é desconhecido
   const disponivel = !!negocios?.configurado && !!negocios?.recebido_em;

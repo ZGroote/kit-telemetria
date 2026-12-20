@@ -622,7 +622,10 @@ Como as contas são feitas:
 - **Cobertura.** Com o prazo desligado, ou com um período anterior ao que ficou guardado, o relatório diz
   "desligada" (sem nenhum número) ou "parcial", em vez de mostrar zero como se fosse "nenhuma visita". O que a
   limpeza apagou não volta a contar como guardado, nem se o prazo aumentar depois. Desligar o prazo apaga a origem
-  das visitas na hora. Com a coleta de metas desligada, os contatos aparecem como desconhecidos, não como zero. A
+  das visitas na hora. Com a coleta de metas desligada, os contatos aparecem como desconhecidos, não como zero. O
+  kit guarda quando as metas foram ligadas ou desligadas e quando mudou o que conta como contato: um período que
+  começa antes da última mudança mostra contatos e custo por contato como desconhecidos ("Contatos medidos só a
+  partir de…"), e o alerta de campanha sem contato não julga. Religar as metas não cria "zero contatos" para trás. A
   cobertura diz o que ficou guardado, não prova que toda visita foi coletada.
 - O clique de anúncio (`gclid`, `fbclid`…) é guardado só pelo nome, nunca pelo valor: dois anúncios com as mesmas
   UTMs não se distinguem. Use `utm_content` para separá-los.
@@ -675,7 +678,10 @@ como investimento (o mesmo das Configurações, com "Meta Ads (automático)" ou 
   também mostra o resultado da última vez.
 - **Dias conferidos:** quando a plataforma responde até a última página e tudo é lançado, cada dia da janela fica
   conferido para as campanhas dela, inclusive os sem gasto (zero comprovado, não "esqueceram de lançar"). Resposta
-  incompleta (mais de 50 páginas, erro no meio) não confere nem lança nada.
+  incompleta (mais de 50 páginas, erro no meio) não confere nem lança nada. A aba Campanhas mostra, por plataforma,
+  a última sincronização, o erro da última vez, quantas tentativas seguidas falharam e quando foi o último sucesso;
+  dia sem conferir aparece com a plataforma que falta.
+
 - **Par:** a campanha do anúncio fica ligada à do kit pelo **ID dela na plataforma** (e na conta). Na primeira vez, o kit
   acha pelo nome, com a regra acima ("Black Friday" vai para `black-friday`), e guarda o vínculo: renomear o anúncio
   depois não muda o destino do gasto. Nome que serve a duas campanhas do kit, ou a nenhuma, não é lançado e aparece em
@@ -1001,7 +1007,9 @@ jurídico do site.
 informação de onde a visita veio. Com **Guardar a origem das visitas por** ligado (Configurações → Atribuição e
 investimento; de 30 a 3.650 dias, sugestão 730), o kit guarda à parte, por esse prazo, só a entrada de cada visita
 (quando, fonte, meio, campanha e página de entrada) e as metas que ela atingiu, sem visitante, pessoa, IP ou meta
-vinda do CRM. A entrada é a primeira página da visita, mesmo que os envios cheguem fora de ordem. Ao ligar, o que
+vinda do CRM. A entrada é a página que o script marcou como entrada; sem a marca (script antigo), a que chegou
+primeiro. A mesma regra vale para o relatório geral, o filtro de fonte e a atribuição, mesmo que os envios cheguem
+fora de ordem. Ao ligar, o que
 ainda está nos eventos é aproveitado; ao desligar, tudo isso é apagado na limpeza seguinte. O prazo aparece
 sozinho na página de transparência do site.
 
