@@ -427,8 +427,10 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   const pg = await c.newPage();
   await pg.goto(PAINEL + '?demo'); await pg.waitForTimeout(300);
   const altura = await pg.evaluate(() => document.documentElement.scrollHeight);
-  // destaque, números, gráfico, 3 pontos de atenção, 5 fontes e metas, com corpo de 16 px: menos de 4,5 telas
-  assert.ok(altura < 844 * 4.5, `Essencial no celular tem ${altura}px de altura`);
+  // destaque, números, gráfico, 3 pontos de atenção, 5 fontes e metas, com corpo de 16 px, mais "Quem volta" (~420 px,
+  // a demonstração liga "reconhece quem volta"; sem isso o bloco não existe): menos de 4,8 telas. No Linux do CI a
+  // mesma página fica ~170 px mais alta que no Windows (fontes).
+  assert.ok(altura < 844 * 4.8, `Essencial no celular tem ${altura}px de altura`);
   // UX-07: o destaque (indicador e ação recomendada) aparece inteiro sem rolar
   const fundoDestaque = await pg.evaluate(() => document.querySelector('.acao-recomendada').getBoundingClientRect().bottom);
   assert.ok(fundoDestaque < 844 - 64, `ação recomendada sem rolar (termina em ${Math.round(fundoDestaque)}px)`);
