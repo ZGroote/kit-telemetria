@@ -938,6 +938,23 @@ assert.ok(rv.por_aparelho.every((x) => x.amostras_inp != null && +x.amostras_inp
 const tabelas = (await db.query(`select tablename from pg_tables where schemaname = 'public'`)).rows.map((t) => t.tablename);
 for (const t of tabelas) for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4.4.4', '9.9.9.9'])
   assert.equal((await um(`select count(*)::int n from public.${t} x where x::text like $1`, [`%${ip}%`])).n, 0, `IP ${ip} gravado em ${t}`);
+// OPS-04: servidor/conferir.sql (impressão digital da restauração) roda num Postgres comum e cobre contagens,
+// receita, configurações, campanhas, vínculos e permissões; a cópia do banco sai com as mesmas linhas
+{
+  const conferir = readFileSync(new URL('./servidor/conferir.sql', import.meta.url), 'utf8');
+  const impressao = async (banco) => (await banco.query(conferir)).rows.map((r) => r.linha);
+  const original = await impressao(db);
+  for (const k of ['linhas eventos ', 'linhas negocios ', 'linhas campanha_apelidos ', 'receita dos negocios ', 'investimento ativo ',
+    'projetos e configuracoes ', 'campanhas ', 'vinculos de anuncio ']) assert.ok(original.some((l) => l.startsWith(k)), 'conferir.sql: ' + k);
+  assert.ok(original.includes('funcoes abertas a anon/authenticated fonte_de,fuso'), original.join('\n'));
+  assert.ok(original.includes('tabelas sem RLS -'), original.join('\n'));
+  const copia = new PGlite({ loadDataDir: await db.dumpDataDir() });
+  assert.deepEqual(await impressao(copia), original, 'cópia do banco confere');
+  await db.exec(`update projetos set config = config || '{"x":1}' where id = 'teste'`);
+  assert.notDeepEqual(await impressao(db), original, 'mudar uma configuração muda a impressão');
+  await db.exec(`update projetos set config = config - 'x' where id = 'teste'`);
+  await copia.close();
+}
 // OPS-01: a lista de projetos diz quando chegou o último evento, mesmo fora do período
 {
   const lista = (await um(`select projetos_resumo(now() + interval '1 hour') r`)).r;

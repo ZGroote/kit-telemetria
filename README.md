@@ -278,7 +278,21 @@ docker compose stop funcoes
 docker compose exec -T banco pg_restore -U postgres -d postgres --clean --if-exists < backups/telemetria-AAAA-MM-DD.dump
 docker compose start funcoes
 ```
-O CI restaura um backup a cada push e confere que nada se perdeu.
+**Restaurar em outra máquina** (a VPS morreu, troca de provedor): na máquina nova, instale o kit como acima, com o
+mesmo `.env` (as mesmas chaves) e `docker compose up -d`. Isso cria o banco vazio. Copie o `.dump` para
+`servidor/backups/` e rode os mesmos três comandos de restauração acima. Para conferir, rode
+`docker compose exec -T banco psql -U postgres -tA < conferir.sql` nas duas máquinas (ou na nova e guarde a saída
+junto com cada backup): as linhas precisam sair iguais. Ela compara contagens de cada tabela, receita, investimento,
+configurações dos projetos, campanhas, vínculos de anúncio e permissões, sem mostrar dado de visita. Depois abra o
+painel com a mesma chave e confira o **Último evento recebido** de cada site.
+
+**Antes de atualizar o kit** (principalmente quando o CHANGELOG traz **[migração]** que mexe em dados antigos):
+`docker compose restart backup` e guarde o arquivo do dia fora da VPS. Se a atualização der errado, volte o código
+(`git checkout` da versão anterior, `docker compose up -d --build`) e restaure esse backup: migração não tem desfazer
+automático, o backup é a reversão.
+
+O CI, a cada push, restaura o backup num Postgres novo com o kit instalado do zero, compara o `conferir.sql` linha a
+linha e confere que o relatório da cópia responde com a mesma chave e a mesma lista de projetos.
 
 **Oracle Cloud, camada grátis:** crie uma instância (Ampere/ARM ou AMD) com Ubuntu. Libere a entrada TCP 80 e 443 na
 *Security List* da rede (VCN) **e** no firewall da própria máquina, que nas imagens da Oracle vem fechado:
@@ -1059,7 +1073,10 @@ delete from projetos where id = 'loja';
 ### Atualizar para uma versão nova do kit
 
 Cada versão roda por cima da anterior sem perder dados. No [CHANGELOG](CHANGELOG.md), cada versão diz o que pede:
-**[migração]**, **[funções]** e/ou **[JS]**. Faça só os passos que aparecem:
+**[migração]**, **[funções]** e/ou **[JS]**. Antes de uma **[migração]**, guarde uma cópia: na VPS, o backup do dia
+(seção 3D); no Supabase, `npx supabase db dump --data-only -f antes.sql`, e rode o
+[`servidor/conferir.sql`](servidor/conferir.sql) no SQL Editor, guardando o resultado para comparar depois.
+Faça só os passos que aparecem:
 1. rode `npx supabase db push` (ou cole no SQL Editor, em ordem, só as migrações que você ainda não rodou);
 2. publique as duas funções de novo (passo 5);
 3. troque o `telemetria.js` dos sites e o `index.html` do painel pelos novos (se você tinha trocado `SEU-PROJETO`
