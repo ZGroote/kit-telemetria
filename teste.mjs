@@ -189,6 +189,26 @@ const pedir = async (qs) => (await fetch(`${BASE}/relatorio?projeto=teste&${qs}`
     assert.equal((await lerP('?projeto=teste', 'POST')).status, 403, 'e não grava');
     assert.equal((await fetch(`${BASE}/relatorio?dias=7`, { headers: { 'x-chave': 'teste:' + LP } })).status, 401, 'o prefixo do projeto não faz parte da chave');
   }
+  // SEG-01: matriz de rotas × chaves. Sem chave, chave errada, chave do CRM e chaves de leitura: cada rota só abre
+  // para quem deve. Rota nova entra aqui (e no LE do relatorio/index.ts, se for de leitura).
+  {
+    const rotas = [['?dias=7'], ['?projeto=teste&dias=7&mapa=0'], ['?projeto=teste&dias=7&mapa=1'], ['?projeto=teste&campanhas=1&dias=1'],
+      ['?projeto=teste&config=1'], ['?projeto=teste&atribuicao=1'], ['?projeto=teste&negocios=1'], ['?projeto=teste&dias=7&exportar=1'],
+      ['?projeto=teste', 'POST'], ['?projeto=teste&atribuicao=1', 'POST'], ['?projeto=teste&alertas=teste', 'POST'],
+      ['?projeto=teste&negocio=1', 'POST'], ['?projeto=teste&negocios=1', 'POST'], ['?projeto=teste&resultado=1', 'POST']];
+    const status = (k, [qs, metodo = 'GET']) => fetch(`${BASE}/relatorio${qs}`, { method: metodo,
+      headers: { ...(k != null && { 'x-chave': k }), 'content-type': 'application/json' }, ...(metodo === 'POST' ? { body: '{}' } : {}) }).then((r) => r.status);
+    for (const r of rotas) {
+      assert.equal(await status(null, r), 401, `sem chave: ${r.join(' ')}`);
+      assert.equal(await status(CHAVE + 'x', r), 401, `chave errada: ${r.join(' ')}`);
+      const crm = r[1] === 'POST' && /negocios?=1|resultado=1/.test(r[0]);
+      if (CR && !crm) assert.equal(await status(CR, r), 401, `chave do CRM: ${r.join(' ')}`);
+    }
+    if (LP) for (const qs of ['?projeto=outro&dias=7&mapa=1', '?projeto=outro&dias=7&mapa=0']) assert.equal(await status(LP, [qs]), 403, `leitura de outro projeto: ${qs}`);
+    // a configuração pública (o script lê sem chave) não carrega nenhuma chave
+    const publica = await (await fetch(`${BASE}/coletar?projeto=teste`)).text();
+    for (const k of [CHAVE, CR, LE, LP].filter(Boolean)) assert.ok(!publica.includes(k), 'chave na configuração pública');
+  }
   // com negócio gravado, a moeda não muda (os valores antigos passariam a valer em outra moeda)
   const trocaMoeda = await fetch(atribuicaoUrl, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' },
     body: JSON.stringify({ atribuicao: { ...atribuicaoBody, receita: { ...atribuicaoBody.receita, moeda: 'EUR' } } }) });

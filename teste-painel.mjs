@@ -1947,6 +1947,17 @@ for (const largura of [390, 1280]) {
   ULTIMO_MOCK = null; t = await abrir(); await entrar(t.pg);
   assert.match(await t.pg.locator('.ultimo-evento').textContent(), /nenhum ainda\. A coleta está configurada/);
   ULTIMO_MOCK = undefined; REL.resumo = salvo; await t.c.close();
+  // SEG-01: a chave nunca sai no CSV nem nos layouts do Meu painel guardados no navegador
+  const SEGREDO = 'chave-secreta-do-painel-123';
+  t = await abrir({ chave: SEGREDO }); await entrar(t.pg, 'abc123', SEGREDO);
+  await aba(t.pg, 'Audiência');
+  const [csvSeg] = await Promise.all([t.pg.waitForEvent('download'),
+    t.pg.locator('section, div').filter({ has: t.pg.locator('h2', { hasText: /^Fontes$/ }) }).last().getByText('Exportar CSV').click()]);
+  assert.ok(!readFileSync(await csvSeg.path(), 'utf8').includes(SEGREDO), 'chave no CSV');
+  await aba(t.pg, 'Meu painel'); await t.pg.waitForTimeout(300);
+  const guardado = await t.pg.evaluate(() => Object.keys(localStorage).filter((k) => k !== 'tel-chave').map((k) => localStorage.getItem(k)).join('\n'));
+  assert.ok(guardado.length > 0 && !guardado.includes(SEGREDO), 'chave fora de tel-chave no navegador');
+  await t.c.close();
 }
 // TEL-03: Conversão separa volume e taxa (taxa em p.p.); cada campo mostra base, abandono e recusas uma vez; a tabela
 // de todos os campos fica recolhida; o texto não atribui causa

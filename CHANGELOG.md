@@ -32,6 +32,8 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 
 - `servidor/conferir.sql`: impressão digital do banco (contagens, receita, investimento, configurações, campanhas, vínculos e permissões, sem dado de visita) para conferir uma restauração. README: restaurar em outra máquina e reversão antes de atualizar. O CI restaura o backup num Postgres novo e confere a impressão e o relatório com a mesma chave.
 
+- `teste.mjs`: matriz de rotas × chaves (sem chave, chave errada, chave do CRM, leitura de outro projeto, inclusive o mapa) e a configuração pública sem nenhuma chave. README: como trocar a chave do CRM e onde as chaves nunca aparecem.
+
 ### Mudado
 - [funções] [JS: `painel/index.html`] Entrada com rótulos visíveis (endereço e chave), Conectar, demonstração e instalar; "Lembrar neste dispositivo" (desmarcado, a chave fica só na aba) e "Sair e esquecer a chave". Erros separados: sem conexão, chave incorreta, sem permissão, nenhum site cadastrado (com "Cadastrar site") e nenhuma visita no período. Com chave de leitura, o painel mostra "Somente leitura" e esconde Configurações (o relatório passa a mandar `x-chave-tipo` e a aceitar `mapa` dessa chave; o painel novo continua abrindo num servidor anterior).
 - [JS: `painel/index.html`] Abas renomeadas e reordenadas: Visão geral, Campanhas, Conversão, Audiência, Páginas, Saúde do site, Mapa de calor e Meu painel. Os endereços antigos (`#essencial`, `#origem`, `#conteudo`, `#qualidade`) continuam. No celular, barra fixa embaixo com Início, Campanhas, Conversão e Mais; voltar a uma aba devolve a rolagem em que ela estava.

@@ -1060,6 +1060,10 @@ e 1.000 por IP (várias pessoas de celular podem dividir o mesmo IP). Para mudar
 **Trocar a chave do painel:** rode de novo o `secrets set RELATORIO_CHAVE=...` (ou mude em Edge Functions → Secrets).
 O painel vai pedir a chave nova. **Trocar ou revogar uma chave de leitura:** edite a lista em `LEITURA_CHAVE`
 (tire ou troque só o item daquele projeto); vale em segundos, sem publicar as funções de novo.
+**Trocar a chave do CRM** (`RESULTADO_CHAVE`): crie a nova, troque no CRM, n8n ou Zapier e confira um envio; os
+envios com a antiga passam a dar 401. Troque qualquer chave que tenha aparecido num print, num chat ou num
+repositório. Na VPS, as três ficam no `servidor/.env` (depois, `docker compose up -d`). Nenhuma chave vai para a
+configuração pública que o script lê, para o CSV, para o JSON do Meu painel ou para os registros das funções.
 
 **Apagar um site e todos os dados dele:**
 ```sql
