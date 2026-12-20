@@ -63,6 +63,10 @@ tr.queda td{color:var(--ruim);font-weight:600}
 #abas a{padding:6px 12px;border:1px solid var(--linha);border-radius:8px;background:var(--card);color:var(--tx);text-decoration:none;white-space:nowrap}
 #abas a[aria-current=page]{background:var(--cor);border-color:var(--cor);color:var(--bg);font-weight:600}
 #abas .mais-abas{display:none}
+/* alvos de pelo menos 24 px (WCAG 2.5.8) fora do texto corrido */
+button.link:not(p button,li button,span button),a.mais,details>summary,input[type=range]{min-height:24px}
+a.mais,button.link:not(p button,li button,span button){display:inline-flex;align-items:center}
+.so-leitor{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .atalhos-aba{display:flex;justify-content:flex-end;gap:6px;margin:0 0 8px}
 #configuracoes :is(form,fieldset){scroll-margin-top:calc(var(--topo,0px) + 12px)}
 .config-tarefas{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.config-tarefas .mini{min-height:32px}
@@ -152,7 +156,7 @@ tfoot tr.total td,.camp-simples tr.total td{font-weight:600;border-top:2px solid
 .corpo-manual li{margin-bottom:6px}
 .aviso-manual{margin:0;padding:8px 12px;border-radius:8px;border-inline-start:3px solid var(--cor);background:var(--card);font-size:14px}
 /* tabelas ordenáveis: o cabeçalho vira botão */
-th button.ordem{all:unset;cursor:pointer;display:inline-flex;gap:4px;align-items:center}th button.ordem:focus-visible{outline:2px solid var(--cor);outline-offset:2px}
+th button.ordem{all:unset;cursor:pointer;display:inline-flex;gap:4px;align-items:center;min-height:24px}th button.ordem:focus-visible{outline:2px solid var(--cor);outline-offset:2px}
 th button.ordem::after{content:'↕';opacity:.35;font-size:11px}th[aria-sort=ascending] button.ordem::after{content:'▲';opacity:.8}th[aria-sort=descending] button.ordem::after{content:'▼';opacity:.8}
 /* gráficos em SVG: marcas finas, grade discreta, dica ao passar o mouse */
 .grafico{position:relative}.grafico svg{display:block;width:100%;height:auto;overflow:visible}
@@ -547,7 +551,10 @@ seletorIdioma.onchange = () => { prefs.idioma = seletorIdioma.value; gravar('tel
 // Monta elementos sem innerHTML: dado vindo do site nunca vira HTML.
 function h(tag, props, ...filhos) {
   const el = document.createElement(tag);
-  Object.assign(el, props || {});
+  // aria-*, data-* e role são atributos: como propriedade (el['aria-label'] = …) não chegariam ao leitor de tela
+  for (const [k, v] of Object.entries(props || {})) {
+    if (/^(aria-|data-)|^role$/.test(k)) { if (v != null && v !== false) el.setAttribute(k, String(v)); } else el[k] = v;
+  }
   for (const f of filhos.flat(Infinity)) if (f != null && f !== false) el.append(f instanceof Node ? f : String(f));
   return el;
 }
@@ -1050,6 +1057,10 @@ const irCriarLink = () => {
   setTimeout(() => document.querySelector('.links select[name=onde]')?.focus({ preventScroll: true }), 400);
 };
 const botaoCriarLink = () => h('button', { type: 'button', className: 'mini criar-link', onclick: irCriarLink }, T('Criar link ou QR', 'Create link or QR'));
+// avisos para leitor de tela (região viva, fora da tela)
+const regiaoViva = h('p', { className: 'so-leitor', role: 'status' });
+document.body.append(regiaoViva);
+const anunciar = (txt) => { regiaoViva.textContent = ''; setTimeout(() => { regiaoViva.textContent = txt; }, 50); };
 let invalidarCampanhas = null;   // depois de salvar campanha/investimento/metas: a aba Campanhas busca de novo
 let visaoCamp = 'safra', toqueCamp = 'ultimo';   // aba Campanhas: safra|calendario, ultimo|primeiro toque
 addEventListener('hashchange', () => {
@@ -1614,7 +1625,17 @@ async function carregar() {
   }
   const feitas = {};
   invalidarCampanhas = 
-() => { cacheCampanhas.clear(); delete feitas.campanhas; if (['campanhas','painel'].includes(abaAtual())) desenhar(); };
+() => {
+  // trocar visão ou crédito (primeiro/último toque) redesenha a aba: o foco volta ao mesmo controle e a troca é anunciada
+  const foco = document.activeElement?.id;
+  cacheCampanhas.clear(); delete feitas.campanhas; if (['campanhas','painel'].includes(abaAtual())) desenhar();
+  if (!foco) return;
+  let tentativas = 0;
+  const devolver = () => { const el = $(foco); if (el && el.isConnected && relatorio.querySelector('.camp-resumo, .camp-simples')) {
+    el.focus(); anunciar(T(`Campanhas atualizadas: ${el.selectedOptions?.[0]?.textContent || ''}.`, `Campaigns updated: ${el.selectedOptions?.[0]?.textContent || ''}.`)); }
+    else if (tentativas++ < 30) setTimeout(devolver, 100); };
+  devolver();
+};
   desenhar = () => {
     const aba = abaAtual();
     abaVista = aba;

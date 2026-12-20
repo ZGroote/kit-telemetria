@@ -457,7 +457,16 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await pg.mouse.click(20, 600);
   assert.ok(!(await pg.locator('#atualizar').isVisible()), 'tocar fora fecha a gaveta');
   await pg.click('#filtros summary');
+  // TEL-06: nenhum controle fora do texto corrido com menos de 24 px, em todas as abas
+  for (const id of ['essencial', 'campanhas', 'conversao', 'origem', 'conteudo', 'qualidade', 'mapa']) {
+    await pg.evaluate((x) => { location.hash = x; }, id); await pg.waitForTimeout(400);
+    const pequenos = await pg.evaluate(() => [...document.querySelectorAll('button, select, input, summary, a')].filter((e) => e.offsetParent && !e.closest('p, li, td, small'))
+      .filter((e) => { const r = e.getBoundingClientRect(); return r.width < 24 || r.height < 24; }).map((e) => e.textContent.trim().slice(0, 30)));
+    assert.deepEqual(pequenos, [], `alvos pequenos em #${id}`);
+  }
+  await pg.evaluate(() => { location.hash = 'essencial'; }); await pg.waitForTimeout(300);
   // TEL-08: modo e "Quem volta" combinam; nenhuma meta passa do total de visitas com meta
+
   assert.match(await pg.locator('.modo').textContent(), /reconhece quem volta/);
   assert.ok((await titulos(pg)).includes('Quem volta'));
   const totalMeta = await pg.evaluate(() => Number(document.querySelector('.destaque-numero .card b').textContent.replace(/\D/g, '')));
@@ -1229,6 +1238,10 @@ for (const largura of [390, 1280]) {
   assert.match(await secDemo.locator('.cp-ir .cp-linha').first().textContent(), /Black Friday Instagram.*1\.000,00.*12\.000,00/);
   assert.match(await secDemo.locator('.cp-ret').textContent(), /Vitrine QR Code.*Sem receita atribuída.*Newsletter quinzenal.*Investimento zero/);
   assert.match(await secDemo.locator('.cp-cob').textContent(), /72,2%.*13 dos 18.*Origem medida 13.*Origem declarada 3.*Sem origem 2/);
+  // TEL-06: o nome do gráfico de cobertura está no DOM (atributo), não numa propriedade solta
+  assert.equal(await secDemo.locator('.cp-pilha').getAttribute('aria-label'), 'Origem medida: 13, Origem declarada: 3, Sem origem: 2');
+  assert.equal(await secDemo.getByRole('img', { name: /Origem medida: 13/ }).count(), 1);
+
   // ordenar a tabela simples não tira o total do fim
   await secDemo.locator('table.camp-simples th button', { hasText: 'Contatos' }).click();
   assert.equal(await secDemo.locator('table.camp-simples tbody tr').first().locator('td').first().textContent(), 'Black Friday Instagram');
@@ -1505,8 +1518,13 @@ for (const largura of [390, 1280]) {
   assert.match(await t.pg.locator('section.campanhas-roi').textContent(), /Calendário mostra o fluxo do período: .* Por isso custo por negócio ganho e retorno não aparecem aqui; para decidir verba, use a safra/);
   // calendário: sem as colunas de custo por negócio ganho e retorno (receita de verba de meses antes)
   assert.deepEqual((await t.pg.locator('section.campanhas-roi table.camp-tab thead th').allTextContents()).slice(6), ['Fechamentos', 'Receita', 'Taxa de fechamento', 'Toques intermediários']);
-  await t.pg.selectOption('#camp-toque', 'primeiro'); await t.pg.waitForTimeout(200);
+  await t.pg.focus('#camp-toque');
+  await t.pg.selectOption('#camp-toque', 'primeiro'); await t.pg.waitForTimeout(500);
   assert.equal(t.pedidos.filter((p) => p.params.campanhas === '1').at(-1).params.toque, 'primeiro');
+  // TEL-06: o foco volta ao seletor redesenhado e a troca é anunciada ao leitor de tela
+  assert.equal(await t.pg.evaluate(() => document.activeElement.id), 'camp-toque');
+  assert.match(await t.pg.locator('.so-leitor[role=status]').textContent(), /Campanhas atualizadas: Primeiro toque/);
+
   assert.equal(await t.pg.locator('#camp-visao').inputValue(), 'calendario', 'a escolha continua depois de buscar de novo');
   const [csv] = await Promise.all([t.pg.waitForEvent('download'), t.pg.locator('section.campanhas-roi').getByText('Exportar CSV').click()]);
   const txt = readFileSync(await csv.path(), 'utf8').replace(/^\uFEFF/, '').split('\r\n');
