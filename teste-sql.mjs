@@ -938,6 +938,14 @@ assert.ok(rv.por_aparelho.every((x) => x.amostras_inp != null && +x.amostras_inp
 const tabelas = (await db.query(`select tablename from pg_tables where schemaname = 'public'`)).rows.map((t) => t.tablename);
 for (const t of tabelas) for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4.4.4', '9.9.9.9'])
   assert.equal((await um(`select count(*)::int n from public.${t} x where x::text like $1`, [`%${ip}%`])).n, 0, `IP ${ip} gravado em ${t}`);
+// OPS-01: a lista de projetos diz quando chegou o último evento, mesmo fora do período
+{
+  const lista = (await um(`select projetos_resumo(now() + interval '1 hour') r`)).r;
+  const t = lista.find((p) => p.id === 'teste');
+  assert.equal(t.sessoes, 0, 'nada no período escolhido');
+  assert.ok(t.ultimo && Date.parse(t.ultimo) <= Date.now() + 60e3, 'último evento fora do período');
+  assert.equal(lista.find((p) => p.id === 'meu-site').ultimo, (await um(`select max(criado) m from eventos where projeto = 'meu-site'`)).m?.toISOString?.() ?? null);
+}
 console.log('ok — banco v2 confere');
 
 // OPS-02: atualizar por cima da 2.2 não perde dado. Banco só com as migrações da 2.2, dados de uso real,

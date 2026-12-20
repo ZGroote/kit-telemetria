@@ -32,6 +32,7 @@ const CANAIS_VALIDOS = ['busca', 'social', 'video', 'offline', 'indicacao', 'dir
 const diaSP = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(d);
 
 // leituraAntiga: chave de leitura num servidor anterior ao &mapa (recusa o parâmetro); chaveTipo: o x-chave-tipo do servidor
+let ULTIMO_MOCK;   // OPS-01: undefined = servidor anterior (não manda "ultimo")
 async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt-BR', leituraAntiga = false, chaveTipo = null } = {}) {
   const c = await navegador.newContext({ locale, acceptDownloads: true });
   const pedidos = [];
@@ -207,7 +208,7 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt
     }
     if (q.method() === 'POST') { config = { ...config, ...corpo }; return json(config); }
     if (u.searchParams.get('config')) return json(config);
-    if (!u.searchParams.get('projeto')) return json([{ id: 'meu-site', nome: 'Meu site', sessoes: 8840 }, { id: 'outro', nome: 'Outro', sessoes: 3 }]);
+    if (!u.searchParams.get('projeto')) return json([{ id: 'meu-site', nome: 'Meu site', sessoes: 8840, ...(ULTIMO_MOCK !== undefined && { ultimo: ULTIMO_MOCK }) }, { id: 'outro', nome: 'Outro', sessoes: 3 }]);
     // como o servidor: &mapa=1 só o mapa, &mapa=0 sem ele, sem parâmetro tudo junto
     const { mapa_calor, alturas, ...semMapa } = REL;
     if (u.searchParams.get('mapa') === '1') return json({ mapa_calor, alturas });
@@ -1937,7 +1938,15 @@ for (const largura of [390, 1280]) {
   const salvo = REL.resumo; REL.resumo = { ...REL.resumo, sessoes: 0 };
   t = await abrir(); await entrar(t.pg);
   assert.match(await t.pg.locator('.sem-atividade').textContent(), /Nenhuma visita registrada neste período/);
-  REL.resumo = salvo; await t.c.close();
+  assert.equal(await t.pg.locator('.ultimo-evento').count(), 0, 'servidor anterior: sem a linha do último evento');
+  await t.c.close();
+  // OPS-01: coleta configurada x atividade recente
+  ULTIMO_MOCK = '2026-12-20T13:05:00Z'; t = await abrir(); await entrar(t.pg);
+  assert.match(await t.pg.locator('.ultimo-evento').textContent(), /Último evento recebido: 20\/12\/2026/);
+  await t.c.close();
+  ULTIMO_MOCK = null; t = await abrir(); await entrar(t.pg);
+  assert.match(await t.pg.locator('.ultimo-evento').textContent(), /nenhum ainda\. A coleta está configurada/);
+  ULTIMO_MOCK = undefined; REL.resumo = salvo; await t.c.close();
 }
 // TEL-03: Conversão separa volume e taxa (taxa em p.p.); cada campo mostra base, abandono e recusas uma vez; a tabela
 // de todos os campos fica recolhida; o texto não atribui causa

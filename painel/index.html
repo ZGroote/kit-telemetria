@@ -976,10 +976,20 @@ function ajustarPeriodo() {
   }
 }
 
+let ULTIMO = new Map();
+// "Último evento recebido": coleta que chega (mesmo fora do período) é diferente de período sem visita (OPS-01)
+function ultimoEvento() {
+  const u = ULTIMO.get($('projeto').value);
+  if (u === undefined || DEMO) return '';
+  const quando = u && new Date(u).toLocaleString(T('pt-BR', 'en-US'), { dateStyle: 'short', timeStyle: 'short' });
+  return h('p', { className: 'ultimo-evento' }, h('strong', null, T('Último evento recebido: ', 'Last event received: ')),
+    u ? quando : T('nenhum ainda. A coleta está configurada, mas nenhum site mandou dados.', 'none yet. Collection is set up, but no site has sent data.'));
+}
 async function iniciar() {
   if ((!chave || !API) && !DEMO) return mostrarEntrar();
   const d = $('dias').value;
   const projetos = await pedir(`?dias=${d === 'p' ? 365 : d}`);
+  ULTIMO = new Map(projetos.map((p) => [p.id, p.ultimo]));   // servidor anterior não manda: fica sem a linha
   document.body.classList.remove('sem-conexao');
   // chave de leitura: sem Configurações nem gravações (o servidor barra de qualquer jeito); Meu painel continua local
   const soLeitura = CHAVE_TIPO === 'leitura';
@@ -1702,6 +1712,7 @@ async function carregar() {
           : cfg.estrito ? T('privacidade máxima (estrito): anônimo, sem cookie e sem IP, sem fuso horário e sem qualidade da rede, só a língua do navegador. Fuso e rede ficam vazios no painel.', 'maximum privacy (strict): anonymous, no cookies or IP, no time zone or network quality, and browser language only. Time zone and network fields are blank in the dashboard.')
           : T('anônimo: sem cookie e sem IP; a mesma pessoa em dias diferentes conta de novo.', 'anonymous: no cookies or IP; the same person is counted again on different days.'),
         desligado.length ? T(` Desligado: ${desligado.join(', ')}.`, ` Off: ${desligado.join(', ')}.`) : ''),
+      ultimoEvento(),
       // projeto sem nenhuma visita no período: não é "deu zero", é provavelmente instalação ou período (UX-04)
       N(s.sessoes) !== 0 || ['campanhas', 'painel'].includes(aba) ? '' : h('p', { className: 'aviso sem-atividade', role: 'note' },
         T('Nenhuma visita registrada neste período. Se o site acabou de ser instalado, abra uma página dele e clique em "Atualizar"; se continuar vazio, confira se o script está na página e se o endereço do site está nos domínios permitidos (Configurações). Ou escolha um período maior.',

@@ -71,10 +71,22 @@ dashboard (1 HTML file) ──GET + key───> "relatorio" function ──> s
 
 ## Quick start
 
-1. Create a free project on Supabase and run the migrations from `supabase/migrations/`.
-2. Deploy the `coletar` and `relatorio` functions and create a dashboard key.
-3. Add `<script src="telemetria.js" data-projeto="meu-site" data-endpoint="https://YOUR-ID.supabase.co/functions/v1/coletar"></script>` into the `<head>` of your website.
-4. Open `painel/index.html`, enter your project URL and key, and monitor your metrics.
+1. Create a free project on Supabase and run the migrations from `supabase/migrations/` (`npx supabase db push`).
+2. Deploy the `coletar` and `relatorio` functions and create the dashboard key (`RELATORIO_CHAVE`).
+3. Register the site with every address it opens from, **with and without `www`** (README in Portuguese, section 4):
+   `insert into projetos (id, nome, origens) values ('meu-site', 'My site', array['https://example.com', 'https://www.example.com']);`
+   An address outside the list is refused: in the site's DevTools, the `coletar` request answers **403**.
+4. Add `<script src="telemetria.js" data-projeto="meu-site" data-endpoint="https://YOUR-ID.supabase.co/functions/v1/coletar"></script>` into the `<head>` of your website.
+5. Open a page of the site in a normal tab (no blocker), wait about 5 seconds and switch tabs.
+6. Open `painel/index.html`, enter your project URL and key. Check the **Last event received** line: with the current
+   time, collection works. "None yet" means the installation is ready but the site has not sent anything: check
+   that the script loads, the `data-projeto` exists (404) and the address is registered (403).
+
+Next, when you want:
+- mark a goal on the site (`window.Telemetria?.goal('contact')`) and see the visit under **Conversion**;
+- create your first campaign link under **Campaigns → Create link or QR** and open it once;
+- to test the CRM connection, send a fictitious deal to a separate project (e.g. `teste-crm`, registered as in
+  step 3), not to the site's: real numbers stay clean.
 
 No kit files need to be edited: the server endpoint is provided in the `<script>` tag and upon dashboard login.
 

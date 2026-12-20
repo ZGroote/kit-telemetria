@@ -78,10 +78,21 @@ painel (1 arquivo HTML) ──GET + chave──> função "relatorio" ──> re
 
 ## Começo rápido
 
-1. Crie um projeto grátis no Supabase e rode as migrações de `supabase/migrations/`.
-2. Publique as funções `coletar` e `relatorio` e crie a chave do painel.
-3. Ponha `<script src="telemetria.js" data-projeto="meu-site" data-endpoint="https://SEU-ID.supabase.co/functions/v1/coletar"></script>` no `<head>` do site.
-4. Abra `painel/index.html`, informe o endereço do projeto e a chave, e acompanhe.
+1. Crie um projeto grátis no Supabase e rode as migrações de `supabase/migrations/` (`npx supabase db push`).
+2. Publique as funções `coletar` e `relatorio` e crie a chave do painel (`RELATORIO_CHAVE`).
+3. Cadastre o site com os endereços de onde ele abre, **com e sem `www`** ([seção 4](#4-cadastrar-um-site)).
+   Endereço fora da lista é recusado: no F12 do site, o pedido `coletar` responde **403**.
+4. Ponha `<script src="telemetria.js" data-projeto="meu-site" data-endpoint="https://SEU-ID.supabase.co/functions/v1/coletar"></script>` no `<head>` do site.
+5. Abra uma página do site numa aba comum (sem bloqueador), espere uns 5 segundos e troque de aba.
+6. Abra `painel/index.html`, informe o endereço do projeto e a chave. Confira a linha **Último evento recebido**:
+   com o horário de agora, a coleta está funcionando. "Nenhum ainda" quer dizer que a instalação está pronta, mas
+   o site não mandou nada: veja [Problemas comuns](#10-problemas-comuns).
+
+Depois, quando quiser:
+- marque uma meta no site (`window.Telemetria?.goal('contato')`) e veja a visita em **Conversão**;
+- crie o primeiro link de divulgação em **Campanhas → Criar link ou QR** e abra o link uma vez;
+- para testar a ligação com o CRM, mande um negócio fictício para um projeto separado (por exemplo `teste-crm`,
+  cadastrado como no passo 3), não para o do site: assim os números de verdade ficam limpos.
 
 Nenhum arquivo do kit precisa ser editado: o endereço do servidor vai no `<script>` e na entrada do painel.
 

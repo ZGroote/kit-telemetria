@@ -11,7 +11,7 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 
 ## Não lançado
 
-**Para atualizar a partir da 2.2:** [migração] `20261213000000_alertas_campanhas.sql`, `20261214000000_anuncios.sql`, `20261215000000_serie_anterior.sql`, `20261216000000_amostras_vitais.sql`, `20261217000000_cobertura_gasto.sql`, `20261218000000_identidade_campanha.sql`, `20261219000000_entrada_e_metas.sql` e `20261220000000_funil_e_mapa.sql` · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
+**Para atualizar a partir da 2.2:** [migração] `20261213000000_alertas_campanhas.sql`, `20261214000000_anuncios.sql`, `20261215000000_serie_anterior.sql`, `20261216000000_amostras_vitais.sql`, `20261217000000_cobertura_gasto.sql`, `20261218000000_identidade_campanha.sql`, `20261219000000_entrada_e_metas.sql` `20261220000000_funil_e_mapa.sql` e `20261221000000_ultimo_evento.sql` · [funções] `coletar` e `relatorio` · [JS] `telemetria.js` e `painel/index.html`.
 
 ### Adicionado
 - [JS: `painel/index.html`] Aba **Meu painel** (`#painel`): monte o próprio painel com cartões (indicador com objetivo, evolução diária, ranking, funil por alcance, fórmula de dois indicadores, pontos de atenção, aparelhos, receita atribuída e nota), arraste ou setas para reorganizar, temas, marca, logotipo e capa. Até 12 painéis por projeto, salvos neste navegador; exporta e importa layout em JSON (validado: lista de cartões, nunca código; sem chaves nem medições). Modelos de loja, serviços e imobiliária em `modelos/`; guia em `docs/EDITOR.md`. ROAS e custo por ganho são os do servidor, e a fórmula não os recria. A demonstração guarda as preferências à parte dos projetos conectados.
@@ -25,6 +25,8 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 - [JS: `painel/index.html`] Resumo personalizável na aba Essencial: Personalizar escolhe os números que aparecem (os 6 de sempre, taxa de conversão, LCP, INP, CLS, erros no site e cada meta). Fica salvo por site, neste navegador; Voltar ao padrão desfaz.
 - [JS: `painel/index.html`] Manual da aba Campanhas explica o resumo e o Imprimir / PDF.
 - Documentação conferida com o que o kit faz hoje: README (aba Campanhas, alertas, aplicativo e `.rpm`, primeiros passos, chave de leitura por projeto e como revogar), `docs/api.md` (chave de leitura, `campanhas=1`, 403), ROADMAP e SECURITY (aplicativo no escopo). ROADMAP ganhou conversões para a Meta e o Google (opcional) e guia de instalação em vídeo.
+
+- [migração] [JS: `painel/index.html`] O painel mostra o **Último evento recebido** do projeto, mesmo fora do período escolhido: separa "a coleta chega" de "não houve visita neste período". Começo rápido (português e inglês) com o cadastro dos endereços do site, a conferência da primeira visita e os próximos passos (meta, primeiro link, negócio fictício em projeto separado).
 
 ### Mudado
 - [funções] [JS: `painel/index.html`] Entrada com rótulos visíveis (endereço e chave), Conectar, demonstração e instalar; "Lembrar neste dispositivo" (desmarcado, a chave fica só na aba) e "Sair e esquecer a chave". Erros separados: sem conexão, chave incorreta, sem permissão, nenhum site cadastrado (com "Cadastrar site") e nenhuma visita no período. Com chave de leitura, o painel mostra "Somente leitura" e esconde Configurações (o relatório passa a mandar `x-chave-tipo` e a aceitar `mapa` dessa chave; o painel novo continua abrindo num servidor anterior).
