@@ -276,9 +276,12 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await t.pg.uncheck('input[name=cliques]');
   await t.pg.check('input[name=identificar][value=id]');
   assert.ok(await t.pg.isVisible('.config-aviso'), 'aviso de consentimento');
+  assert.ok(!(await t.pg.isVisible('textarea[name=origens]')), 'opções técnicas recolhidas');
+  await t.pg.click('.config-tecnico summary');
   await t.pg.fill('textarea[name=origens]', 'https://exemplo.com.br\n\nhttps://www.exemplo.com.br ');
   await t.pg.fill('input[name=guardar_dias]', '90');
-  await t.pg.click('text=Salvar'); await t.pg.waitForTimeout(300);
+  await t.pg.click('button:text-is("Salvar coleta e privacidade")'); await t.pg.waitForTimeout(300);
+
   const { metodo, corpo } = t.ultimo();
   assert.equal(metodo, 'POST');
   assert.deepEqual(corpo.origens, ['https://exemplo.com.br', 'https://www.exemplo.com.br']);
@@ -287,6 +290,28 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.match(await t.pg.textContent('#configuracoes'), /Salvo/);
   await t.c.close();
 }
+// 4a) UX-08: atalhos por tarefa focam o destino (fora do topo fixo); rascunho fica ao fechar e abrir; volta onde estava
+{
+  const t = await abrir();
+  await entrar(t.pg);
+  await t.pg.evaluate(() => scrollTo(0, 400)); await t.pg.waitForTimeout(50);
+  const y0 = await t.pg.evaluate(() => scrollY);
+  await t.pg.click('header button:text-is("Configurações")'); await t.pg.waitForTimeout(300);
+  assert.deepEqual(await t.pg.locator('.config-tarefas button').allTextContents(), ['Coletar dados', 'Divulgar', 'Trazer gastos', 'Trazer vendas', 'Voltar ao relatório']);
+  await t.pg.click('.config-tarefas button:text-is("Trazer vendas")'); await t.pg.waitForTimeout(150);
+  assert.equal(await t.pg.evaluate(() => document.activeElement.textContent), 'Negócios do CRM', 'foco no destino');
+  const [topoLeg, fundoHeader] = await t.pg.evaluate(() => [document.activeElement.getBoundingClientRect().top, document.querySelector('header').getBoundingClientRect().bottom]);
+  assert.ok(topoLeg >= fundoHeader - 1, `não fica sob o topo fixo (${topoLeg} < ${fundoHeader})`);
+  await t.pg.uncheck('input[name=cliques]');
+  const pedidosAntes = t.pedidos.length;
+  await t.pg.click('.config-tarefas button:text-is("Voltar ao relatório")'); await t.pg.waitForTimeout(150);
+  assert.ok(Math.abs(await t.pg.evaluate(() => scrollY) - y0) < 5, 'volta à rolagem de origem');
+  await t.pg.click('header button:text-is("Configurações")'); await t.pg.waitForTimeout(200);
+  assert.equal(await t.pg.isChecked('input[name=cliques]'), false, 'rascunho preservado');
+  assert.equal(t.pedidos.length, pedidosAntes, 'sem buscar de novo');
+  await t.c.close();
+}
+
 // 4b) privacidade máxima: trava "Reconhecer quem volta" em Desligado, salva e aparece no modo à vista
 {
   const t = await abrir();
@@ -316,6 +341,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await t.pg.click('text=Configurações'); await t.pg.waitForTimeout(300);
   await t.pg.click('text=Enviar teste');
   assert.match(await t.pg.textContent('#configuracoes'), /Salve o endereço antes de testar/);
+  await t.pg.click('.config-tecnico summary');
   await t.pg.fill('input[name=webhook]', 'https://hooks.exemplo/abc');
   await t.pg.click('text=Salvar'); await t.pg.waitForTimeout(300);
   assert.deepEqual(t.ultimo().corpo.alertas, { webhook: 'https://hooks.exemplo/abc', painel: '' }, 'aberto do computador (file://): sem link');

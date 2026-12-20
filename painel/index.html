@@ -63,6 +63,9 @@ tr.queda td{color:var(--ruim);font-weight:600}
 #abas a{padding:6px 12px;border:1px solid var(--linha);border-radius:8px;background:var(--card);color:var(--tx);text-decoration:none;white-space:nowrap}
 #abas a[aria-current=page]{background:var(--cor);border-color:var(--cor);color:var(--bg);font-weight:600}
 #abas .mais-abas{display:none}
+#configuracoes :is(form,fieldset){scroll-margin-top:calc(var(--topo,0px) + 12px)}
+.config-tarefas{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.config-tarefas .mini{min-height:32px}
+.config-tecnico>summary{cursor:pointer;font-weight:600;margin:8px 0}
 .destaque{border:1px solid var(--linha);border-radius:12px;background:var(--card);padding:14px 16px}
 .destaque .topo select{max-width:52%}
 .destaque .destaque-numero .card{border:none;padding:4px 0;background:none;box-shadow:none}
@@ -2160,8 +2163,21 @@ botaoConfig.setAttribute('aria-controls', 'configuracoes');
 botaoConfig.setAttribute('aria-expanded', 'false');
 $('atualizar').after(botaoConfig);
 const conteudoConfig = h('div');
+// Atalhos por tarefa: cada um leva ao lugar certo e põe o foco no título (sem ficar sob o topo fixo)
+const irConfig = (sel) => { const alvoC = painelConfig.querySelector(sel); if (!alvoC) return;
+  const t = alvoC.querySelector('legend, h2, h3') || alvoC; t.tabIndex = -1; t.focus({ preventScroll: true }); alvoC.scrollIntoView({ block: 'start' }); };
+const tarefasConfig = h('nav', { className: 'config-tarefas' },
+  h('button', { type: 'button', className: 'mini', onclick: () => irConfig('#config-coleta') }, T('Coletar dados', 'Collect data')),
+  h('button', { type: 'button', className: 'mini', onclick: () => irConfig('.atrib-campanhas') }, T('Divulgar', 'Promote')),
+  h('button', { type: 'button', className: 'mini', onclick: () => irConfig('.atrib-investimentos') }, T('Trazer gastos', 'Bring in spend')),
+  h('button', { type: 'button', className: 'mini', onclick: () => irConfig('.atrib-negocios') }, T('Trazer vendas', 'Bring in sales')),
+  h('button', { type: 'button', className: 'mini', onclick: () => fecharConfig(true) }, T('Voltar ao relatório', 'Back to the report')));
+tarefasConfig.setAttribute('aria-label', T('Tarefas das configurações', 'Settings tasks'));
+// o topo fica fixo no computador: os atalhos rolam até logo abaixo dele (--topo), não para baixo dele
+new ResizeObserver(() => document.documentElement.style.setProperty('--topo',
+  getComputedStyle(document.querySelector('header')).position === 'sticky' ? document.querySelector('header').offsetHeight + 'px' : '0px')).observe(document.querySelector('header'));
 const painelConfig = h('section', { id: 'configuracoes', hidden: true },
-  h('h2', { id: 'titulo-config' }, T('Configurações do projeto', 'Project settings')), conteudoConfig);
+  h('h2', { id: 'titulo-config' }, T('Configurações do projeto', 'Project settings')), tarefasConfig, conteudoConfig);
 painelConfig.setAttribute('aria-labelledby', 'titulo-config');
 const relatorio = h('div', { id: 'relatorio' });
 $('main').append(painelConfig, relatorio);
@@ -2319,17 +2335,29 @@ const avisoManual = h('p', { className: 'aviso-manual', role: 'note' }, T('Prime
   h('button', { type: 'button', className: 'link', onclick: () => { avisoManual.remove(); gravar('tel-manual', '1'); } }, T('Dispensar', 'Dismiss')));
 if (!ler('tel-manual')) $('main').prepend(avisoManual);
 let seqConfig = 0;
-function fecharConfig() {
+// origem: onde a pessoa estava (rolagem e foco) ao abrir; ao sair, volta para lá (aba e filtros não mudam)
+let origemConfig = null;
+let tecnicoAberto = false;   // salvar redesenha o formulário: as opções técnicas continuam como a pessoa deixou
+function fecharConfig(voltar) {
   seqConfig++;
   painelConfig.hidden = true;
   botaoConfig.setAttribute('aria-expanded', 'false');
+  if (voltar && origemConfig) { scrollTo(0, origemConfig.y); (origemConfig.foco?.isConnected ? origemConfig.foco : botaoConfig).focus({ preventScroll: true }); }
+  origemConfig = null;
 }
-botaoConfig.onclick = () => painelConfig.hidden ? abrirConfig() : fecharConfig();
+// fechar e abrir de novo no mesmo projeto não busca de novo: o que foi digitado e não salvo continua lá
+botaoConfig.onclick = () => painelConfig.hidden ? abrirConfig() : fecharConfig(true);
 
 async function abrirConfig() {
-  const projeto = $('projeto').value, n = ++seqConfig;
+  const projeto = $('projeto').value;
+  if (painelConfig.hidden) origemConfig = { y: scrollY, foco: document.activeElement };
+  if (painelConfig.hidden && painelConfig.dataset.carregado === projeto) {
+    painelConfig.hidden = false; botaoConfig.setAttribute('aria-expanded', 'true'); return;
+  }
+  const n = ++seqConfig;
   const qs = '?projeto=' + encodeURIComponent(projeto);
   painelConfig.dataset.projeto = projeto;
+  delete painelConfig.dataset.carregado;
   painelConfig.hidden = false;
   botaoConfig.setAttribute('aria-expanded', 'true');
   const estado = h('p', { className: 'dica', role: 'status' }, T('Carregando configurações…', 'Loading settings…'));
@@ -2345,6 +2373,7 @@ async function abrirConfig() {
     conteudoConfig.replaceChildren(caixaGeral, caixaAtrib);
     montarConfig(caixaGeral, dados, qs, n);
     montarAtribuicao(caixaAtrib, atrib, qs, n);
+    painelConfig.dataset.carregado = projeto;
   } catch (e) {
     if (n !== seqConfig || e.message === 'chave') return;
     estado.className = 'ruim';
@@ -2387,21 +2416,23 @@ function montarConfig(caixa, dados, qs, n, mensagem = '') {
       if (e.message !== 'chave') { estado.className = 'ruim'; estado.textContent = e.message; }
     }
   } }, T('Enviar teste', 'Send test'));
-  const salvar = h('button', { type: 'submit' }, T('Salvar', 'Save'));
-  const cancelar = h('button', { type: 'button', onclick: () => { fecharConfig(); botaoConfig.focus(); } }, T('Cancelar', 'Cancel'));
-  const form = h('form', null,
+  const salvar = h('button', { type: 'submit' }, T('Salvar coleta e privacidade', 'Save collection and privacy'));
+  const cancelar = h('button', { type: 'button', onclick: () => fecharConfig(true) }, T('Fechar', 'Close'));
+  const form = h('form', { id: 'config-coleta' },
     grupo(T('Coletar', 'Collect'), coleta.map(([id, titulo, dica, nivel]) =>
       opcao(h('input', { type: 'checkbox', name: id, checked: dados.config[id] }), titulo, dica, nivel))),
     grupo(T('Nível de privacidade', 'Privacy level'), [opcao(estrito, T('Privacidade máxima (modo estrito)', 'Maximum privacy (strict mode)'),
       T('Não envia fuso horário nem qualidade da rede e guarda só a língua do navegador (pt, não pt-BR). Deixa "Reconhecer quem volta" desligado. Página, origem, conversão e velocidade continuam.', 'Does not send time zone or network quality, and stores only the browser language (such as en, not en-US). "Recognize returning visitors" is disabled. Page, source, conversion, and performance data are still collected.'), T('mais privado', 'more private'))]),
     grupo(T('Reconhecer quem volta', 'Recognize returning visitors'), modos.map(([id, titulo, dica, nivel]) =>
       opcao(h('input', { type: 'radio', name: 'identificar', value: id, checked: modo === id, onchange: () => explicar(id) }), titulo, dica, nivel)), aviso),
+    // opções técnicas recolhidas; abertas quando ainda não há domínio (instalação nova)
+    h('details', { className: 'config-tecnico', open: tecnicoAberto || !dados.origens.length, ontoggle: (e) => { tecnicoAberto = e.target.open; } }, h('summary', null, T('Opções técnicas: domínios, retenção e alertas', 'Technical options: domains, retention and alerts')),
     h('label', { className: 'config-campo' }, T('Domínios permitidos', 'Allowed domains'), origens,
       h('small', null, T('Um por linha. Ex.: https://meusite.com.br, https://www.meusite.com.br ou http://localhost:* para testes. Lista vazia aceita qualquer origem.', 'One per line. For example: https://example.com, https://www.example.com, or http://localhost:* for testing. An empty list accepts any origin.'))),
     h('label', { className: 'config-campo' }, T('Guardar dados por', 'Keep data for'), dias,
       h('small', null, T('De 1 a 3650 dias. Dados mais antigos são removidos.', 'From 1 to 3650 days. Older data is deleted.'))),
     h('label', { className: 'config-campo' }, T('Alertas (webhook)', 'Alerts (webhook)'), webhook,
-      h('small', null, T('Avisa quando a conversão cai, uma página fica lenta ou aparece erro de JavaScript novo. Só com volume suficiente (100 visitas e 7 dias) e uma vez por problema. Vazio = desligado.', 'Notifies you when conversions drop, a page slows down, or a new JavaScript error appears. Requires enough data (100 visits over 7 days) and sends once per issue. Blank = off.'))),
+      h('small', null, T('Avisa quando a conversão cai, uma página fica lenta ou aparece erro de JavaScript novo. Só com volume suficiente (100 visitas e 7 dias) e uma vez por problema. Vazio = desligado.', 'Notifies you when conversions drop, a page slows down, or a new JavaScript error appears. Requires enough data (100 visits over 7 days) and sends once per issue. Blank = off.')))),
     h('div', { className: 'config-acoes' }, salvar, testar, cancelar, estado));
   travar(estrito.checked);
   form.onsubmit = async (e) => {
@@ -3236,7 +3267,7 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
           `Unassigned variants: ${k.variantes.slice(0, 5).map((v) => `"${v.valor}" (${num(v.visitas, 0)} visits)`).join(', ')}. `) : '',
         k.decisao ? T(`Vão para ${nomeCamp(k.decisao.campanha)} (decidido por ${k.decisao.por} em ${diaBR(String(k.decisao.em).slice(0, 10))}). `, `They go to ${nomeCamp(k.decisao.campanha)} (decided by ${k.decisao.por} on ${diaBR(String(k.decisao.em).slice(0, 10))}). `)
           : T('Até decidir, não vão para nenhuma e o retorno das duas fica suspenso. ', 'Until you decide, they go to neither, and return for both is on hold. '),
-        T('Vão para ', 'Send to '), sel, ' ', h('button', { type: 'button', className: 'mini', onclick: () => decidir({ apelido: { valor: k.chave, campanha: sel.value ? Number(sel.value) : null } }) }, T('Salvar', 'Save')));
+        T('Vão para ', 'Send to '), sel, ' ', h('button', { type: 'button', className: 'mini', onclick: () => decidir({ apelido: { valor: k.chave, campanha: sel.value ? Number(sel.value) : null } }) }, T('Salvar destino', 'Save destination')));
     })),
     pendAn.length > 0 && h('ul', { className: 'id-anuncios' }, pendAn.map((x) => {
       const sel = escolha(x.candidatos || todas, null, T('Escolha a campanha', 'Choose the campaign'));
