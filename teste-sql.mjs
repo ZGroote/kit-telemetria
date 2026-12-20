@@ -869,6 +869,8 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   // desligar e religar no meio do dia de hoje: o período de 30 dias não foi medido por inteiro
   await db.exec(`update projetos set config='{"metas":false}' where id='med'`);
   assert.equal((await um(`select metas_desde('med') x`)).x, null, 'desligada: sem medição');
+  // horários fixos (13h desliga, 14h religa): com "agora", depois das 14h o desligamento parecia o mais recente
+  await db.exec(`update coleta_mudancas set em = date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo' + interval '13 hours' where projeto='med' and id = (select max(id) from coleta_mudancas where projeto='med')`);
   await db.exec(`update projetos set config='{}' where id='med'`);
   await db.exec(`update coleta_mudancas set em = date_trunc('day', now() at time zone 'America/Sao_Paulo') at time zone 'America/Sao_Paulo' + interval '14 hours' where projeto='med' and id = (select max(id) from coleta_mudancas where projeto='med')`);
   const c2 = await cp(30);
