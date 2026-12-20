@@ -754,6 +754,19 @@ for (const largura of [390, 1280]) {
   assert.ok(!html.includes('viewport" content="w"') && (html.match(/<script>/g) || []).length === 1, 'só a prévia, nada de script da página');
   assert.ok(html.includes('content="x&quot;&gt;&lt;script&gt;'), 'conteúdo da prévia escapado');
   assert.match(await sec.textContent(), /mesma da página de destino/);
+  // UX-09: destino e teste à vista; o curto fica "publicação pendente" até alguém conferir que está no ar
+  assert.match(txt, /Destino: https:\/\/exemplo\.com\.br\/agendar/);
+  assert.equal(await sec.getByRole('link', { name: /Testar o link/ }).getAttribute('href'), 'https://exemplo.com.br/agendar?utm_source=instagram&utm_medium=social&utm_campaign=bio');
+  assert.match(await sec.locator('.curto-situacao').textContent(), /publicação pendente/);
+  await sec.getByText('Conferir o link curto').click(); await t.pg.waitForTimeout(300);
+  assert.match(await sec.locator('.curto-situacao').textContent(), /no ar/);
+  // "Criar link ou QR" na aba Campanhas leva ao gerador, com o foco em "Onde você vai divulgar"
+  await aba(t.pg, 'Campanhas'); await t.pg.waitForTimeout(250);
+  await t.pg.locator('section.campanhas-roi .criar-link').click(); await t.pg.waitForTimeout(700);
+  assert.equal(await t.pg.evaluate(() => location.hash), '#origem');
+  assert.equal(await t.pg.evaluate(() => document.activeElement.name), 'onde');
+  await aba(t.pg, 'Audiência');
+
 
   // QR code: o da tela, o PNG e o SVG baixados levam ao link completo (lidos por um leitor de QR, como a câmera do celular)
   const lerQR = ({ w, h, px }) => jsQR(Uint8ClampedArray.from(px), w, h)?.data;
@@ -1621,8 +1634,14 @@ for (const largura of [390, 1280]) {
   assert.equal(envios().length, antesA + 1, 'B vai uma vez, mesmo com dois cliques');
   assert.equal(envios().at(-1).corpo.negocios[0].id, 'B-1');
   assert.equal(envios().at(-1).params.sobrescrever, undefined, 'com as opções da prévia de B');
+  // UX-09: a planilha de exemplo baixa e passa na própria leitura (3 negócios, nenhuma linha recusada)
+  const [dl] = await Promise.all([t.pg.waitForEvent('download'), neg.getByText('Baixar planilha de exemplo').click()]);
+  const exemplo = await (await import('node:fs/promises')).readFile(await dl.path(), 'utf8');
+  await enviar('negocios-exemplo.csv', exemplo);
+  assert.match(previa, /3 negócios lidos/); assert.doesNotMatch(previa, /recusadas/);
   // a planilha declara o período completo: depois de todas as partes, numa operação à parte, e só sem recusa
   const hojeIso = await t.pg.evaluate(() => dataIso());
+
   const declaracoes = () => t.pedidos.filter((p) => p.corpo?.negocios_completo !== undefined).length;
   await neg.locator('input[name=completo_desde]').fill('2026-10-01');
   await neg.locator('input[name=planilha_completa]').check();

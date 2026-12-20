@@ -63,6 +63,7 @@ tr.queda td{color:var(--ruim);font-weight:600}
 #abas a{padding:6px 12px;border:1px solid var(--linha);border-radius:8px;background:var(--card);color:var(--tx);text-decoration:none;white-space:nowrap}
 #abas a[aria-current=page]{background:var(--cor);border-color:var(--cor);color:var(--bg);font-weight:600}
 #abas .mais-abas{display:none}
+.atalhos-aba{display:flex;justify-content:flex-end;gap:6px;margin:0 0 8px}
 #configuracoes :is(form,fieldset){scroll-margin-top:calc(var(--topo,0px) + 12px)}
 .config-tarefas{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}.config-tarefas .mini{min-height:32px}
 .config-tecnico>summary{cursor:pointer;font-weight:600;margin:8px 0}
@@ -1042,6 +1043,13 @@ function irAoAlvo() {
   foco.classList.add('alvo'); setTimeout(() => foco.classList.remove('alvo'), 2500);
   foco.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
+// "Criar link ou QR" (Campanhas e Audiência): vai aos Links de divulgação e põe o foco em "Onde você vai divulgar"
+const irCriarLink = () => {
+  alvo = { titulo: T('Links de divulgação', 'Promotion links'), sel: 'select[name=onde]', tentativas: 0 };
+  if (location.hash === '#origem') irAoAlvo(); else location.hash = 'origem';
+  setTimeout(() => document.querySelector('.links select[name=onde]')?.focus({ preventScroll: true }), 400);
+};
+const botaoCriarLink = () => h('button', { type: 'button', className: 'mini criar-link', onclick: irCriarLink }, T('Criar link ou QR', 'Create link or QR'));
 let invalidarCampanhas = null;   // depois de salvar campanha/investimento/metas: a aba Campanhas busca de novo
 let visaoCamp = 'safra', toqueCamp = 'ultimo';   // aba Campanhas: safra|calendario, ultimo|primeiro toque
 addEventListener('hashchange', () => {
@@ -1486,6 +1494,7 @@ async function carregar() {
         L('fontes').length > 5 && h('a', { className: 'mais', href: '#origem' }, T(`Todas as ${L('fontes').length} fontes e as campanhas →`, `All ${L('fontes').length} sources and campaigns →`))),
       metas()]; },
     origem: () => [
+      h('div', { className: 'atalhos-aba' }, botaoCriarLink()),
       bloco(T('Visitas por dia', 'Visits by day'), null, tabela(L('por_dia'), [[T('Dia', 'Day'), (d) => diaBR(d.dia), 0, (d) => d.dia], ['', (d) => barra(d.sessoes, maxDia)],
         [T('Visitas', 'Visits'), (d) => num(d.sessoes, 0), 1], [T('Visitantes', 'Visitors'), (d) => num(d.visitantes, 0), 1]])),
       bloco(T('Fontes', 'Sources'), T('De onde vêm as visitas. Clique numa fonte para filtrar o painel por ela. Valor = soma do valor das metas, inclusive as que o CRM informou (proposta, contrato).', 'Where visits came from. Click a source to filter the dashboard. Value is the sum of goal values, including those reported by the CRM (proposal, contract).'),
@@ -1929,9 +1938,24 @@ function linksCurtos(site, paginas) {
     const qr = qrMatriz(completo), arq = 'qrcode-' + (nome.value || 'link');
     const tela = qrCanvas(qr, 180);
     tela.setAttribute('role', 'img'); tela.setAttribute('aria-label', T('QR code do link completo', 'QR code for the full link'));
+    // o curto só funciona depois que o arquivo está no site: até alguém conferir, a publicação fica "pendente"
+    const situacao = h('span', { className: 'med curto-situacao' }, T('publicação pendente: baixe o arquivo abaixo e publique no site', 'publication pending: download the file below and publish it on the site'));
+    const conferir = h('button', { type: 'button', onclick: async () => {
+      situacao.className = 'dica curto-situacao'; situacao.textContent = T('conferindo…', 'checking…');
+      try {
+        const resp = await fetch(curto, { method: 'GET', cache: 'no-store', signal: AbortSignal.timeout(5000) });
+        situacao.className = resp.ok ? 'bom curto-situacao' : 'med curto-situacao';
+        situacao.textContent = resp.ok ? T('no ar: o link curto já abre', 'live: the short link works') : T(`ainda não está no site (resposta ${resp.status}): publique o arquivo`, `not on the site yet (status ${resp.status}): publish the file`);
+      } catch (_) {
+        situacao.className = 'dica curto-situacao';
+        situacao.textContent = T('não deu para conferir daqui (o site não deixa): abra o link curto para testar', 'could not check from here (the site does not allow it): open the short link to test');
+      }
+    } }, T('Conferir o link curto', 'Check the short link'));
     resultado.replaceChildren(
+      h('div', null, h('strong', null, T('Destino: ', 'Destination: ')), h('code', null, base + alvo.pathname), ' ',
+        h('a', { href: completo, target: '_blank', rel: 'noopener' }, T('Testar o link (abre em outra aba)', 'Test the link (opens in a new tab)'))),
       h('div', null, h('strong', null, T('Link completo, já funciona: ', 'Full link, ready to use: ')), h('code', null, completo), copiar(completo)),
-      h('div', null, h('strong', null, T('Link curto: ', 'Short link: ')), h('code', null, curto.replace(/^https?:\/\//, '')), copiar(curto)),
+      h('div', null, h('strong', null, T('Link curto: ', 'Short link: ')), h('code', null, curto.replace(/^https?:\/\//, '')), copiar(curto), ' ', conferir, ' ', situacao),
       h('div', null, baixar, h('span', { className: 'dica' }, T(`Coloque o arquivo na pasta principal do site (junto do index.html) e publique. Aí ${curto.replace(/^https?:\/\//, '')} passa a funcionar.`, `Put the file in your site's root folder (next to index.html) and publish it. Then ${curto.replace(/^https?:\/\//, '')} will work.`))),
       aviso,
       h('div', { className: 'qr' }, tela, h('div', null, h('strong', null, 'QR code'),
@@ -2490,7 +2514,10 @@ function abaCampanhas(projeto, per, n, feitas) {
 
     escolha('camp-visao', T('Visão:', 'View:'), [['safra', T('Pela data da visita (safra)', 'By visit date (cohort)')], ['calendario', T('Pela data da venda (calendário)', 'By sale date (calendar)')]], visaoCamp, (v) => { visaoCamp = v; }),
     escolha('camp-toque', T('Atribuição:', 'Attribution:'), [['ultimo', T('Último toque', 'Last touch')], ['primeiro', T('Primeiro toque', 'First touch')]], toqueCamp, (v) => { toqueCamp = v; }),
-    btnPdf, btnCsv), corpo);
+    btnPdf, btnCsv,
+    botaoCriarLink(),
+    CHAVE_TIPO !== 'leitura' && h('button', { type: 'button', className: 'mini importar-negocios', onclick: async () => { if (painelConfig.hidden) await abrirConfig(); irConfig('.atrib-negocios'); } },
+      T('Importar negócios', 'Import deals'))), corpo);
   const abrirAtrib = async () => {
     if (painelConfig.hidden) await abrirConfig();
     $('atribuicao')?.scrollIntoView();
@@ -3435,7 +3462,13 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     h('label', null, T('Datas na planilha ', 'Dates in the file '), formatoNeg), h('label', null, T('Números na planilha ', 'Numbers in the file '), formatoNumNeg),
     h('label', null, sobrescreverNeg, T(' Sobrescrever negócios que o CRM atualizou pela API (a planilha não diz de quando é cada linha)', ' Overwrite deals the CRM updated through the API (the file does not say when each row was updated)')),
     h('label', null, completoNeg, T(' Esta planilha traz todos os negócios (ganhos, perdidos e abertos) do período preenchido acima: declarar completo se tudo entrar sem recusa', ' This file has every deal (won, lost, and open) for the period filled in above: declare it complete if everything goes in without rejections')),
-    h('div', { className: 'config-acoes' }, btnNeg));
+    h('div', { className: 'config-acoes' }, btnNeg,
+      h('button', { type: 'button', className: 'link', onclick: () => baixarArquivo('negocios-exemplo.csv', new Blob(['\ufeff' + [
+        'id;codigos;estagio;data;receita;referencia;motivo_perda;origem_declarada',
+        'CRM-101;k3m9q2x|2026-11-02;fechado;20/11/2026;4.500,00;;;social',
+        'CRM-102;a8d2k4p|2026-11-05;perdido;22/11/2026;;;preço;busca',
+        'CRM-103;;proposta;25/11/2026;;;;indicacao'].join('\r\n')], { type: 'text/csv' })) },
+        T('Baixar planilha de exemplo', 'Download sample spreadsheet'))));
   // partes de até 200 negócios e ~900 KB (o servidor aceita 200 e 1 MB por pedido); a linha rejeitada volta com a
   // posição na parte. As opções são as da prévia (congeladas), não as da tela na hora de enviar.
   const partesDe = (lista) => {
