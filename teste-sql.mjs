@@ -957,15 +957,30 @@ for (const t of tabelas) for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4
   await db.exec(`update projetos set config = config - 'x' where id = 'teste'`);
   // RM-01: esvaziar.sql (antes de receber os dados de outra instalação) recusa banco com dados e esvazia o recém-instalado
   const esvaziar = readFileSync(new URL('./servidor/esvaziar.sql', import.meta.url), 'utf8');
-  await assert.rejects(copia.exec(esvaziar), /já tem visitas ou negócios/);
+  await assert.rejects(copia.exec(esvaziar), /já tem dados \(tabela /);
   assert.deepEqual(await impressao(copia), original, 'recusa sem apagar nada');
   await copia.close();
   const nova = new PGlite();
   await nova.exec('create role anon; create role authenticated;');
   for (const f of readdirSync(PASTA).filter((f) => f.endsWith('.sql')).sort()) await nova.exec(readFileSync(new URL(f, PASTA), 'utf8'));
   assert.ok((await nova.query('select count(*)::int n from projetos')).rows[0].n > 0, 'a instalação nova traz os projetos de exemplo');
+  // a lista do esvaziar.sql tem todas as tabelas que as migrações criam (tabela nova sem entrar na lista sobraria)
+  const doKit = (await nova.query(`select relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where nspname = 'public' and relkind in ('r', 'p') order by 1`)).rows.map((r) => r.relname);
+  assert.deepEqual(esvaziar.match(/array\[([^\]]+)\]/)[1].match(/'(\w+)'/g).map((x) => x.slice(1, -1)).sort(), doKit);
+  // O01 (auditoria): sem visitas nem negócios, mas com campanha e gasto, não é instalação nova: recusa sem apagar
+  await nova.exec(`create table public.outro_sistema (id int); insert into public.outro_sistema values (1);
+    insert into campanhas (projeto, nome, canal, utm_campaign, inicio) values ('meu-site', 'Natal', 'social', 'natal', '2026-12-01');`);
+  await assert.rejects(nova.exec(esvaziar), /já tem dados \(tabela campanhas\)/);
+  assert.equal((await nova.query('select count(*)::int n from campanhas')).rows[0].n, 1, 'campanha preservada');
+  // tabela de outro sistema apontando para o kit: o truncate falha e nada é apagado
+  await nova.exec(`delete from campanhas; create table public.outro_ref (p text references public.projetos(id)); insert into public.outro_ref values ('meu-site');`);
+  await assert.rejects(nova.exec(esvaziar));
+  assert.ok((await nova.query('select count(*)::int n from projetos')).rows[0].n > 0, 'nada apagado');
+  await nova.exec('drop table public.outro_ref');
   await nova.exec(esvaziar);
   assert.equal((await nova.query('select count(*)::int n from projetos')).rows[0].n, 0, 'esvaziada para receber os dados');
+  assert.equal((await nova.query('select count(*)::int n from outro_sistema')).rows[0].n, 1, 'tabela de outro sistema intacta');
   await nova.close();
 }
 // OPS-01: a lista de projetos diz quando chegou o último evento, mesmo fora do período

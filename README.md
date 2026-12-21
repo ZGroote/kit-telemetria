@@ -330,7 +330,8 @@ estar na **mesma versão do kit**. Use o `psql` 17 ou mais novo (dumps recentes 
    docker compose exec -T banco psql -U postgres -v ON_ERROR_STOP=1 --single-transaction -c 'set session_replication_role = replica' -f - < dados.sql
    docker compose start funcoes
    ```
-   O `esvaziar.sql` tira os projetos de exemplo da instalação nova e **recusa** um banco que já tem visitas ou negócios.
+   O `esvaziar.sql` tira os projetos de exemplo da instalação nova e **recusa** um banco com qualquer outro dado do kit
+   (campanha, gasto, visita, negócio…). Só mexe nas tabelas do kit: tabela de outro sistema no mesmo banco fica intacta.
    O `session_replication_role = replica` carrega as linhas como estão, sem refazer o que os gatilhos já calcularam.
 
 **Da VPS para o Supabase:**
