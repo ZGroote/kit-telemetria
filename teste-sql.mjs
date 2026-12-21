@@ -1020,6 +1020,14 @@ for (const t of tabelas) for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4
   assert.equal(t.sessoes, 0, 'nada no período escolhido');
   assert.ok(t.ultimo && Date.parse(t.ultimo) <= Date.now() + 60e3, 'último evento fora do período');
   assert.equal(lista.find((p) => p.id === 'meu-site').ultimo, (await um(`select max(criado) m from eventos where projeto = 'meu-site'`)).m?.toISOString?.() ?? null);
+  // auditoria O04: a lista conta visitas como o relatório (sessão com página aberta), não qualquer evento
+  await db.exec(`insert into projetos(id,nome) values ('lista','Lista');
+    insert into eventos(projeto,sessao,pv,tipo,caminho,dados,criado) values
+      ('lista','l1','pl1','view','/','{"entrada":1}',now() - interval '1 hour'), ('lista','l1','pl1','tempo','/','{"ativo_s":5}',now() - interval '1 hour'),
+      ('lista','l2','pl2','goal','/','{"nome":"x"}',now() - interval '1 hour'), ('lista','l3','pl3','tempo','/','{"ativo_s":2}',now() - interval '1 hour')`);
+  const naLista = (await um(`select projetos_resumo(now() - interval '1 day') r`)).r.find((p) => p.id === 'lista').sessoes;
+  const noRel = (await um(`select relatorio_periodo('lista', now() - interval '1 day', now()) r`)).r.resumo.sessoes;
+  assert.deepEqual([naLista, noRel], [1, 1], 'só a sessão com página aberta');
 }
 console.log('ok — banco v2 confere');
 
