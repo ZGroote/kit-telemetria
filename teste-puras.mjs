@@ -13,7 +13,8 @@ for (const proibido of [/\bdocument\b/, /\bwindow\b/, /\blocalStorage\b/, /\bses
   assert.ok(!proibido.test(sem), `a parte 1 do painel tem que ser pura, mas usa ${proibido}`);
 
 const nomes = ['usarIdioma', 'escolherIdioma', 'T', 'apiDe', 'N', 'num', 'pct', 'pctCurto', 'razao', 'seg', 'ms', 'diaBR', 'dataIso', 'moeda',
-  'faixa', 'marcasEixo', 'diaLocal', 'somarDias', 'semProvaDoGasto', 'semOrigemInverte', 'qrMatriz', 'lerCsv', 'lerValor', 'negociosDaPlanilha'];
+  'faixa', 'marcasEixo', 'diaLocal', 'somarDias', 'semProvaDoGasto', 'semOrigemInverte', 'qrMatriz', 'lerCsv', 'lerValor', 'negociosDaPlanilha',
+  'intervaloQs', 'diasNoIntervalo', 'ladoComparar', 'diferencaComparar'];
 // o que vem do vm tem outro Array/Object: compara pelo conteúdo
 const igual = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b, m);
 const ctx = vm.createContext({ TextEncoder });
@@ -127,8 +128,37 @@ assert.match(P.negociosDaPlanilha('id;estagio\nN1;ganho', []).erro, /Falta a col
 assert.match(P.negociosDaPlanilha('id;codigos;estagio;receita;amount\n', []).erro, /Colunas com o mesmo sentido: receita \(receita, amount\)/);
 assert.match(P.negociosDaPlanilha('', []).erro, /vazia/);
 
+// comparar períodos (RM-04): duração com os dois dias, inclusive em virada de horário de verão e ano bissexto
+assert.equal(P.diasNoIntervalo('2026-12-01', '2026-12-30'), 30);
+assert.equal(P.diasNoIntervalo('2028-02-28', '2028-03-01'), 3);
+const qsDias = new URLSearchParams(P.intervaloQs('2026-12-01', '2026-12-02'));
+assert.equal(+new Date(qsDias.get('ate')) - +new Date(qsDias.get('desde')), 2 * 864e5, '"ate" é exclusivo: o dia seguinte');
+const relLado = { resumo: { sessoes: 200, visitantes: 0, visualizacoes: 500, conversoes: 0, sairam_na_primeira_pagina: 50, tempo_medio_sessao_s: 40 }, config: { metas: false },
+  vitals: { lcp_p75_ms: 2000, amostras_lcp: 12 }, erros: [{ vezes: 2 }, { vezes: 3 }], por_dia: [{ dia: '2026-12-04', sessoes: 0 }, { dia: '2026-12-05', sessoes: 9 }] };
+const la = P.ladoComparar(relLado, '2026-12-01', '2026-12-31', '2026-12-21');
+assert.equal(la.dias, 21, 'dias futuros não entram na duração');
+assert.match(la.avisos[0], /hoje ainda está incompleto e os dias futuros/);
+assert.match(la.avisos[1], /sem visitas antes de 05\/12\/2026 \(4 dias/);
+assert.equal(la.valores.conversoes.v, null, 'metas desligadas e zero: sem dado, não zero');
+assert.equal(la.valores.taxa.v, null);
+assert.equal(la.valores.saida.v, 25);
+assert.equal(la.valores.erros.v, 5);
+assert.equal(P.ladoComparar({ ...relLado, por_dia: [{ dia: '2026-12-01', sessoes: 1 }] }, '2026-12-01', '2026-12-20', '2026-12-21').avisos.length, 0);
+assert.match(P.ladoComparar({}, '2026-12-01', '2026-12-20', '2026-12-21').avisos[0], /nenhuma visita/);
+const dif = (...a) => P.diferencaComparar(...a, 30);
+assert.equal(dif('soma', { v: 300 }, { v: 200 }, 30, 30).texto, '▲ 50%');
+assert.equal(dif('soma', { v: 300 }, { v: 200 }, 30, 10).texto, '▼ 50%', 'durações diferentes: média por dia (10 contra 20)');
+assert.equal(dif('soma', { v: 5 }, { v: 29 }, 30, 30).texto, 'base pequena');
+assert.equal(dif('soma', { v: 40 }, { v: 0 }, 30, 30).texto, 'só em A');
+assert.equal(dif('soma', { v: 0 }, { v: 0 }, 30, 30).texto, '= igual');
+assert.equal(dif('soma', { v: null }, { v: 200 }, 30, 30).texto, '—');
+assert.equal(dif('taxa', { v: 3, n: 500 }, { v: 2, n: 500 }, 30, 10).texto, '▲ 1 p.p.', 'taxa não muda com a duração');
+assert.equal(dif('taxa', { v: 3, n: 500 }, { v: 2, n: 29 }, 30, 30).texto, 'base pequena');
+assert.equal(dif('media', la.valores.lcp, { v: 3000, n: 400 }, 30, 30).texto, 'base pequena', 'base do LCP = medições do LCP');
+igual(dif('media', { v: 2000, n: 400 }, { v: 4000, n: 400 }, 30, 30), { texto: '▼ 50%', sentido: -1, valor: -50 });
+
 // QR code: versão cresce com o texto e a matriz é quadrada (a leitura é conferida no teste-painel, com o jsqr)
 const q1 = P.qrMatriz('https://exemplo.com.br/'), q2 = P.qrMatriz('https://exemplo.com.br/?' + 'x'.repeat(300));
 assert.ok(q1.length >= 21 && q1.every((l) => l.length === q1.length) && q2.length > q1.length);
 
-console.log('ok — funções puras do painel (idioma, formatação, datas, endereço, gasto sem prova, planilha e QR)');
+console.log('ok — funções puras do painel (idioma, formatação, datas, endereço, gasto sem prova, planilha, comparação e QR)');

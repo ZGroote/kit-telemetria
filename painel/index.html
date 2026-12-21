@@ -210,6 +210,11 @@ header details[open]>summary{border-color:var(--cor)}
 .escolha-resumo{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 12px;padding:10px 14px;border:1px solid var(--linha);border-radius:12px;background:var(--card)}
 .escolha-resumo label{white-space:nowrap}
 .gaveta{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+#segmento-form{display:flex;flex-wrap:wrap;gap:6px}#segmento-nome{flex:1 1 140px;min-width:0}
+.comp-form fieldset{border:1px solid var(--linha);border-radius:12px;padding:10px 14px;margin:0;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end}
+.comp-form label{display:grid;gap:2px;font-size:14px;min-width:0}.comp-form legend{font-weight:600}.comp-form .comp-acoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.comp-saida{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+@media(max-width:600px){.comp-saida :is(th,td){white-space:normal;padding-inline:4px}.comp-saida :is(td,th):last-child{white-space:nowrap}.comp-saida th .ordem::after{content:none}}
 @media (min-width:701px){header summary{display:none}}
 @media (max-width:700px){header{position:static;gap:8px;padding:10px 12px}header h1{margin:0}
   #projeto{flex:1 1 120px;min-width:0}#menu{order:1}#dias{order:2;flex:1 1 40%}#filtros{order:3}#custom{order:4;flex:1 1 100%}
@@ -219,7 +224,7 @@ header details[open]>summary{border-color:var(--cor)}
     padding:10px;background:var(--card);border:1px solid var(--linha);border-radius:10px;box-shadow:0 6px 24px #0003}
   #filtros summary b{color:var(--cor)}}
 .so-papel{display:none}
-@media print{.resumo .topo button,.escolha-resumo,header,#abas,#configuracoes,.modo,.aviso-manual,.camp-detalhes,.campanhas-roi .topo button,.campanhas-roi .topo label,dialog{display:none!important}
+@media print{.resumo .topo button,.escolha-resumo,header,#abas,#configuracoes,.comp-form,.modo,.aviso-manual,.camp-detalhes,.campanhas-roi .topo button,.campanhas-roi .topo label,dialog{display:none!important}
   .so-papel{display:block}body{background:#fff}.tabela{overflow:visible!important}table{font-size:11px}th,td{padding:4px 5px!important}.card b{font-size:20px}thead{display:table-header-group}tr{break-inside:avoid}.card,.cp-ir,.cp-ret,.cp-cob,.aviso{break-inside:avoid}section,.card{border-color:#ccc}#demo{background:none;color:#000;border:1px solid #000;padding:4px 8px;font-size:11px;break-after:avoid}#demo a{display:none}a{color:inherit}}
 /* Meu painel (aba editável) */
 /* Estúdio • os estilos de edição só entram na aba Meu painel. */
@@ -474,6 +479,10 @@ b.e-valor{display:block;font-size:clamp(24px,12cqi,36px);line-height:1.1;font-we
     <select id="f-caminho" aria-label="Página"><option value="">Todas as páginas</option></select>
     <select id="f-fonte" aria-label="Fonte"><option value="">Todas as fontes</option></select>
     <select id="f-disp" aria-label="Dispositivo"><option value="">Todos os aparelhos</option></select>
+    <select id="segmento" aria-label="Segmentos salvos" hidden></select>
+    <button id="segmento-salvar" type="button" hidden>Salvar filtros</button>
+    <button id="segmento-excluir" type="button" hidden>Excluir segmento</button>
+    <form id="segmento-form" hidden><input id="segmento-nome" maxlength="60" required aria-label="Nome do segmento"><button>Salvar</button><button id="segmento-cancelar" type="button">Cancelar</button></form>
   </div></details>
   <details id="menu"><summary aria-label="Mais opções" title="Mais opções">⋮</summary><div class="gaveta">
     <select id="idioma-painel" aria-label="Idioma"><option value="pt">PT</option><option value="en">EN</option></select>
@@ -511,6 +520,47 @@ const escolherIdioma = (doEndereco, salvo, doNavegador) => doEndereco === 'en' |
 const apiDe = (v) => { v = v.trim().replace(/\/+$/, '');
   return !v ? '' : !/^https?:\/\//.test(v) ? `https://${v}.supabase.co/functions/v1/relatorio`
     : /\/relatorio$/.test(v) ? v : v + '/functions/v1/relatorio'; };
+
+// Intervalo de dias locais como a API pede: de meia-noite a meia-noite, com "ate" exclusivo (o dia seguinte)
+const intervaloQs = (d, a) => { const fim = new Date(a + 'T00:00'); fim.setDate(fim.getDate() + 1);
+  return `desde=${encodeURIComponent(new Date(d + 'T00:00').toISOString())}&ate=${encodeURIComponent(fim.toISOString())}`; };
+const diasNoIntervalo = (d, a) => Math.round((Date.parse(a) - Date.parse(d)) / 864e5) + 1;   // os dois dias contam
+// ---- Comparar períodos: um lado (relatório + datas) e a diferença entre os dois ----
+// Coleta desligada hoje e número zerado: "sem dado", não zero. Dias futuros não entram na duração.
+function ladoComparar(rel, desde, ate, hoje) {
+  const s = rel.resumo || {}, v = rel.vitals || {}, cfg = rel.config || {}, am = (k) => N(v['amostras_' + k] ?? (k === 'lcp' ? v.amostras : null));
+  const mede = (id, x) => cfg[id] === false && !N(x) ? null : N(x);
+  const visitas = N(s.sessoes) || 0, taxa = (x) => visitas && N(x) != null ? 100 * N(x) / visitas : null;
+  const dias = diasNoIntervalo(desde, ate > hoje ? hoje : ate), avisos = [];
+  const primeiro = (rel.por_dia || []).filter((d) => N(d.sessoes) > 0).map((d) => d.dia).sort()[0];
+  if (ate >= hoje) avisos.push(T('hoje ainda está incompleto', 'today is still incomplete') + (ate > hoje ? T(' e os dias futuros ficam de fora', ' and future days are left out') : ''));
+  if (!primeiro) avisos.push(T('nenhuma visita neste período', 'no visits in this period'));
+  else if (primeiro > desde) {
+    const n = diasNoIntervalo(desde, primeiro) - 1;
+    avisos.push(T(`sem visitas antes de ${diaBR(primeiro)} (${n} ${n === 1 ? 'dia' : 'dias'} no começo do período): a coleta pode ter começado depois, ou o prazo de guarda já apagou esses dias`,
+      `no visits before ${diaBR(primeiro)} (${n} ${n === 1 ? 'day' : 'days'} at the start of the period): collection may have started later, or retention already deleted those days`));
+  }
+  return { dias, avisos, visitas, valores: {
+    visitas: { v: N(s.sessoes) }, visitantes: { v: mede('visitante_dia', s.visitantes) }, paginas: { v: N(s.visualizacoes) },
+    conversoes: { v: mede('metas', s.conversoes) }, taxa: { v: taxa(mede('metas', s.conversoes)), n: visitas },
+    tempo: { v: mede('tempo', s.tempo_medio_sessao_s), n: visitas }, saida: { v: taxa(s.sairam_na_primeira_pagina), n: visitas },
+    lcp: { v: N(v.lcp_p75_ms), n: am('lcp') }, inp: { v: N(v.inp_p75_ms), n: am('inp') }, cls: { v: N(v.cls_p75), n: am('cls') },
+    erros: { v: mede('erros', (rel.erros || []).reduce((t, e) => t + (N(e.vezes) || 0), 0)) } } };
+}
+// tipo: soma (contagem; com durações diferentes compara a média por dia), media (tempo, velocidade) ou taxa (pontos
+// percentuais). base = o mínimo de observações para dizer que subiu ou caiu. sentido: 1 subiu, -1 caiu, 0 sem conclusão.
+function diferencaComparar(tipo, a, b, diasA, diasB, base) {
+  let x = N(a?.v), y = N(b?.v);
+  const semConclusao = (texto) => ({ texto, sentido: 0, valor: null }), igual = { texto: T('= igual', '= unchanged'), sentido: 0, valor: 0 };
+  if (x == null || y == null) return semConclusao('—');
+  if (!x && !y) return igual;
+  if (tipo === 'soma' ? Math.max(x, y) < base : [a.n, b.n].some((n) => n != null && n < base)) return semConclusao(T('base pequena', 'small base'));
+  if (tipo === 'soma') { x /= diasA; y /= diasB; }
+  if (tipo !== 'taxa' && !y) return semConclusao(tipo === 'soma' ? T('só em A', 'only in A') : T('B é zero', 'B is zero'));
+  const d = tipo === 'taxa' ? x - y : 100 * (x - y) / y;
+  if (Math.abs(d) < 0.05) return igual;
+  return { texto: `${d > 0 ? '▲' : '▼'} ${num(Math.abs(d))}${tipo === 'taxa' ? T(' p.p.', ' pp') : '%'}`, sentido: Math.sign(d), valor: d };
+}
 
 const N = (v) => v == null || v === '' || !Number.isFinite(+v) ? null : +v;
 const num = (v, d = 1) => N(v) == null ? '—' : N(v).toLocaleString(LOC, { maximumFractionDigits: d });
@@ -938,17 +988,19 @@ const barra = (v, max) => h('div', { className: 'barra', style: `width:${N(max) 
 const bloco = (titulo, dica, ...c) => {
   const t = c.flat().find((e) => e && e._csv);
   return h('section', null,
-    h('div', { className: 'topo' }, h('h2', null, titulo), t && h('button', { className: 'mini', onclick: () => exportar(titulo, t._csv) }, T('Exportar CSV', 'Export CSV'))),
+    h('div', { className: 'topo' }, h('h2', null, titulo), t && h('button', { className: 'mini', onclick: () => exportar(titulo, t._csv, t._cabeca) }, T('Exportar CSV', 'Export CSV'))),
     dica && h('p', { className: 'dica' }, dica), c);
 };
 
 // CSV com ";" e BOM UTF-8 (Excel em português). Texto que parece fórmula ganha um apóstrofo.
 // Primeira linha do CSV: dados fictícios (demonstração), projeto, período e filtros de verdade; tabelas com cabeçalho
 // próprio (campanhas: período, visão, crédito, moeda, cobertura) mandam o seu
-const contextoExport = () => [$('projeto').selectedOptions[0]?.textContent.replace(/ \([\d.,]+\)$/, ''),
+const nomeProjeto = () => $('projeto').selectedOptions[0]?.textContent.replace(/ \([\d.,]+\)$/, '');
+const geradoEm = () => { const hora = new Date().toTimeString().slice(0, 5); return T(`gerado em ${diaBR(dataIso())} às ${hora}`, `generated on ${diaBR(dataIso())} at ${hora}`); };
+const contextoExport = () => [nomeProjeto(),
   $('dias').value === 'p' ? T(`de ${diaBR($('desde').value)} a ${diaBR($('ate').value)}`, `${diaBR($('desde').value)} to ${diaBR($('ate').value)}`) : $('dias').selectedOptions[0]?.textContent,
   ...FILTROS.filter((f) => $('f-' + f).value).map((f) => $('f-' + f).selectedOptions[0].textContent),
-  T(`gerado em ${diaBR(dataIso())} às ${new Date().toTimeString().slice(0, 5)}`, `generated on ${diaBR(dataIso())} at ${new Date().toTimeString().slice(0, 5)}`)].filter(Boolean).join(' · ');
+  geradoEm()].filter(Boolean).join(' · ');
 function exportar(nome, { linhas, colunas }, cabeca) {
   cabeca = [DEMO && T('DADOS FICTÍCIOS (demonstração)', 'FICTIONAL DATA (demo)'), cabeca || contextoExport()].filter(Boolean).join(' · ');
   const cs = colunas.filter((c) => c[0]);
@@ -1208,6 +1260,9 @@ function traduzirEstrutura() {
   for (const [id, pares] of Object.entries(textos)) for (let i = 0; i < pares.length; i++) if ($(id).options[i]) $(id).options[i].textContent = T(...pares[i]);
   $('f-caminho').setAttribute('aria-label', T('Página', 'Page')); $('f-fonte').setAttribute('aria-label', T('Fonte', 'Source'));
   $('f-disp').setAttribute('aria-label', T('Dispositivo', 'Device'));
+  $('segmento').setAttribute('aria-label', T('Segmentos salvos', 'Saved segments')); $('segmento-nome').setAttribute('aria-label', T('Nome do segmento', 'Segment name'));
+  $('segmento-salvar').textContent = T('Salvar filtros', 'Save filters'); $('segmento-excluir').textContent = T('Excluir segmento', 'Delete segment');
+  $('segmento-form').querySelector('button').textContent = T('Salvar', 'Save'); $('segmento-cancelar').textContent = T('Cancelar', 'Cancel');
   $('atualizar').textContent = T('Atualizar', 'Refresh');
   $('sair').textContent = T('Sair e esquecer a chave', 'Sign out and forget the key');
   $('selo-leitura').textContent = T('Somente leitura', 'Read-only');
@@ -1240,6 +1295,49 @@ function addOpcao(id, v) {
   if (v && ![...s.options].some((o) => o.value === v)) s.append(h('option', { value: v, textContent: id === 'f-caminho' ? caminhoNome(v) : id === 'f-disp' ? dispositivoNome(v) : v }));
 }
 function zerarFiltros() { for (const f of FILTROS) { const s = $('f-' + f); while (s.options.length > 1) s.remove(1); s.value = ''; } }
+// Segmento = combinação de filtros com nome, por site, só neste navegador (como o Resumo). O período não entra.
+const chaveSegmentos = () => 'tel-segmentos:' + $('projeto').value;
+function lerSegmentos() {
+  try { const l = JSON.parse(ler(chaveSegmentos()));
+    return Array.isArray(l) ? l.filter((x) => x && typeof x.nome === 'string' && x.nome && FILTROS.every((f) => typeof (x[f] ?? '') === 'string')) : [];
+  } catch (e) { return []; }
+}
+const filtrosTopo = () => Object.fromEntries(FILTROS.map((f) => [f, $('f-' + f).value]));
+const nomeFiltros = (x) => FILTROS.filter((f) => x[f]).map((f) => f === 'caminho' ? caminhoNome(x[f]) : f === 'disp' ? dispositivoNome(x[f]) : x[f]).join(' · ');
+let segmentosMudaram = null;   // a aba Comparar aberta refaz a lista de cada lado
+function pintarSegmentos() {
+  const lista = DEMO ? [] : lerSegmentos(), topo = filtrosTopo(), igual = lista.find((x) => FILTROS.every((f) => (x[f] || '') === topo[f]));
+  $('segmento').replaceChildren(h('option', { value: '', textContent: T('Segmentos', 'Segments') }), ...lista.map((x) => h('option', { value: x.nome, textContent: x.nome })));
+  $('segmento').value = igual?.nome || '';
+  $('segmento').hidden = !lista.length; $('segmento').disabled = abaAtual() === 'campanhas';
+  $('segmento-salvar').hidden = DEMO || !!igual || !nomeFiltros(topo) || !$('segmento-form').hidden;
+  $('segmento-excluir').hidden = !igual;
+  segmentosMudaram?.();
+}
+function gravarSegmentos(lista) { gravar(chaveSegmentos(), JSON.stringify(lista)); pintarSegmentos(); }
+$('segmento').onchange = () => {   // a primeira opção tira os filtros
+  const x = lerSegmentos().find((y) => y.nome === $('segmento').value) || {};
+  for (const f of FILTROS) { addOpcao('f-' + f, x[f]); $('f-' + f).value = x[f] || ''; }
+  carregar();
+};
+const fecharSegmento = () => { $('segmento-form').hidden = true; pintarSegmentos(); };
+$('segmento-salvar').onclick = () => { $('segmento-form').hidden = false; $('segmento-nome').value = nomeFiltros(filtrosTopo()).slice(0, 60); pintarSegmentos(); $('segmento-nome').select(); };
+$('segmento-cancelar').onclick = () => { fecharSegmento(); $('segmento-salvar').focus(); };
+$('segmento-nome').oninput = () => $('segmento-nome').setCustomValidity('');
+$('segmento-form').onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); $('segmento-cancelar').click(); } };
+$('segmento-form').onsubmit = (e) => {
+  e.preventDefault();
+  const nome = $('segmento-nome').value.trim(), existe = () => lerSegmentos().some((x) => x.nome.toLowerCase() === nome.toLowerCase());
+  if (!nome || !nomeFiltros(filtrosTopo())) return fecharSegmento();
+  let erro = existe() ? T('Já existe um segmento com este nome neste site.', 'This site already has a segment with this name.') : '';
+  if (!erro) { gravarSegmentos([...lerSegmentos(), { nome, ...filtrosTopo() }]); if (!existe()) erro = T('Este navegador não deixou salvar.', 'This browser did not allow saving.'); }
+  $('segmento-nome').setCustomValidity(erro);
+  if (erro) return $('segmento-nome').reportValidity();
+  fecharSegmento(); $('segmento').focus(); anunciar(T(`Segmento "${nome}" salvo neste navegador.`, `Segment "${nome}" saved in this browser.`));
+};
+// os filtros continuam ligados depois de excluir: "Salvar filtros" volta a aparecer e refaz o segmento
+$('segmento-excluir').onclick = () => { const nome = $('segmento').value; gravarSegmentos(lerSegmentos().filter((x) => x.nome !== nome)); $('segmento-salvar').focus();
+  anunciar(T(`Segmento "${nome}" excluído. Os filtros continuam ligados.`, `Segment "${nome}" deleted. The filters are still on.`)); };
 function filtrar(f, v) { addOpcao('f-' + f, v); $('f-' + f).value = v; carregar(); }
 const caminhoNome = (v) => EN ? String(v).replace('/produtos/camiseta-basica', '/products/basic-shirt').replace('/produtos', '/products').replace('/carrinho', '/cart').replace('/contato', '/contact') : v;
 const linkFiltro = (f, v) => v == null ? '—' : h('button', { className: 'link', title: T('Filtrar por este valor', 'Filter by this value'), onclick: () => filtrar(f, v) }, f === 'caminho' ? caminhoNome(v) : v);
@@ -1250,8 +1348,7 @@ function periodo() {
   if (p !== 'p') return `dias=${p}`;
   const d = $('desde').value, a = $('ate').value;
   if (!d || !a || d > a) return null;
-  const fim = new Date(a + 'T00:00'); fim.setDate(fim.getDate() + 1);
-  return `desde=${encodeURIComponent(new Date(d + 'T00:00').toISOString())}&ate=${encodeURIComponent(fim.toISOString())}`;
+  return intervaloQs(d, a);
 }
 function ajustarPeriodo() {
   const p = $('dias').value === 'p';
@@ -1321,7 +1418,7 @@ const BASE = 30;   // abaixo disso o número é pista: sem sugestão nem compara
 // No celular, a barra de baixo mostra Início, Campanhas, Conversão e Mais (as demais abrem por "Mais").
 const ABAS = [['essencial', 'Visão geral', 'Overview'], ['campanhas', 'Campanhas', 'Campaigns'], ['conversao', 'Conversão', 'Conversion'],
   ['origem', 'Audiência', 'Audience'], ['conteudo', 'Páginas', 'Pages'], ['qualidade', 'Saúde do site', 'Site health'], ['mapa', 'Mapa de calor', 'Heatmap'],
-  ['painel', 'Meu painel', 'My dashboard']];
+  ['comparar', 'Comparar', 'Compare'], ['painel', 'Meu painel', 'My dashboard']];
 const PRINCIPAIS = ['essencial', 'campanhas', 'conversao'];
 const nomeAba = (pt, en) => T(pt, en);
 const abaAtual = () => ABAS.some(([id]) => '#' + id === location.hash) ? location.hash.slice(1) : 'essencial';
@@ -1377,6 +1474,110 @@ addEventListener('hashchange', () => {
 });
 
 
+// &mapa=0: o mapa de calor só é calculado quando alguém abre a aba Mapa (servidor anterior ignora e manda junto)
+// chave de leitura num servidor anterior ao &mapa: ele recusa o parâmetro (403); aí pede como antes
+const pedirRelatorio = (qs) => pedir(qs + '&mapa=0').catch((e) => e.status === 403 ? pedir(qs) : Promise.reject(e));
+
+// ---- Comparar: dois períodos escolhidos, cada um com o seu recorte (RM-04) ----
+// São dois relatórios comuns, pedidos só ao clicar em Comparar. As escolhas valem até trocar de site ou recarregar.
+let comparacao = {}, seqComparar = 0;
+function telaComparar(projeto, vale) {
+  const hoje = dataIso();
+  if (comparacao.projeto !== projeto) {
+    // A = o período do topo em dias completos (até ontem); B = os dias logo antes, na mesma quantidade
+    const p = $('dias').value, livre = !DEMO && p === 'p';
+    const ate = livre ? $('ate').value : somarDias(hoje, -1), desde = livre ? $('desde').value : somarDias(ate, 1 - (DEMO ? 30 : +p)), dias = diasNoIntervalo(desde, ate);
+    comparacao = { projeto, rodou: DEMO, lados: [{ desde, ate, seg: '*' }, { desde: somarDias(desde, -dias), ate: somarDias(desde, -1), seg: '*' }] };
+  }
+  const [A, B] = comparacao.lados;
+  // seg: '*' = filtros do topo, '' = todo o site, 'n:nome' = segmento salvo
+  const filtrosDe = (l) => l.seg === '*' ? filtrosTopo() : lerSegmentos().find((x) => 'n:' + x.nome === l.seg) || {};
+  const campo = (rotulo, el) => h('label', null, rotulo, el);
+  const montar = (l, nome) => {
+    const data = (k) => h('input', { type: 'date', name: k, value: l[k], disabled: DEMO, onchange: (e) => { l[k] = e.target.value; } });
+    l.el = { desde: data('desde'), ate: data('ate'), seg: h('select', { name: 'seg', disabled: DEMO, onchange: (e) => { l.seg = e.target.value; } }) };
+    return h('fieldset', null, h('legend', null, nome), campo(T('De', 'From'), l.el.desde), campo(T('Até (inclusive)', 'Through (inclusive)'), l.el.ate), campo(T('Filtros', 'Filters'), l.el.seg));
+  };
+  const grupos = [montar(A, T('Período A', 'Period A')), montar(B, T('Período B (referência)', 'Period B (baseline)'))];
+  segmentosMudaram = () => {
+    const lista = DEMO ? [] : lerSegmentos();
+    for (const l of comparacao.lados) {
+      if (l.seg.startsWith('n:') && !lista.some((x) => 'n:' + x.nome === l.seg)) l.seg = '*';
+      l.el.seg.replaceChildren(...[['*', T('Filtros do topo', 'Top filters') + ` (${nomeFiltros(filtrosTopo()) || T('nenhum', 'none')})`], ['', T('Todo o site', 'Whole site')], ...lista.map((x) => ['n:' + x.nome, x.nome])]
+        .map(([value, textContent]) => h('option', { value, textContent })));
+      l.el.seg.value = l.seg;
+    }
+  };
+  segmentosMudaram();
+  const mudarB = (f) => () => { if (!A.desde || !A.ate) return; [B.desde, B.ate] = f(diasNoIntervalo(A.desde, A.ate)); B.el.desde.value = B.desde; B.el.ate.value = B.ate; };
+  const saida = h('div', { className: 'comp-saida' });
+  const aviso = (txt) => { seqComparar++; saida.replaceChildren(h('p', { className: 'ruim', role: 'alert' }, txt)); };
+  const rodar = async () => {
+    for (const [l, nome] of [[A, 'A'], [B, 'B']]) {
+      if (!l.desde || !l.ate || l.desde > l.ate) return aviso(T(`Período ${nome}: escolha as duas datas (o início não pode ser depois do fim).`, `Period ${nome}: choose both dates (the start date must be on or before the end date).`));
+      if (l.desde > hoje) return aviso(T(`Período ${nome}: começa no futuro.`, `Period ${nome}: starts in the future.`));
+      if (diasNoIntervalo(l.desde, l.ate) > 400) return aviso(T(`Período ${nome}: no máximo 400 dias.`, `Period ${nome}: at most 400 days.`));
+    }
+    comparacao.rodou = true;
+    const minha = ++seqComparar, lados = [A, B].map((l) => ({ desde: l.desde, ate: l.ate, filtros: filtrosDe(l) }));
+    saida.replaceChildren(h('p', { className: 'vazio', role: 'status' }, T('Comparando…', 'Comparing…')));
+    let rel;
+    try { rel = DEMO ? [REL, demoReferencia(REL)] : await Promise.all(lados.map((l) => pedirRelatorio(`?projeto=${encodeURIComponent(projeto)}&${intervaloQs(l.desde, l.ate)}` +
+      FILTROS.filter((f) => l.filtros[f]).map((f) => `&${f}=${encodeURIComponent(l.filtros[f])}`).join('')))); }
+    catch (e) { if (minha === seqComparar && vale() && e.message !== 'chave') aviso(T('Não consegui comparar: ', 'Could not compare: ') + e.message); return; }
+    if (minha !== seqComparar || !vale()) return;
+    saida.replaceChildren(...resultadoComparar(lados, rel, hoje));
+    if (!DEMO) anunciar(T('Comparação pronta.', 'Comparison ready.'));
+  };
+  const form = h('form', { className: 'comp-form', onsubmit: (e) => { e.preventDefault(); rodar(); } }, h('div', { className: 'duas' }, grupos),
+    h('div', { className: 'comp-acoes' }, h('button', { disabled: DEMO }, T('Comparar', 'Compare')),
+      h('button', { type: 'button', disabled: DEMO, onclick: mudarB((d) => [somarDias(A.desde, -d), somarDias(A.desde, -1)]) }, T('B = logo antes de A', 'B = right before A')),
+      // 364 dias = 52 semanas: a segunda-feira de A cai numa segunda-feira de B
+      h('button', { type: 'button', disabled: DEMO, onclick: mudarB(() => [somarDias(A.desde, -364), somarDias(A.ate, -364)]) }, T('B = um ano antes (mesmos dias da semana)', 'B = one year earlier (same weekdays)'))));
+  if (comparacao.rodou) rodar();
+  return [bloco(T('Comparar períodos', 'Compare periods'), T('Esta aba usa os dois períodos abaixo, não o do topo. Cada lado pode ter os seus filtros: dá para comparar duas épocas, ou dois segmentos na mesma época. Investimento e receita ficam na aba Campanhas.',
+    'This tab uses the two periods below, not the one at the top. Each side can have its own filters: compare two time ranges, or two segments over the same range. Spend and revenue stay on the Campaigns tab.'), form), saida];
+}
+function resultadoComparar(lados, rel, hoje) {
+  const [a, b] = lados.map((l, i) => ladoComparar(rel[i], l.desde, l.ate, hoje)), porDia = a.dias !== b.dias;
+  const datas = (l) => T(`${diaBR(l.desde)} a ${diaBR(l.ate)}`, `${diaBR(l.desde)} to ${diaBR(l.ate)}`);
+  const dias = (x) => x.dias === 1 ? T('1 dia', '1 day') : T(`${num(x.dias, 0)} dias`, `${num(x.dias, 0)} days`);
+  const recorte = (l) => nomeFiltros(l.filtros) || T('todo o site', 'whole site');
+  const cabeca = [nomeProjeto(), ...[a, b].map((x, i) => `${'AB'[i]}: ${datas(lados[i])} (${[dias(x), recorte(lados[i]), ...x.avisos].join('; ')})`), geradoEm()].join(' · ');
+  const comCabeca = (t) => { if (t._csv) t._cabeca = cabeca; return t; };
+  const comparar = (tipo, x, y) => diferencaComparar(tipo, x, y, a.dias, b.dias, BASE);
+  const dif = (tipo, x, y, inv) => { const d = comparar(tipo, x, y); return h('span', { className: !d.sentido ? '' : (d.sentido > 0) !== inv ? 'bom' : 'ruim' }, d.texto); };
+  const ordem = (tipo, x, y) => comparar(tipo, x, y).valor;
+  const inteiro = (x) => num(x, 0), taxa = (x) => N(x) == null ? '—' : num(x) + '%';
+  // [chave, nome, tipo, formato, subir é ruim?]
+  const linhas = [['visitas', T('Visitas', 'Visits'), 'soma', inteiro, false], ['visitantes', T('Visitantes por dia, somados', 'Daily visitors, summed'), 'soma', inteiro, false],
+    ['paginas', T('Páginas abertas', 'Page views'), 'soma', inteiro, false], ['conversoes', T('Visitas com alguma meta', 'Visits with any goal'), 'soma', inteiro, false],
+    ['taxa', T('Taxa de conversão', 'Conversion rate'), 'taxa', taxa, false], ['tempo', T('Tempo por visita', 'Time per visit'), 'media', seg, false],
+    ['saida', T('Saíram na 1ª página', 'Exited on first page'), 'taxa', taxa, true], ['lcp', 'LCP', 'media', ms, true], ['inp', 'INP', 'media', ms, true],
+    ['cls', 'CLS', 'media', (x) => num(x, 3), true], ['erros', T('Erros no site', 'Site errors'), 'soma', inteiro, true]];
+  const tituloDif = T('A contra B', 'A vs. B');
+  // une as listas dos dois lados: o que falta num deles é zero (o relatório manda todas as metas e fontes)
+  const unir = (k, id) => { const m = new Map();
+    rel.forEach((r, i) => { for (const x of r[k] || []) { const c = id(x); if (!m.has(c)) m.set(c, { x, v: [0, 0] }); m.get(c).v[i] += N(x.sessoes) || 0; } });
+    return [...m.values()].sort((x, y) => Math.max(...y.v) - Math.max(...x.v)); };
+  const tx = (l, i) => ({ v: [a, b][i].visitas ? 100 * l.v[i] / [a, b][i].visitas : null, n: [a, b][i].visitas });
+  const metas = unir('goals', (g) => g.nome), fontes = unir('fontes', (f) => JSON.stringify([f.fonte, f.meio]));
+  const metasMedidas = [a, b].every((x) => x.valores.conversoes.v != null);
+  return [
+    h('div', { className: 'duas' }, [a, b].map((x, i) => h('div', { className: 'cv-ret comp-lado' }, h('h3', null, `${'AB'[i]} · ${datas(lados[i])}`),
+      h('p', { className: 'dica' }, `${dias(x)} · ${T('Filtros', 'Filters')}: ${recorte(lados[i])}`), x.avisos.map((t) => h('p', { className: 'dica med' }, '◐ ' + t + '.'))))),
+    bloco(T('Lado a lado', 'Side by side'), porDia ? T('Os períodos têm durações diferentes: a diferença das contagens usa a média por dia, e os números de A e B são os totais.', 'The periods have different lengths: the change in counts uses the daily average, while A and B show the totals.')
+      : T('Taxas comparam em pontos percentuais (p.p.).', 'Rates are compared in percentage points (pp).'),
+      comCabeca(tabela(linhas, [[T('Indicador', 'Metric'), (l) => l[1]], ['A', (l) => l[3](a.valores[l[0]].v), 1], ['B', (l) => l[3](b.valores[l[0]].v), 1],
+        [tituloDif, (l) => dif(l[2], a.valores[l[0]], b.valores[l[0]], l[4]), 1, (l) => ordem(l[2], a.valores[l[0]], b.valores[l[0]])]]))),
+    metasMedidas && metas.length > 0 && bloco(T('Metas nos dois períodos', 'Goals in both periods'), T('Visitas que cumpriram cada meta e a parte do total de visitas do lado.', 'Visits that completed each goal, and their share of that side\'s visits.'),
+      comCabeca(tabela(metas, [[T('Meta', 'Goal'), (l) => l.x.nome], ['A', (l) => pct(l.v[0], a.visitas), 1, (l) => l.v[0]], ['B', (l) => pct(l.v[1], b.visitas), 1, (l) => l.v[1]],
+        [tituloDif, (l) => dif('taxa', tx(l, 0), tx(l, 1), false), 1, (l) => ordem('taxa', tx(l, 0), tx(l, 1))]]))),
+    fontes.length > 0 && bloco(T('Fontes nos dois períodos', 'Sources in both periods'), porDia ? T('Visitas de cada fonte; a diferença usa a média por dia.', 'Visits from each source; the change uses the daily average.') : T('Visitas de cada fonte.', 'Visits from each source.'),
+      comCabeca(tabela(fontes, [[T('Fonte', 'Source'), (l) => l.x.fonte], [T('Meio', 'Medium'), (l) => meioNome(l.x.meio)], ['A', (l) => num(l.v[0], 0), 1, (l) => l.v[0]], ['B', (l) => num(l.v[1], 0), 1, (l) => l.v[1]],
+        [tituloDif, (l) => dif('soma', { v: l.v[0] }, { v: l.v[1] }, false), 1, (l) => ordem('soma', { v: l.v[0] }, { v: l.v[1] })]])))].filter(Boolean);
+}
+
 // ---- Relatório: busca e desenha a aba atual ----
 let seq = 0;
 async function carregar() {
@@ -1394,9 +1595,7 @@ async function carregar() {
   for (const f of FILTROS) if ($('f-' + f).value) qs += `&${f}=${encodeURIComponent($('f-' + f).value)}`;
   relatorio.replaceChildren(h('p', { className: 'vazio' }, 'Carregando…'));
   let r;
-  // &mapa=0: o mapa de calor só é calculado quando alguém abre a aba Mapa (servidor anterior ignora e manda junto)
-  // chave de leitura num servidor anterior ao &mapa: ele recusa o parâmetro (403); aí pede como antes
-  try { r = await pedir(qs + '&mapa=0').catch((e) => e.status === 403 ? pedir(qs) : Promise.reject(e)); }
+  try { r = await pedirRelatorio(qs); }
   catch (e) { if (e.message !== 'chave' && n === seq) relatorio.replaceChildren(h('p', { className: 'ruim' }, 'Não consegui buscar: ' + e.message)); return; }
   if (n !== seq) return;
   const L = (k) => r[k] || [];
@@ -1966,8 +2165,8 @@ async function carregar() {
     },
     mapa: () => [
       bloco(T('Mapa de calor', 'Heatmap'), T('Onde as pessoas clicam (inclusive fora de botões). Mais vermelho = mais cliques. Role o mapa para ver a página toda. O fundo é a página como está hoje: se ela mudou, os pontos podem não bater; se o fundo não rolar junto, atualize o telemetria.js do site.', 'Where people click, including outside buttons. Redder areas have more clicks. Scroll the map to see the full page. The background shows the current page; if it changed, the points may no longer line up. If the background does not scroll with the map, update the site telemetry.js.'),
-        mapaSobDemanda())]
-
+        mapaSobDemanda())],
+    comparar: () => telaComparar(projeto, () => n === seq)
   };
   // mapa de calor: vem no relatório (servidor anterior ou demonstração) ou é pedido agora, uma vez por carregamento;
   // a resposta de um carregamento antigo (outra página, período ou filtro) é descartada
@@ -2487,6 +2686,11 @@ function gerarDemo() {
   };
 }
 const REL = DEMO ? gerarDemo() : null;
+// Aba Comparar na demonstração: o lado B é o período anterior do exemplo, com fontes e metas na mesma proporção
+function demoReferencia(r) {
+  const k = N(r.anterior.sessoes) / N(r.resumo.sessoes), menor = (l) => l.map((x, i) => ({ ...x, sessoes: Math.round(x.sessoes * k * [0.94, 1.08, 1][i % 3]) }));
+  return { ...r, resumo: r.anterior, por_dia: r.por_dia_anterior, goals: menor(r.goals), fontes: menor(r.fontes), vitals: { ...r.vitals, lcp_p75_ms: 3150, inp_p75_ms: 210, cls_p75: 0.11 }, erros: r.erros.map((e) => ({ ...e, vezes: e.vezes + 9 })) };
+}
 
 // [id, título, o que faz, etiqueta de risco]. Tudo fica no seu Supabase e some depois de "Guardar dados por".
 const coleta = [
@@ -2542,6 +2746,7 @@ const MANUAL = [
       ['Ordenar: clique no título de uma coluna para ordenar a tabela; clique de novo para inverter. Datas e porcentagens ordenam pelo valor original, não pelo texto. O total fica no fim e o CSV sai na ordem original.', 'Sort: click a column heading to sort the table; click again to reverse. Dates and percentages sort by the underlying value, not the text. Totals stay at the bottom and the CSV keeps the original order.'],
       ['Cores com forma: ✓ bom, ◐ precisa melhorar, ✕ ruim. O símbolo diz o mesmo que a cor, para quem não distingue cores ou imprime em preto e branco.', 'Colors with shapes: ✓ good, ◐ needs improvement, ✕ poor. The symbol says the same as the color, for people who cannot tell colors apart or print in black and white.'],
       ['Porcentagem com "~": a base tem menos de 30 visitas. É uma pista, não uma conclusão.', 'Percentage with "~": fewer than 30 visits behind it. Treat it as a hint, not a conclusion.'],
+      ['Segmentos: com algum filtro ligado, Salvar filtros guarda a combinação com um nome (por exemplo, "Instagram no celular"); depois é só escolher na lista Segmentos. Ficam por site, neste navegador, e não guardam o período.', 'Segments: with any filter on, Save filters stores the combination under a name (for example, "Instagram on mobile"); then just pick it from the Segments list. They are kept per site in this browser and do not store the period.'],
       ['Filtrar clicando: clicar numa fonte ou página de uma tabela filtra o painel por ela.', 'Click to filter: clicking a source or page in a table filters the dashboard by it.'],
       ['Exportar CSV: toda tabela tem esse botão, e o arquivo abre certo no Excel.', 'Export CSV: every table has this button, and the file opens correctly in Excel.'],
       ['Suas visitas: para não contar as suas, abra o site uma vez com ?telemetria=off em cada aparelho seu (para voltar a contar, ?telemetria=on).', 'Your own visits: to stop counting them, open the site once with ?telemetria=off on each of your devices (?telemetria=on counts them again).'],
@@ -2553,6 +2758,11 @@ const MANUAL = [
       'Customize, in the Summary, picks the numbers you track: besides the usual 6, conversion rate, speed (LCP, INP, CLS), site errors, and each goal. The choice is saved per site in this browser; Reset to default undoes it.'],
     ['Olhe primeiro as conversões. Se elas caíram junto com as visitas, o problema é de divulgação; se só a taxa caiu, o problema está no site (velocidade, formulário ou erro novo). "Quem volta" só aparece com o reconhecimento ligado nas Configurações.',
       'Look at conversions first. If they fell together with visits, the issue is promotion; if only the rate fell, the issue is on the site (speed, a form, or a new error). "Returning visitors" only appears when recognition is turned on in Settings.']]],
+  ['comparar', ['Aba Comparar', 'Compare tab'], [
+    ['Escolha dois períodos quaisquer (até 400 dias cada) e clique em Comparar. Cada lado tem os seus filtros: os do topo, todo o site ou um segmento salvo. Com o mesmo período nos dois lados, a comparação é entre segmentos.',
+      'Pick any two periods (up to 400 days each) and click Compare. Each side has its own filters: the top ones, the whole site, or a saved segment. With the same period on both sides, you compare segments.'],
+    ['Acima da tabela, cada lado mostra a duração, os filtros usados e o que está incompleto (hoje, ou dias sem dado no começo). Com durações diferentes, as contagens são comparadas pela média por dia. "Base pequena" quer dizer menos de 30 visitas ou medições: não dá para concluir que subiu ou caiu.',
+      'Above the table, each side shows its length, the filters used, and what is incomplete (today, or days without data at the start). With different lengths, counts are compared by daily average. "Small base" means fewer than 30 visits or measurements: not enough to conclude it went up or down.']]],
   ['origem', ['Aba Audiência', 'Audience tab'], [
     ['De onde vêm as visitas: visitas por dia, todas as fontes e meios, campanhas (links com utm_campaign), páginas de entrada, aparelhos, e fuso e idioma (dão a região aproximada, sem IP).',
       'Where visits come from: visits by day, every source and medium, campaigns (links with utm_campaign), landing pages, devices, and time zone and language (an approximate region, without IP).'],
@@ -3775,13 +3985,14 @@ function contarFiltros() {
   // na aba Campanhas os filtros não valem (projeto inteiro): o contador diz que estão pausados, não que estão ativos
   const n = FILTROS.filter((f) => $('f-' + f).value).length, pausados = n && abaAtual() === 'campanhas';
   $('filtros').firstElementChild.replaceChildren(T('Filtros', 'Filters'), n ? h('b', null, pausados ? T(` (${n}, pausados)`, ` (${n}, paused)`) : ` (${n})`) : '');
+  pintarSegmentos();
 }
 
 // ---- Início ----
 $('dias').onchange = () => { ajustarPeriodo(); carregar(); };
 $('desde').onchange = $('ate').onchange = carregar;
 for (const f of FILTROS) $('f-' + f).onchange = carregar;
-$('projeto').onchange = () => { zerarFiltros(); if (!painelConfig.hidden) abrirConfig(); carregar(); };
+$('projeto').onchange = () => { zerarFiltros(); $('segmento-form').hidden = true; if (!painelConfig.hidden) abrirConfig(); carregar(); };
 $('atualizar').onclick = () => iniciar().catch(erroTela);
 $('sair').hidden = DEMO;
 $('sair').onclick = () => {

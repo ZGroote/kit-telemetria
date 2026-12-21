@@ -51,6 +51,7 @@
 | **Conversion** | Goals with conversion rate and total value, funnel with the largest gap between steps highlighted and the time between steps, funnel by landing page, and forms: where people stop, the most common validation failure per field, a comparison with the previous period, and what to fix |
 | **Quality** | LCP, INP, and CLS at p75 per page and per device × network, load time, JavaScript errors, and failed assets |
 | **Heatmap** | Where people click on each page, by device, including outside buttons, overlaid on the website page, which scrolls along with the map |
+| **Compare** | Two periods of your choice side by side, each with its own filters or a saved segment (a named filter combination kept in the browser), showing length, filters, and what is incomplete on each side |
 | **CRM** | Your CRM reports what a visit turned into (proposal, contract) and its value; it counts as a goal of that visit, by source and campaign |
 | **Campaigns** | Spend (typed in, or pulled daily from Meta Ads and Google Ads) → contacts → CRM deals → revenue and return per $1 (ROAS) for each campaign, with a 10-second summary that keeps small-base and still-maturing warnings on the return itself, spend × revenue charts, attribution coverage, ad sync status, and **Print / PDF** for whoever decides the budget |
 | **Alerts** | A message in Slack, Discord, Google Chat, n8n, Make, or Zapier when conversions drop, a page gets slow, a new error appears, or a paid campaign brings no visits, contacts, or revenue |

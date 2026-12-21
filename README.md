@@ -63,7 +63,7 @@
 | **Alertas** | Aviso no Slack, Discord, Google Chat, n8n, Make ou Zapier quando a conversão cai, uma página fica lenta, aparece erro novo ou uma campanha com investimento não traz visita, contato ou receita |
 | **Modo à vista** | O painel diz em que modo o site está (anônimo, privacidade máxima ou reconhecendo quem consentiu) e o que está desligado; cada opção das Configurações tem etiqueta de risco |
 | **Transparência** | Texto para a página de privacidade do site, montado da configuração real: o que é medido, por quantos dias fica, o modo atual e botões para não ser medido e para revogar |
-| **Painel** | Abre na aba Visão geral (um resumo com os números que você escolher, fontes, conversões e valor, e os primeiros passos até o primeiro número útil) e guarda o resto em abas com link próprio; manual "Como funciona" dentro do painel; comparação com o período anterior nos números principais, filtros por página, fonte e aparelho, período livre, CSV, tema claro e escuro, celular (filtros e menu recolhidos no topo) |
+| **Painel** | Abre na aba Visão geral (um resumo com os números que você escolher, fontes, conversões e valor, e os primeiros passos até o primeiro número útil) e guarda o resto em abas com link próprio; manual "Como funciona" dentro do painel; comparação com o período anterior nos números principais, filtros por página, fonte e aparelho (que podem ser salvos com nome), dois períodos lado a lado, período livre, CSV, tema claro e escuro, celular (filtros e menu recolhidos no topo) |
 | **Meu painel** | Aba para montar o seu painel com cartões, sem programar: indicadores com objetivo, gráficos, rankings, funil, fórmulas e notas, com temas e marca; salvo no navegador, exporta e importa em JSON ([guia](docs/EDITOR.md), [modelos](modelos/)) |
 | **Configurações** | Por site, sem código: ligar e desligar cada coleta, domínios permitidos e por quantos dias guardar |
 | **Aplicativo** | O mesmo painel como aplicativo de computador (Windows, Mac e Linux) ou instalado pelo Chrome e Edge |
@@ -526,7 +526,8 @@ cookie (EDPB, Diretrizes 2/2023): exige o mesmo consentimento. Por isso o kit n�
 2. Informe o **endereço do projeto** (`https://SEU-ID.supabase.co`, ou só o ID) e a **chave do relatório** (do passo 4).
    Os dois ficam salvos só naquele navegador.
 3. Escolha o site, o período (ou "Personalizado") e, se quiser, filtre por página, fonte ou aparelho.
-   Clicar numa fonte ou página da tabela também filtra.
+   Clicar numa fonte ou página da tabela também filtra. Com um filtro ligado, **Salvar filtros** guarda a combinação com
+   um nome, e depois ela volta pela lista **Segmentos** (por site, só naquele navegador; o período não entra).
 
 O relatório abre na aba **Visão geral**: visitas, visitantes, tempo, saída na 1ª página e conversões comparados ao
 período anterior, o gráfico das visitas por dia contra o período anterior, os **pontos de atenção** (o que o período
@@ -542,6 +543,7 @@ com o mesmo período e os mesmos filtros:
 | Campanhas | resumo (investimento, receita atribuída, contatos, negócios ganhos, custo por contato e retorno com os selos de base pequena e maturação), investimento × receita, retorno por campanha, cobertura da atribuição, se o gasto dos anúncios sincronizou, tabela por campanha, todos os números em "Ver todos os números" e **Imprimir / PDF** (seção "Atribuição e investimento") |
 | Saúde do site | velocidade (LCP, INP, CLS) com a régua das faixas, páginas que mais precisam de atenção, aparelho × rede e erros no site |
 | Mapa de calor | cliques sobre a página, por aparelho, com intensidade, transparência do fundo e quantos cliques há; role o mapa para ver a página toda (o fundo rola junto com o `telemetria.js` atual) |
+| Comparar | dois períodos à sua escolha lado a lado (até 400 dias cada), cada um com os seus filtros ou um segmento salvo: resumo, metas e fontes, com a duração, os filtros e o que está incompleto em cada lado. Durações diferentes comparam pela média por dia |
 
 No celular, a barra de baixo traz Início, Campanhas, Conversão e Mais (as outras abas). Os endereços de antes
 (`#essencial`, `#origem`, `#conteudo`, `#qualidade`) continuam valendo.

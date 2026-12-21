@@ -329,7 +329,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   await t.pg.check('input[name=estrito]');
   assert.ok(await t.pg.isDisabled('input[name=identificar][value=id]'), 'reconhecer fica travado');
   assert.ok(await t.pg.isChecked('input[name=identificar][value=off]'));
-  await t.pg.click('text=Salvar'); await t.pg.waitForTimeout(300);
+  await t.pg.click('#configuracoes >> text=Salvar'); await t.pg.waitForTimeout(300);
   const { corpo } = t.ultimo();
   assert.equal(corpo.config.estrito, true); assert.equal(corpo.config.identificar, 'off');
   assert.ok(await t.pg.isDisabled('input[name=identificar][value=id]'), 'continua travado depois de salvar');
@@ -351,13 +351,13 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.match(await t.pg.textContent('#configuracoes'), /Salve o endereço antes de testar/);
   await t.pg.click('.config-tecnico summary');
   await t.pg.fill('input[name=webhook]', 'https://hooks.exemplo/abc');
-  await t.pg.click('text=Salvar'); await t.pg.waitForTimeout(300);
+  await t.pg.click('#configuracoes >> text=Salvar'); await t.pg.waitForTimeout(300);
   assert.deepEqual(t.ultimo().corpo.alertas, { webhook: 'https://hooks.exemplo/abc', painel: '' }, 'aberto do computador (file://): sem link');
   await t.pg.click('text=Enviar teste'); await t.pg.waitForTimeout(300);
   assert.equal(t.ultimo().metodo, 'POST'); assert.equal(t.ultimo().params.alertas, 'teste');
   assert.match(await t.pg.textContent('#configuracoes'), /Teste enviado/);
   await t.pg.fill('input[name=webhook]', '');
-  await t.pg.click('text=Salvar'); await t.pg.waitForTimeout(300);
+  await t.pg.click('#configuracoes >> text=Salvar'); await t.pg.waitForTimeout(300);
   assert.equal(t.ultimo().corpo.alertas.webhook, '', 'vazio desliga');
   await t.c.close();
   const t2 = await abrir({ url: PAINEL + '?projeto=outro#qualidade' });
@@ -1291,7 +1291,7 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   const pgDemo = await cDemo.newPage();
   await pgDemo.goto(PAINEL + '?demo#campanhas'); await pgDemo.waitForTimeout(200);
   const nomesAbas = await pgDemo.$$eval('#abas a', (as) => as.map((a) => a.textContent));
-  assert.deepEqual(nomesAbas, ['Visão geral', 'Campanhas', 'Conversão', 'Audiência', 'Páginas', 'Saúde do site', 'Mapa de calor', 'Meu painel'], 'ordem nova das abas');
+  assert.deepEqual(nomesAbas, ['Visão geral', 'Campanhas', 'Conversão', 'Audiência', 'Páginas', 'Saúde do site', 'Mapa de calor', 'Comparar', 'Meu painel'], 'ordem nova das abas');
   const secDemo = pgDemo.locator('section.campanhas-roi');
   assert.equal(await secDemo.locator('table.camp-tab tbody tr').count(), 4, '4 campanhas no demo');
   assert.equal(await secDemo.locator('table.sem-campanha tbody tr').count(), 4, 'demo mostra o orgânico');
@@ -2178,6 +2178,111 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   assert.match(await t.pg.locator('section.campanhas-roi .identidade-conflito').textContent(),
     /Duas campanhas com a mesma utm_campaign .*: BF A\. 12 visitas com uma variante ficaram sem campanha, e o retorno delas fica suspenso até decidir em Configurações → Atribuição\./);
   await t.c.close();
+}
+// 20) RM-04: segmentos (filtros com nome) e a aba Comparar (dois períodos, cada um com o seu recorte)
+{
+  const t = await abrir(), { pg } = t;
+  await entrar(pg);
+  assert.ok(await pg.isHidden('#segmento') && await pg.isHidden('#segmento-salvar') && await pg.isHidden('#segmento-excluir'), 'sem filtro nem segmento: nada a mais no topo');
+  await pg.selectOption('#f-fonte', 'instagram'); await pg.waitForTimeout(200);
+  await pg.selectOption('#f-disp', 'celular'); await pg.waitForTimeout(200);
+  await pg.click('#segmento-salvar');
+  assert.equal(await pg.inputValue('#segmento-nome'), 'instagram · celular', 'nome sugerido');
+  await pg.fill('#segmento-nome', '<b>Insta</b> no celular'); await pg.press('#segmento-nome', 'Enter');
+  assert.equal(await pg.inputValue('#segmento'), '<b>Insta</b> no celular');
+  assert.ok(await pg.isVisible('#segmento-excluir') && await pg.isHidden('#segmento-salvar') && await pg.isHidden('#segmento-form'));
+  // tirar pelo próprio seletor e voltar com um clique, depois de recarregar a página
+  await pg.selectOption('#segmento', ''); await pg.waitForTimeout(200);
+  assert.ok(!t.ultimo().params.fonte && !t.ultimo().params.disp, 'a primeira opção tira os filtros');
+  await pg.reload(); await pg.waitForSelector('#abas a[aria-current=page]'); await pg.waitForTimeout(200);
+  await pg.selectOption('#segmento', { index: 1 }); await pg.waitForTimeout(200);
+  assert.deepEqual([t.ultimo().params.fonte, t.ultimo().params.disp], ['instagram', 'celular']);
+  // nome repetido (sem diferenciar maiúsculas) é recusado e o formulário continua aberto
+  await pg.selectOption('#f-disp', ''); await pg.waitForTimeout(200);
+  await pg.click('#segmento-salvar'); await pg.fill('#segmento-nome', '<B>INSTA</B> no celular'); await pg.press('#segmento-nome', 'Enter');
+  assert.match(await pg.$eval('#segmento-nome', (x) => x.validationMessage), /Já existe um segmento/);
+  await pg.press('#segmento-nome', 'Escape');
+  assert.ok(await pg.isHidden('#segmento-form') && await pg.isVisible('#segmento-salvar'));
+  // cada site tem os seus
+  await pg.selectOption('#projeto', 'outro'); await pg.waitForTimeout(200);
+  assert.ok(await pg.isHidden('#segmento'), 'segmento de um site não aparece no outro');
+  await pg.selectOption('#projeto', 'meu-site'); await pg.waitForTimeout(200);
+  assert.ok(await pg.isVisible('#segmento'));
+
+  // Comparar: nada é pedido até clicar; cada lado manda o seu período e os seus filtros
+  const comparados = [];
+  await pg.route(API + '**', (r) => {
+    const q = Object.fromEntries(new URL(r.request().url()).searchParams);
+    if (r.request().method() !== 'GET' || !q.desde || q.campanhas) return r.fallback();
+    comparados.push(q);
+    const corpo = q.fonte ? { resumo: { sessoes: 90, visitantes: 80, visualizacoes: 200, conversoes: 9, sairam_na_primeira_pagina: 30, tempo_medio_sessao_s: 50 }, por_dia: [{ dia: '2026-10-05', sessoes: 90 }],
+      goals: [{ nome: 'WhatsApp', sessoes: 9 }], fontes: [{ fonte: 'instagram', meio: 'social', sessoes: 90 }], erros: [], vitals: {}, config: {} }
+      : { resumo: { sessoes: 100, visitantes: 90, visualizacoes: 300, conversoes: 5, sairam_na_primeira_pagina: 50, tempo_medio_sessao_s: 50 }, por_dia: [{ dia: '2026-09-01', sessoes: 100 }],
+        goals: [{ nome: 'WhatsApp', sessoes: 5 }, { nome: 'Orçamento', sessoes: 1 }], fontes: [{ fonte: 'google', meio: 'busca', sessoes: 60 }, { fonte: 'instagram', meio: 'social', sessoes: 40 }], erros: [], vitals: {}, config: {} };
+    return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(corpo) });
+  });
+  await aba(pg, 'Comparar');
+  assert.equal(comparados.length, 0, 'abrir a aba não pede nada');
+  const lado = (i) => pg.locator('.comp-form fieldset').nth(i);
+  const [ad, aa, bd, ba] = await pg.$$eval('.comp-form input[type=date]', (xs) => xs.map((x) => x.value));
+  assert.equal((Date.parse(aa) - Date.parse(ad)) / 864e5, 29, 'A começa com os 30 dias do topo, encerrados ontem');
+  assert.equal(Date.parse(ad) - Date.parse(ba), 864e5, 'B termina na véspera de A');
+  assert.equal(Date.parse(aa) - Date.parse(ad), Date.parse(ba) - Date.parse(bd));
+  await lado(0).locator('[name=desde]').fill('2026-10-01'); await lado(0).locator('[name=ate]').fill('2026-10-10');
+  await lado(0).locator('select').selectOption({ label: '<b>Insta</b> no celular' });
+  await pg.click('.comp-form button:text-is("B = um ano antes (mesmos dias da semana)")');
+  assert.deepEqual(await lado(1).locator('input').evaluateAll((xs) => xs.map((x) => x.value)), ['2025-10-02', '2025-10-11']);
+  await lado(1).locator('[name=desde]').fill('2026-09-01'); await lado(1).locator('[name=ate]').fill('2026-09-20');
+  await lado(1).locator('select').selectOption('');
+  await pg.click('.comp-form button:text-is("Comparar")'); await pg.waitForSelector('.comp-lado');
+  assert.equal(comparados.length, 2);
+  const [qa, qb] = comparados[0].fonte ? comparados : [...comparados].reverse();
+  assert.deepEqual([qa.fonte, qa.disp, qa.mapa, qb.fonte, qb.disp], ['instagram', 'celular', '0', undefined, undefined]);
+  assert.equal(Date.parse(qa.ate) - Date.parse(qa.desde), 10 * 864e5); assert.equal(Date.parse(qb.ate) - Date.parse(qb.desde), 20 * 864e5);
+  const textoLado = await pg.$$eval('.comp-lado', (xs) => xs.map((x) => x.textContent));
+  assert.match(textoLado[0], /^A · 01\/10\/2026 a 10\/10\/202610 dias · Filtros: instagram · celular◐ sem visitas antes de 05\/10\/2026 \(4 dias/);
+  assert.match(textoLado[1], /^B · 01\/09\/2026 a 20\/09\/202620 dias · Filtros: todo o site$/);
+  const linha = async (titulo, nome) => (await pg.locator('.comp-saida section', { has: pg.locator('h2', { hasText: titulo }) }).locator('tbody tr', { hasText: nome }).first().locator('td').allTextContents()).slice(1);
+  // 90 em 10 dias contra 100 em 20: 9 contra 5 por dia
+  assert.deepEqual(await linha('Lado a lado', 'Visitas'), ['90', '100', '▲ 80%']);
+  assert.deepEqual(await linha('Lado a lado', 'Taxa de conversão'), ['10%', '5%', '▲ 5 p.p.']);
+  assert.deepEqual(await linha('Lado a lado', 'LCP'), ['—', '—', '—'], 'sem dado não vira zero');
+  assert.equal(await pg.locator('.comp-saida tr', { hasText: 'Saíram na 1ª página' }).locator('span').getAttribute('class'), 'bom', 'sair menos é bom');
+  assert.deepEqual(await linha('Metas nos dois', 'Orçamento'), ['0% (0 de 90)', '1% (1 de 100)', '▼ 1 p.p.']);
+  assert.deepEqual(await linha('Fontes nos dois', 'google'), ['busca', '0', '60', '▼ 100%']);
+  assert.match(await pg.locator('.comp-saida section').first().textContent(), /média por dia/);
+  const [arq] = await Promise.all([pg.waitForEvent('download'), pg.locator('.comp-saida button:text-is("Exportar CSV")').first().click()]);
+  assert.match(readFileSync(await arq.path(), 'utf8').split('\r\n')[0], /^\uFEFF"?Meu site · A: 01\/10\/2026 a 10\/10\/2026 \(10 dias; instagram · celular; sem visitas.* · B: 01\/09\/2026 a 20\/09\/2026 \(20 dias; todo o site\) · gerado em/);
+  // trocar de aba e voltar não pede de novo; Atualizar refaz a comparação com as mesmas escolhas
+  await aba(pg, 'Páginas'); await aba(pg, 'Comparar');
+  assert.equal(comparados.length, 2); assert.equal(await pg.locator('.comp-lado').count(), 2);
+  await pg.click('#atualizar'); await pg.waitForTimeout(500);
+  assert.equal(comparados.length, 4); assert.match(await pg.locator('.comp-lado').first().textContent(), /01\/10\/2026/);
+  // datas trocadas e mais de 400 dias: avisa, some com o resultado antigo e não pede
+  await lado(0).locator('[name=ate]').fill('2026-09-01'); await pg.click('.comp-form button:text-is("Comparar")');
+  assert.match(await pg.textContent('.comp-saida'), /^Período A: escolha as duas datas/);
+  await lado(0).locator('[name=desde]').fill('2025-01-01'); await pg.click('.comp-form button:text-is("Comparar")');
+  assert.match(await pg.textContent('.comp-saida'), /no máximo 400 dias/); assert.equal(comparados.length, 4);
+  // excluir o segmento usado num lado: o lado volta aos filtros do topo, que continuam ligados
+  await pg.selectOption('#segmento', { index: 1 }); await pg.waitForTimeout(400);
+  await pg.click('#segmento-excluir');
+  assert.ok(await pg.isHidden('#segmento') && await pg.isVisible('#segmento-salvar'));
+  assert.equal(await pg.inputValue('#f-fonte'), 'instagram');
+  assert.equal(await lado(0).locator('select').inputValue(), '*');
+  // no celular nada passa da largura da tela
+  await pg.setViewportSize({ width: 320, height: 700 });
+  await lado(0).locator('[name=desde]').fill('2026-08-25'); await pg.click('.comp-form button:text-is("Comparar")'); await pg.waitForSelector('.comp-lado');
+  assert.ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '320 px sem rolagem lateral');
+  await pg.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await pg.$$eval('.comp-saida .tabela', (xs) => xs.every((x) => x.scrollWidth <= x.clientWidth)), 'a coluna da diferença aparece inteira no celular');
+  await t.c.close();
+
+  // demonstração: exemplo pronto, sem escolhas (é fixo), sem segmentos
+  const d = await navegador.newPage({ locale: 'pt-BR' });
+  await d.goto(PAINEL + '?demo#comparar'); await d.waitForSelector('.comp-lado');
+  assert.ok(await d.isDisabled('.comp-form button >> nth=0') && await d.isHidden('#segmento-salvar'));
+  assert.match(await d.textContent('.comp-saida'), /Taxa de conversão.*p\.p\./s);
+  await d.close();
 }
 await navegador.close();
 console.log('ok — painel confere');

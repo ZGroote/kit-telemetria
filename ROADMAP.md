@@ -21,10 +21,7 @@ Estes ficam de fora de propósito. Pedido para incluir será recusado, mesmo com
 
 ## Planejado
 
-- **Levar os dados do Supabase para a VPS (e de volta)**, com passo a passo testado no CI. Hoje cada instalação
-  começa vazia: o backup da VPS (README, seção 3D) restaura só na própria VPS.
 - **Guia de instalação em vídeo** (e com prints no manual), do script no site ao primeiro link de campanha.
-- **Segmentos salvos e comparação de períodos lado a lado** (um filtro com nome, que volta com um clique).
 - **Comparar vários sites lado a lado** (visitas, contatos e custo por contato por projeto), para agências.
 - **Teste com volume grande** (milhões de eventos) para medir o tempo do relatório e achar onde falta índice.
 
