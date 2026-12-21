@@ -1009,6 +1009,14 @@ function caixaGrafico(rotulo, svg) {
 // Escala "bonita" para o eixo: até n marcas em passos de 1, 2 ou 5 × 10^k.
 // Volume × conversão das fontes: cada ponto é uma fonte (só com BASE ou mais visitas: taxa de 2 visitas não diz nada).
 // Linha tracejada = taxa do site inteiro. Acima dela converte melhor que a média; mais à direita, traz mais visitas.
+// largura de um texto dos gráficos (.eixo, 11 px), medida na fonte da página: a estimativa por letra (6,2 px) errava
+// para mais largo em algumas fontes e os rótulos encavalavam (auditoria P02)
+let regua2d = null;
+const larguraTexto = (txt) => {
+  regua2d ??= document.createElement('canvas').getContext('2d');
+  regua2d.font = `11px ${getComputedStyle(document.body).fontFamily}`;
+  return regua2d.measureText(txt).width;
+};
 function graficoFontes(fontes, taxaSite, base) {
   const pts = fontes.filter((f) => N(f.sessoes) >= base).sort((a, b) => N(b.sessoes) - N(a.sessoes)).slice(0, 10)
     .map((f) => ({ f, x: N(f.sessoes), y: 100 * (N(f.conversoes) || 0) / N(f.sessoes) }));
@@ -1027,22 +1035,23 @@ function graficoFontes(fontes, taxaSite, base) {
     taxaSite != null && sv('line', { x1: m.e, x2: W - m.d, y1: Y(taxaSite), y2: Y(taxaSite), stroke: 'var(--neutro)', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }),
     taxaSite != null && (() => {
       // rótulo da média: direita ou esquerda, acima ou abaixo da linha, onde não cair em cima de um ponto
-      const txt = T(`média do site ${num(taxaSite)}%`, `site average ${num(taxaSite)}%`), w = txt.length * 6.2, y0 = Y(taxaSite);
+      const txt = T(`média do site ${num(taxaSite)}%`, `site average ${num(taxaSite)}%`), w = larguraTexto(txt) + 2, y0 = Y(taxaSite);
       const ok = [[W - m.d, y0 - 5, 'end', W - m.d - w], [W - m.d, y0 + 14, 'end', W - m.d - w], [m.e + 4, y0 - 5, 'start', m.e + 4], [m.e + 4, y0 + 14, 'start', m.e + 4]]
         .find(([, ty, , x0]) => !pts.some((p) => X(p.x) > x0 - 8 && X(p.x) < x0 + w + 8 && Y(p.y) > ty - 17 && Y(p.y) < ty + 6)) || [W - m.d, y0 - 5, 'end', W - m.d - w];
-      rotMedia = [ok[3], ok[1] - 12, ok[3] + w, ok[1] + 2];
+      rotMedia = [ok[3], ok[1] - 12, ok[3] + w, ok[1] + 3.5];   // caixa do texto: 12 px acima da linha de base, 3,5 abaixo
       return sv('text', { class: 'eixo', x: ok[0], y: ok[1], 'text-anchor': ok[2] }, txt);
     })(),
     ...(() => {
       // nome do ponto: direita, esquerda, acima ou abaixo, o 1º lugar que não bate em outro nome, ponto ou na média
-      // (~6,2 px por letra a 11 px). Sem lugar, o nome fica só na dica (passar o mouse, tocar ou focar).
+      // (largura medida, larguraTexto). Sem lugar, o nome fica só na dica (passar o mouse, tocar ou focar).
       const ocupado = rotMedia ? [rotMedia] : [];
       const bate = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
       for (const p of pts) ocupado.push([X(p.x) - 6, Y(p.y) - 6, X(p.x) + 6, Y(p.y) + 6]);
       for (const p of pts) {
-        const w = nome(p).length * 6.2 + 2, cx = X(p.x), cy = Y(p.y);
-        const ok = [[cx + 9, cy + 4, 'start', [cx + 9, cy - 7, cx + 9 + w, cy + 6]], [cx - 9, cy + 4, 'end', [cx - 9 - w, cy - 7, cx - 9, cy + 6]],
-          [cx, cy - 10, 'middle', [cx - w / 2, cy - 21, cx + w / 2, cy - 8]], [cx, cy + 19, 'middle', [cx - w / 2, cy + 8, cx + w / 2, cy + 21]]]
+        const w = larguraTexto(nome(p)) + 4, cx = X(p.x), cy = Y(p.y);
+        const cx0 = (x, a) => a === 'start' ? x : a === 'end' ? x - w : x - w / 2;
+        const ok = [[cx + 9, cy + 4, 'start'], [cx - 9, cy + 4, 'end'], [cx, cy - 10, 'middle'], [cx, cy + 19, 'middle']]
+          .map(([x, y, a]) => [x, y, a, [cx0(x, a), y - 12, cx0(x, a) + w, y + 3.5]])
           .find(([, , , r]) => r[0] >= m.e && r[2] <= W - m.d && r[1] >= 0 && r[3] <= m.t + ph && !ocupado.some((o) => bate(r, o)));
         if (ok) { ocupado.push(ok[3]); p.rot = ok; }
       }

@@ -627,14 +627,16 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
 }
 // 7d) No modo demonstração (sem API): nomes da dispersão sem encavalar em nenhuma largura, retenção explica a ordem,
 //     maturação junto do retorno de cada campanha
-for (const largura of [390, 1280]) {
+//     (os números da demonstração mudam com o dia: os rótulos são conferidos em 7 dias seguidos, auditoria P02)
+for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26']) for (const largura of [390, 1280]) {
   const c = await navegador.newContext({ locale: 'pt-BR', viewport: { width: largura, height: 900 } }), pg = await c.newPage();
+  if (dia) await pg.clock.setFixedTime(new Date(`${dia}T15:00:00Z`));
   await pg.goto(PAINEL + '?demo#origem'); await pg.waitForTimeout(400);
   const caixas = await pg.locator('section', { has: pg.locator('h2', { hasText: /^Volume × conversão$/ }) }).locator('svg text').evaluateAll((ts) =>
     ts.filter((t) => !/^[\d.,]+%?$|visitas/.test(t.textContent)).map((t) => { const b = t.getBBox(); return [b.x, b.y, b.x + b.width, b.y + b.height, t.textContent]; }));
   for (const [i, a] of caixas.entries()) for (const b of caixas.slice(i + 1))
-    assert.ok(!(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]), `${largura}px: "${a[4]}" encavala "${b[4]}"`);
-  if (largura === 1280) {
+    assert.ok(!(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]), `${dia ?? 'hoje'}, ${largura}px: "${a[4]}" encavala "${b[4]}"`);
+  if (largura === 1280 && !dia) {
     await pg.goto(PAINEL + '?demo#conteudo'); await pg.waitForTimeout(300);
     assert.match(await pg.locator('section', { has: pg.locator('h2', { hasText: /^Retenção de conteúdo$/ }) }).locator('.dica').textContent(), /ordem é por alcance.*não a posição na página/);
     await pg.goto(PAINEL + '?demo#campanhas'); await pg.waitForTimeout(400);
