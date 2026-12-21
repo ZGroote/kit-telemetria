@@ -392,7 +392,7 @@ b.e-valor{display:block;font-size:clamp(24px,12cqi,36px);line-height:1.1;font-we
 .e-corpo{padding:22px}
 .e-espaco,.e-campo{display:grid;grid-template-columns:minmax(0,1fr);gap:15px}
 .e-campo{gap:6px;font-size:13px;font-weight:610;min-width:0}
-.e-campo input,.e-campo select,.e-campo textarea,.e-espaco>input,.e-etapa select{padding:10px 11px;min-height:41px;font-weight:440;width:100%;min-width:0;font-size:14px;border-radius:9px}
+.e-campo input,.e-campo select,.e-campo textarea,.e-espaco>input,.e-etapa select,.e-passo select,.e-passo input{padding:10px 11px;min-height:41px;font-weight:440;width:100%;min-width:0;font-size:14px;border-radius:9px}
 .e-campo input[type=color]{padding:4px}
 .e-check{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13px;margin-right:10px}
 .e-check input{width:17px;height:17px;accent-color:var(--destaque)}
@@ -406,6 +406,7 @@ b.e-valor{display:block;font-size:clamp(24px,12cqi,36px);line-height:1.1;font-we
 .e-prev strong{font-size:23px;letter-spacing:-.04em}
 .e-pares,.e-etapa,.e-gestao,.e-temas{display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 .e-etapa{grid-template-columns:auto 1fr auto auto;align-items:center}
+.e-passo{display:grid;gap:8px;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto;align-items:start}.e-passo .e-ib{min-height:41px}
 .e-gestao{grid-template-columns:minmax(0,1fr) auto auto;align-items:center}
 .e-temas{grid-template-columns:repeat(4,minmax(0,1fr))}
 .e-btn.e-tema{display:grid;padding:6px 6px 10px;font-size:12px;line-height:1.5;text-align:left;grid-template-columns:minmax(0,1fr)}
@@ -594,6 +595,31 @@ function nomeRecorte(rec, perTopo, topo, nome = (f, v) => v) {
   const dias = { 1: T('últimas 24 h', 'last 24 hours'), 365: T('último ano', 'last year') };
   return [...['caminho', 'fonte', 'disp'].map((f) => { const v = rec[f] ?? topo[f]; return v ? nome(f, v) : rec[f] === '' && topo[f] ? sem[f] : ''; }),
     rec.dias ? dias[rec.dias] || T(`últimos ${rec.dias} dias`, `last ${rec.dias} days`) : perTopo].filter(Boolean).join(' · ');
+}
+// Fórmula do Meu painel (ED-10): conta passo a passo, de cima para baixo. Dado ausente ou divisor zero não vira número.
+function contaFormula(v, passos) {
+  for (const { op, v: b } of passos) {
+    if (v == null || b == null) return { v: null, falta: true };
+    if (!b && (op === '/' || op === '%')) return { v: null, zero: true };
+    v = op === '+' ? v + b : op === '-' ? v - b : op === '*' ? v * b : op === '/' ? v / b : 100 * v / b;
+  }
+  return Number.isFinite(v) ? { v } : { v: null, falta: true };
+}
+// Unidade do resultado, ou por que a conta não faz sentido. c e m são os expoentes de contagem e de dinheiro. Número fixo só
+// multiplica ou divide: somado, daria um resultado diferente a cada período escolhido.
+function unidadeFormula(primeira, passos) {
+  let c = primeira === 'n' ? 1 : 0, pct = false;
+  const m = primeira === 'moeda';
+  for (const p of passos) {
+    if (p.tipo === 'numero') { if (p.op !== '*' && p.op !== '/') return { erro: 'numero' }; if (!p.valor) return { erro: 'zero' }; continue; }
+    if (p.tipo === 'moeda') return { erro: 'moeda' };
+    if (pct) return { erro: 'percentual' };
+    if (p.op === '+' || p.op === '-') { if (m || c !== 1) return { erro: 'unidade' }; continue; }
+    c += p.op === '*' ? 1 : -1;
+    if (m ? c > 0 || c < -1 : c < 0 || c > 2) return { erro: 'unidade' };
+    if (p.op === '%') { if (m || c) return { erro: 'unidade' }; pct = true; }
+  }
+  return { unidade: pct ? '%' : m ? 'moeda' : 'decimal' };
 }
 // Topo de eixo redondo, logo acima do maior valor: 3100 → 4000, 5,7 → 6
 function tetoEixo(v) { const b = 10 ** Math.floor(Math.log10(v > 0 ? v : 1)); return +([1, 1.5, 2, 3, 4, 5, 6, 8, 10].find((k) => k * b >= v * 0.999999) * b).toPrecision(3); }
@@ -4202,10 +4228,10 @@ const icones = {"Table":[["path",{"d":"M12 3v18"}],["rect",{"width":"18","height
 
 // — modelo —
 // Um arquivo de layout é uma lista de cartões, nunca um programa.
-// versao 2: algum cartão tem recorte próprio; 3: outra forma de ver a lista ou funil em sequência. Painel anterior recusa o
-// arquivo em vez de mostrar outra coisa calado.
-const versao = 1, versaoDe = cartoes => cartoes.some(c=>c.visual||c.sequencia) ? 3 : cartoes.some(c=>c.recorte) ? 2 : 1;
-const maxPaineis = 12, maxCartoes = 36, maxRecortes = 6, diasRecorte = [1,7,30,90,365];
+// versao 2: algum cartão tem recorte próprio; 3: outra forma de ver a lista ou funil em sequência; 4: fórmula
+// com mais de um passo ou com número fixo. Painel anterior recusa o arquivo em vez de mostrar outra coisa calado.
+const versao = 1, versaoDe = cartoes => cartoes.some(c=>c.passos) ? 4 : cartoes.some(c=>c.visual||c.sequencia) ? 3 : cartoes.some(c=>c.recorte) ? 2 : 1;
+const maxPassos = 5, maxPaineis = 12, maxCartoes = 36, maxRecortes = 6, diasRecorte = [1,7,30,90,365];
 const temas = {
   horizonte:[T('Observatório','Observatory'),'#ff7849'], mata:[T('Verde','Green'),'#b1e86f'], tinta:[T('Essencial','Essentials'),'#81adff'], noite:[T('Meia-noite','Midnight'),'#ba9cff']
 };
@@ -4214,8 +4240,8 @@ const tipos = {
   serie:[T('Evolução diária','Daily trend'),'ChartSpline',T('Visitas ou visitantes diários, em linha ou barras','Visits or daily visitors in a line or bar chart')],
   lista:[T('Ranking','Top items'),'ChartBar',T('Fontes, páginas, metas, eventos ou campanhas, em barras, composição, dispersão ou tabela','Sources, pages, goals, events or campaigns as bars, composition, scatter or table')],
   alcance:[T('Funil','Funnel'),'Funnel',T('Alcance de cada etapa ou avanço de um passo para o outro','Reach of each step or advance from one step to the next')],
-  calculo:[T('Fórmula','Formula'),'Percent',T('Combine dois indicadores em um cálculo','Calculate a value from two metrics')],
-  alertas:[T('Pontos de atenção','Points of attention'),'TriangleAlert',T('Formulários, qualidade, erros e campanhas','Forms, quality, errors and campaigns')],
+  calculo:[T('Fórmula','Formula'),'Percent',T('Combine até seis indicadores em uma conta','Calculate a value from up to six metrics')],
+  alertas:[T('Pontos de atenção','Points of attention'),'TriangleAlert',T('Formulários, qualidade, erros e campanhas (só na tela, não envia aviso)','Forms, quality, errors and campaigns (on screen only, sends nothing)')],
   aparelhos:[T('Dispositivos','Devices'),'ChartPie',T('Distribuição das visitas por dispositivo','Visits by device')],
   dinheiro:[T('Receita atribuída','Attributed revenue'),'Wallet',T('Resumo dos negócios ligados às campanhas','Summary of deals linked to campaigns')],
   texto:[T('Nota','Note'),'FileText',T('Dê contexto à equipe com um texto livre','Add a note for your team')]
@@ -4260,13 +4286,26 @@ const projetoInteiro = ['ganhos','abertos','contatos','medidos','semorigem',...m
 const serieMet = ['visitas','visitantes'];
 const metricaValida = id => typeof id==='string' && (fixas.includes(id) || dinamica.test(id));
 const contagem = id => ['visitas','visitantes','paginas','conversoes','erros','ganhos','abertos','contatos','medidos','semorigem'].includes(id) || dinamica.test(id);
-function compativel(a,b,op) {
-  if (!metricaValida(a)||!metricaValida(b)||!Object.hasOwn(operadores,op)) return false;
-  if (projetoInteiro.includes(a)!==projetoInteiro.includes(b)) return false;
-  if ([a,b].some(k=>['retorno','custo','investimento'].includes(k))) return false;
-  if (['medidos','semorigem'].includes(a)!==['medidos','semorigem'].includes(b)) return false;
-  if (a==='receita') return op==='/' && ['ganhos','contatos'].includes(b);
-  return contagem(a) && contagem(b);
+// Fórmula: indicador inicial e passos {op, metrica} ou {op, numero}. O cartão de um passo só guarda b e op, como antes.
+// Um passo aponta para um indicador do relatório, nunca para outra fórmula: não há como formar um ciclo.
+const passosDe = c => c.passos || [{op:c.op,metrica:c.b}];
+// Vazio = a conta faz sentido; senão, o motivo. Gasto, custo e ROAS ficam de fora: só o servidor sabe se o gasto foi conferido.
+function erroFormula(a,passos) {
+  const ids=[a,...passos.filter(p=>p.numero==null).map(p=>p.metrica)],tipo=k=>k==='receita'?'moeda':'n';
+  const motivo=(pt,en)=>T('Combinação indisponível: ','Invalid combination: ')+T(pt,en);
+  if(!ids.every(metricaValida))return motivo('indicador desconhecido.','unknown metric.');
+  if(!ids.every(k=>contagem(k)||k==='receita'))return motivo('fórmulas aceitam contagens e receita. Taxas, tempos, gasto, custo e ROAS já vêm prontos.','formulas accept counts and revenue. Rates, times, spend, cost and ROAS come ready-made.');
+  if(new Set(ids.map(k=>projetoInteiro.includes(k))).size>1)return motivo('indicadores de campanhas valem para o projeto inteiro e não se misturam com os que seguem os filtros.','campaign metrics cover the entire project and cannot be mixed with metrics that follow the filters.');
+  if(new Set(ids.map(k=>['medidos','semorigem'].includes(k))).size>1)return motivo('vendas por data de fechamento não se misturam com as que seguem a data da visita.','sales by close date cannot be mixed with metrics by visit date.');
+  if(a==='receita'&&passos.some(p=>p.metrica&&!['ganhos','contatos'].includes(p.metrica)))return motivo('receita só se divide por ganhos ou contatos.','revenue can only be divided by wins or contacts.');
+  const {erro}=unidadeFormula(tipo(a),passos.map(p=>p.numero!=null?{op:p.op,tipo:'numero',valor:p.numero}:{op:p.op,tipo:tipo(p.metrica)}));
+  return !erro?'':{
+    numero:()=>motivo('número fixo só multiplica ou divide. Somado, ele mudaria o resultado a cada período.','a fixed number can only multiply or divide. Added, it would change the result with every period.'),
+    zero:()=>motivo('o número fixo não pode ser zero.','the fixed number cannot be zero.'),
+    moeda:()=>motivo('receita só entra como primeiro indicador.','revenue can only be the first metric.'),
+    percentual:()=>motivo('depois do percentual, só um número fixo.','after a percentage, only a fixed number.'),
+    unidade:()=>motivo('as unidades não batem. Some ou subtraia contagens antes de dividir.','the units do not match. Add or subtract counts before dividing.')
+  }[erro]();
 }
 function exigir(ok,msg=T('Formato de painel inválido.','Invalid dashboard format.')) { if(!ok) throw Error(msg); }
 function texto(v,max=70) {
@@ -4280,7 +4319,7 @@ function imagem(v) {
   return v;
 }
 // Campanhas valem para o projeto inteiro e só pelo período do topo; nota não tem número
-const aceitaRecorte = c => ['valor','calculo','serie','lista','alcance','aparelhos'].includes(c.tipo) && !projetoInteiro.includes(c.metrica) && !projetoInteiro.includes(c.b) && c.lista!=='campanhas';
+const aceitaRecorte = c => ['valor','calculo','serie','lista','alcance','aparelhos'].includes(c.tipo) && !projetoInteiro.includes(c.metrica) && c.lista!=='campanhas';
 function validarRecorte(x,c) {
   if(x==null) return null;
   exigir(typeof x==='object' && !Array.isArray(x),T('Recorte inválido.','Invalid scope.'));
@@ -4298,8 +4337,16 @@ function validarCartao(x) {
   if(c.tipo==='valor'||c.tipo==='calculo') {
     exigir(metricaValida(x.metrica),T('Indicador desconhecido.','Unknown metric.')); c.metrica=x.metrica;
     if (c.tipo==='calculo') {
-      exigir(compativel(x.metrica,x.b,x.op),T('Combinação indisponível. Use contagens do mesmo recorte ou receita por ganho ou contato.','Invalid combination. Use counts from the same scope or revenue per win or contact.'));
-      c.b=x.b; c.op=x.op;
+      const passos=x.passos??[{op:x.op,metrica:x.b}];
+      exigir(Array.isArray(passos)&&passos.length>=1&&passos.length<=maxPassos,T('Use de 1 a 5 passos na fórmula.','Use 1 to 5 steps in the formula.'));
+      const limpos=passos.map(p=>{
+        exigir(p&&typeof p==='object');const op=opcao(p.op,Object.keys(operadores));
+        if(p.numero==null)return {op,metrica:p.metrica};
+        exigir(Number.isFinite(p.numero)&&Math.abs(p.numero)<1e15,T('O número da fórmula é inválido.','The number in the formula is invalid.'));
+        return {op,numero:p.numero};
+      }),motivo=erroFormula(x.metrica,limpos);
+      exigir(!motivo,motivo);
+      if(limpos.length===1&&limpos[0].metrica){c.b=limpos[0].metrica;c.op=limpos[0].op;}else c.passos=limpos;
     }
     if (x.meta!=null) {
       exigir(Number.isFinite(x.meta) && Math.abs(x.meta)<1e15,T('O objetivo deve ser um número válido.','Target must be a valid number.'));
@@ -4334,7 +4381,7 @@ function validarCartao(x) {
   return c;
 }
 function validar(x) {
-  exigir(x && [1,2,3].includes(x.versao),T('Versão de layout incompatível.','Incompatible layout version.'));
+  exigir(x && [1,2,3,4].includes(x.versao),T('Versão de layout incompatível.','Incompatible layout version.'));
   exigir(Array.isArray(x.cartoes) && x.cartoes.length<=maxCartoes,T('Use até 36 cartões por painel.','Use up to 36 cards per dashboard.'));
   const nome=texto(x.nome,48),marca=texto(x.marca??'Telemetria',30);
   exigir(nome && marca,T('Preencha o nome e a marca.','Enter name and brand.'));
@@ -4350,10 +4397,6 @@ function validarPasta(x) {
   exigir(x && Array.isArray(x.paineis) && x.paineis.length && x.paineis.length<=maxPaineis);
   exigir(Number.isInteger(x.atual) && x.atual>=0 && x.atual<x.paineis.length);
   return {atual:x.atual,paineis:x.paineis.map(validar)};
-}
-function calcular(a,b,op) {
-  if(a==null||b==null||(!b&&['/','%'].includes(op)))return null;
-  return N(({'+':()=>a+b,'-':()=>a-b,'*':()=>a*b,'/':()=>a/b,'%':()=>100*a/b})[op]());
 }
 function metricas({r,s,a,L,cfg},camp) {
   const m=new Map();
@@ -4447,11 +4490,15 @@ const definicao=(k)=>{
 function conta(c){
   const m=met(c.metrica);
   if(c.tipo!=='calculo')return m;
-  const b=met(c.b),calc=k=>calcular(m[k],b[k],c.op);
+  const passos=passosDe(c).map(p=>p.numero!=null?{op:p.op,nome:num(p.numero,6),v:p.numero,a:p.numero}:{op:p.op,...(({nome,v,a})=>({nome,v,a}))(met(p.metrica))});
+  const calc=k=>contaFormula(m[k],passos.map(p=>({op:p.op,v:p[k]}))),agora=calc('v'),moeda=m.k==='receita';
   const faltaCRM=projetoInteiro.includes(m.k) && (!cam()?.negocios?.completo || cam()?.cobertura?.estado!=='completa');
-  const nome=m.nome+' '+operadores[c.op].split(' ')[0]+' '+b.nome;
-  return {...m,icone:'Percent',nome,v:faltaCRM?null:calc('v'),a:calc('a'),unidade:m.k==='receita'?'moeda':c.op==='%'?'%':'decimal',
-    nota:faltaCRM?T('Verifique CRM e origem','Check CRM and sources'):b.v===0&&['/','%'].includes(c.op)?T('Divisor igual a zero','Division by zero'):calc('v')==null?T('Dados insuficientes','Insufficient data'):nome};
+  // parênteses só quando uma soma é multiplicada ou dividida depois: a conta é lida como é feita
+  let nome=m.nome,soma=false;
+  for(const p of passos){const junta=p.op==='+'||p.op==='-';if(soma&&!junta)nome='('+nome+')';nome+=' '+operadores[p.op].split(' ')[0]+' '+p.nome;soma=junta;}
+  const {unidade='decimal'}=unidadeFormula(moeda?'moeda':'n',passosDe(c).map(p=>p.numero!=null?{op:p.op,tipo:'numero',valor:p.numero}:{op:p.op,tipo:'n'}));
+  return {...m,icone:'Percent',nome,v:faltaCRM?null:agora.v,a:calc('a').v,unidade,
+    nota:faltaCRM?T('Verifique CRM e origem','Check CRM and sources'):agora.zero?T('Divisor igual a zero','Division by zero'):agora.v==null?T('Sem dados: ','No data: ')+[m,...passos].filter(p=>p.v==null).map(p=>p.nome).join(', '):nome};
 }
 // título renomeado: o nome e a definição originais continuam no title (leitor de tela e mouse)
 function dizer(h2,c){ if(c.titulo&&['valor','calculo'].includes(c.tipo)){ const m=conta(c); h2.title=`${m.nome} — ${definicao(c.metrica)}`; } return h2; }
@@ -4475,7 +4522,8 @@ function valor(c){
   const conteudo=div('e-metrica',flex(ic(m.icone),dizer(forte(titulo(c)),c)),el('b','e-valor'+(fmt(m.v,m.unidade).length>9?' e-longo':''),fmt(m.v,m.unidade)),comparar(m));
   if(objetivo){
     const ok=c.direcao==='min'?m.v>=c.meta:m.v<=c.meta;
-    conteudo.append(txt((ok?'✓ ':'◐ ')+(c.direcao==='min'?T('Mínimo ','Minimum '):T('Máximo ','Maximum '))+fmt(c.meta,m.unidade),'e-tag '+(ok?'positiva':'negativa')));
+    const tag=txt((ok?'✓ ':'◐ ')+(c.direcao==='min'?T('Objetivo: mínimo ','Target: at least '):T('Objetivo: máximo ','Target: at most '))+fmt(c.meta,m.unidade),'e-tag '+(ok?'positiva':'negativa'));
+    tag.title=T('Objetivo visual deste painel: não envia aviso.','Visual target in this dashboard: it sends no alert.');conteudo.append(tag);
   }
   if(projetoInteiro.includes(m.k))conteudo.append(nota(T('Campanhas · todo o projeto','Campaigns · entire project')));
   if(c.tipo==='calculo'&&c.titulo&&m.nota!==m.nome)conteudo.append(nota(m.nome));
@@ -4815,9 +4863,9 @@ function configurar(tipo,i){
     return Object.keys(r).length?r:null;
   };
   const camposRecorte=espaco(pares(campo(T('Período do cartão','Card period'),selPeriodo),campo(T('Página','Page'),selFiltros[0])),pares(campo(T('Fonte','Source'),selFiltros[1]),campo(T('Dispositivo','Device'),selFiltros[2])),
-    nota(T('O cartão mostra o recorte que vale nele. Fórmulas usam o mesmo recorte nos dois indicadores. Cada recorte diferente é uma consulta a mais, até 6 por painel.','The card shows the scope it uses. Formulas use the same scope for both metrics. Each different scope is an extra query, up to 6 per dashboard.')));
+    nota(T('O cartão mostra o recorte que vale nele. Fórmulas usam o mesmo recorte em todos os indicadores. Cada recorte diferente é uma consulta a mais, até 6 por painel.','The card shows the scope it uses. Formulas use the same scope for every metric. Each different scope is an extra query, up to 6 per dashboard.')));
   const semRecorte=nota(''),blocoRecorte=espaco(proprio.el,camposRecorte,semRecorte);
-  const cabeRecorte=()=>{try{const x={tipo,...reunir()};return aceitaRecorte(tipo==='calculo'?x:{...x,b:null});}catch{return !blocoRecorte.classList.contains('e-nao');}};
+  const cabeRecorte=()=>{try{const x={tipo,...reunir()};return aceitaRecorte(x);}catch{return !blocoRecorte.classList.contains('e-nao');}};
   const pintarRecorte=()=>{
     const cabe=cabeRecorte();blocoRecorte.classList.toggle('e-nao',!cabe);
     proprio.el.hidden=!cabe;camposRecorte.hidden=!cabe||!proprio.input.checked;
@@ -4827,21 +4875,36 @@ function configurar(tipo,i){
   if(['valor','calculo'].includes(tipo)){
     const formula=tipo==='calculo';
     const a=selecaoMetrica(c.metrica??(formula?'conversoes':'visitas'),k=>!formula||contagem(k)||k==='receita');
-    const b=selecaoMetrica(c.b??'visitas',contagem), op=opcoes(operadores,c.op??'%');
+    const passos=formula?structuredClone(c.metrica?passosDe(c):[{op:'%',metrica:'visitas'}]):[],listaPassos=espaco();
+    const pintarPassos=()=>{
+      listaPassos.replaceChildren(...passos.map((p,j)=>{
+        const op=opcoes(operadores,p.op),fixo=p.numero!=null,b=selecaoMetrica(fixo?'':p.metrica,contagem),n=j?' '+(j+1):'';
+        b.append(h('option',{value:'#'},T('Número fixo…','Fixed number…')));if(fixo)b.value='#';
+        op.ariaLabel=T('Operação','Operation')+n;b.ariaLabel=j?T('Indicador ','Metric ')+(j+2):T('Segundo indicador','Second metric');
+        op.onchange=()=>{p.op=op.value;};
+        b.onchange=()=>{if(b.value==='#'){delete p.metrica;p.numero=1;if(!['*','/'].includes(p.op))p.op='*';}else{delete p.numero;p.metrica=b.value;}pintarPassos();};
+        const valor=fixo&&h('input',{type:'number',step:'any',value:p.numero,ariaLabel:T('Número do passo ','Number in step ')+(j+1)});
+        if(valor)valor.oninput=()=>{p.numero=valor.value===''?NaN:valor.valueAsNumber;simular();};
+        const apagar=ib(T('Remover passo','Remove step'),'Trash2',()=>{passos.splice(j,1);pintarPassos();simular();});apagar.disabled=passos.length<2;
+        return div('e-passo',op,espaco(b,valor),apagar);
+      }));
+      if(passos.length<maxPassos)listaPassos.append(botao(T('Adicionar passo','Add step'),'Plus',()=>{passos.push({op:'/',numero:1});pintarPassos();simular();}));
+    };
     const alvo=entrada(c.meta??'');alvo.type='number';alvo.step='any';alvo.placeholder=T('Sem objetivo','No target');
     const lado=opcoes({min:T('Pelo menos','At least'),max:T('No máximo','At most')},c.direcao??'min');
     const simular=()=>{
-      const fn={tipo,metrica:a.value,op:op.value,b:formula?b.value:undefined};
-      if(formula&&!compativel(a.value,b.value,op.value)){preview.replaceChildren(T('Combine contagens de mesmo recorte. Receita pode ser dividida por ganhos ou contatos.','Use counts from the same scope. Revenue can be divided by wins or contacts.'));return;}
+      const fn={tipo,metrica:a.value,...formula?{passos}:{}},motivo=formula&&(passos.some(p=>Number.isNaN(p.numero))?T('Preencha o número do passo.','Enter the number for the step.'):erroFormula(a.value,passos));
+      if(motivo){preview.replaceChildren(motivo);return;}
       const val=conta(fn),rec=aceitaRecorte(fn)&&lerRecorte();
       preview.replaceChildren(nota(val.nome),...(rec?[nota(T('Neste recorte: ','In this scope: ')+dizerRecorte(rec)+T('. O número aparece no cartão.','. The number shows on the card.'))]:[forte(fmt(val.v,val.unidade)),val.v==null?nota(val.nota):'']),
-        nota(T('Definição: ','Definition: ')+(formula?`${definicao(a.value)} ${operadores[op.value]} · ${definicao(b.value)}`:definicao(a.value))));
+        nota(T('Definição: ','Definition: ')+[...new Set([a.value,...passos.map(p=>p.metrica).filter(Boolean)])].map(definicao).join(' ')));
     };
-    a.onchange=b.onchange=op.onchange=simular;aoRecortar=simular;simular();
+    if(formula)pintarPassos();
+    a.onchange=simular;aoRecortar=simular;simular();
     campos.append(campo(formula?T('Primeiro indicador','First metric'):T('Indicador','Metric'),a));
-    if(formula)campos.append(pares(campo(T('Operação','Operation'),op),campo(T('Segundo indicador','Second metric'),b)),nota(T('Verifique se a relação faz sentido. Somar metas pode contar uma visita mais de uma vez.','Check that these metrics make sense together. Adding goals can count a visit more than once.')));
-    campos.append(preview,pares(campo(T('Condição do objetivo','Target condition'),lado),campo(T('Valor opcional','Optional value'),alvo)),nota(T('Use segundos para tempo, milissegundos para LCP e INP e 10 para 10%. O aviso é visual, só no cartão.','Use seconds for time, milliseconds for LCP and INP and 10 for 10%. The alert only appears on the card.')));
-    reunir=()=>{exigir(alvo.validity.valid,T('Confira o objetivo.','Check your target.'));return {metrica:a.value,b:b.value,op:op.value,meta:alvo.value===''?null:alvo.valueAsNumber,direcao:lado.value};};
+    if(formula)campos.append(listaPassos,nota(T('A conta é feita de cima para baixo: some antes e divida depois. Somar metas pode contar uma visita mais de uma vez.','Steps run from top to bottom: add first, then divide. Adding goals can count a visit more than once.')));
+    campos.append(preview,pares(campo(T('Condição do objetivo','Target condition'),lado),campo(T('Valor opcional','Optional value'),alvo)),nota(T('Use segundos para tempo, milissegundos para LCP e INP e 10 para 10%. O objetivo só pinta este cartão: ninguém é avisado. Para receber aviso fora do painel, ligue os Alertas em Configurações; eles saem do servidor, com regras próprias, e não leem este objetivo.','Use seconds for time, milliseconds for LCP and INP and 10 for 10%. The target only colors this card: nobody is notified. To be notified outside the dashboard, turn on Alerts in Settings; they come from the server, with their own rules, and do not read this target.')));
+    reunir=()=>{exigir(alvo.validity.valid,T('Confira o objetivo.','Check your target.'));return {metrica:a.value,...formula?{passos}:{},meta:alvo.value===''?null:alvo.valueAsNumber,direcao:lado.value};};
   }
   if(tipo==='lista'){
     const lista=opcoes(listas,c.lista??'fontes'),visual=h('select'),limite=h('select'),ordem=h('select'),detalhe=espaco();
@@ -4972,7 +5035,7 @@ function importar(){
       const f=arquivo.files[0];exigir(f && f.size<=1400000,T('Selecione um JSON de até 1,4 MB.','Choose a JSON file up to 1.4 MB.'));
       const p=validar(JSON.parse(await f.text()));
       if(token!==seqArquivo)return;
-      const faltam=[...new Set(p.cartoes.flatMap(c=>[c.metrica,c.b,...(c.etapas||[])].filter(k=>k&&!estado.m.has(k))))];
+      const faltam=[...new Set(p.cartoes.flatMap(c=>[c.metrica,...c.tipo==='calculo'?passosDe(c).map(p=>p.metrica):[],...(c.etapas||[])].filter(k=>k&&!estado.m.has(k))))];
       resumo.append(forte(p.nome),nota(p.cartoes.length+T(' cartões · ',' cards · ')+temas[p.tema][0]));
       const comRecorte=p.cartoes.filter(c=>c.recorte);
       if(comRecorte.length)resumo.append(nota(T('Com período ou filtros próprios: ','With their own period or filters: ')+comRecorte.map(c=>`${titulo(c)} (${dizerRecorte(c.recorte)})`).join('; ')));

@@ -285,6 +285,56 @@ try{
     assert.deepEqual(erros,[]);await r.close();
     console.log('ok — formas do ranking só onde os dados sustentam, tabela com colunas e ordem, valores em CSV e funil em sequência');
   }
+  // ED-10: fórmula em passos, unidades conferidas, divisor zero e dado ausente com motivo, objetivo que não é alerta
+  {
+    const r=await pagina(),dlg=r.locator('.e-modal'),ult=r.locator('article.e-card').last(),prev=dlg.locator('.e-prev'),L=(n)=>dlg.getByLabel(n,{exact:true});
+    await r.goto(arquivo('painel/index.html?demo&idioma=pt#painel').href);await r.waitForSelector('.e-plot');
+    await bot('Personalizar painel',r).click();await bot('Adicionar cartão',r).click();await r.getByText('Fórmula',{exact:true}).click();
+    // (150 WhatsApp + 49 orçamento) ÷ visitas × 100
+    await L('Primeiro indicador').selectOption('meta:Clicou no WhatsApp');await L('Operação').selectOption('+');await L('Segundo indicador').selectOption('meta:Pediu orçamento');
+    await bot('Adicionar passo',dlg).click();await L('Operação 2').selectOption('%');await L('Indicador 3').selectOption('visitas');
+    const visitas=await r.evaluate(()=>REL.resumo.sessoes),esperado=(100*199/visitas).toLocaleString('pt-BR',{maximumFractionDigits:2})+'%';
+    assert.match(await prev.innerText(),/\(Clicou no WhatsApp \+ Pediu orçamento\) % Visitas/);assert.ok((await prev.innerText()).includes(esperado),esperado);
+    assert.match(await dlg.innerText(),/ninguém é avisado[^]*Alertas em Configurações/,'objetivo não se passa por alerta');
+    await L('Valor opcional').fill('1');await bot('Adicionar ao painel',r).click();
+    assert.ok((await ult.innerText()).includes(esperado));assert.match(await ult.innerText(),/✓ Objetivo: mínimo 1%/);
+    // número fixo: divide; somado é recusado com o motivo, e zero ou vazio também
+    await bot('Duplicar cartão',ult).click();await ult.locator('button[title^="Editar"]').click();
+    await bot('Remover passo',dlg.locator('.e-passo').last()).click();
+    await L('Segundo indicador').selectOption('#');assert.equal(await L('Operação').inputValue(),'*','número fixo entra multiplicando');
+    await L('Operação').selectOption('/');await L('Número do passo 1').fill('30');await L('Operação').selectOption('/');assert.match(await prev.innerText(),/Clicou no WhatsApp ÷ 30\n+5\n/);
+    await L('Operação').selectOption('+');assert.match(await prev.innerText(),/número fixo só multiplica ou divide/);
+    await bot('Aplicar',r).click();await dlg.locator('.e-erro').filter({hasText:'número fixo só multiplica'}).waitFor();
+    await L('Operação').selectOption('/');await L('Número do passo 1').fill('0');assert.match(await prev.innerText(),/não pode ser zero/);
+    await L('Número do passo 1').fill('');assert.match(await prev.innerText(),/Preencha o número/);
+    await L('Número do passo 1').fill('30');await bot('Aplicar',r).click();assert.match(await ult.innerText(),/Clicou no WhatsApp ÷ 30/);
+    await bot('Salvar painel',r).click();
+    const base=await r.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>k.startsWith('tel-layout-v1:'))[1]).paineis[0]);
+    assert.equal(base.versao,4);
+    assert.deepEqual(base.cartoes.slice(-2).map(c=>c.passos),[[{op:'+',metrica:'meta:Pediu orçamento'},{op:'%',metrica:'visitas'}],[{op:'/',numero:30}]]);
+    const importa=async cartao=>{
+      await bot('Meus painéis',r).click();await bot('Importar',r).click();
+      await dlg.locator('input[type=file]').setInputFiles({name:'x.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...base,nome:'Conta',cartoes:[{tipo:'calculo',largura:6,...cartao}]}))});
+    };
+    const P=(...passos)=>passos.map(([op,x])=>typeof x==='number'?{op,numero:x}:{op,metrica:x});
+    for(const [metrica,passos,msg] of [['visitas',P(['/','paginas'],['+','visitas']),/unidades não batem/],['receita',P(['/','ganhos'],['/','visitas']),/projeto inteiro/],['receita',P(['/','abertos']),/só se divide por ganhos/],
+      ['ganhos',P(['/','receita']),/primeiro indicador/],['ganhos',P(['+','semorigem']),/data de fechamento/],['visitas',P(['%','paginas'],['*','visitas']),/depois do percentual/],['visitas',P(['/','taxa']),/já vêm prontos/],
+      ['visitas',P(['/','formula:1']),/indicador desconhecido/],['visitas',Array(6).fill({op:'+',metrica:'paginas'}),/1 a 5 passos/],['visitas',[{op:'*',numero:'alert(1)'}],/número da fórmula é inválido/],['visitas',[{op:'constructor',metrica:'paginas'}],/Opção desconhecida/]]){
+      await importa({metrica,passos});await dlg.locator('.e-erro').filter({hasText:msg}).waitFor();await r.keyboard.press('Escape');
+    }
+    // um passo só com indicador volta ao formato antigo: painel anterior continua lendo
+    await importa({metrica:'conversoes',passos:P(['%','visitas'])});await bot('Criar cópia',r).click();await bot('Salvar painel',r).click();
+    const antigo=await r.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>k.startsWith('tel-layout-v1:'))[1]).paineis.at(-1));
+    assert.equal(antigo.versao,1);assert.deepEqual([antigo.cartoes[0].b,antigo.cartoes[0].op,antigo.cartoes[0].passos],['visitas','%',undefined]);
+    // receita com comissão (dinheiro), divisor zero e dado ausente com o nome
+    const mostra=async(c,regra)=>{await importa(c);await bot('Criar cópia',r).click();await bot('Salvar painel',r).click();assert.match(await ult.innerText(),regra);};
+    await mostra({metrica:'receita',passos:P(['*',0.05],['/','ganhos'])},/R\$\s130,00/);
+    await mostra({metrica:'visitas',passos:P(['+','meta:Não existe'],['/','paginas'])},/—[^]*Sem dados: Não existe/);
+    await r.evaluate(()=>{REL.goals[0].sessoes=0;carregar();});
+    await mostra({metrica:'visitas',passos:P(['+','paginas'],['/','meta:Compra concluída'])},/—[^]*Divisor igual a zero/);
+    assert.deepEqual(erros,[]);await r.close();
+    console.log('ok — fórmula em passos com unidades conferidas, número fixo, divisor zero, dado ausente e objetivo só visual');
+  }
   // ROAS só com o gasto conferido em todos os dias: 7 de 30 dias lançados davam 4,29× no lugar de 1,00×
   const roas=await pagina();let cobGasto='parcial';
   await roas.route('https://teste.supabase.co/**',async route=>{
