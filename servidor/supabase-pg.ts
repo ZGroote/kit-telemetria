@@ -50,7 +50,7 @@ function consulta(tabela: string) {
     const $ = (v: unknown) => { p.push(v); return '$' + p.length; };
     // lista vai como JSON e vira o tipo da coluna (text[] em projetos.origens, jsonb em projetos.funil), como o PostgREST
     const campo = (c: string, v: unknown) => Array.isArray(v)
-      ? `(jsonb_populate_record(null::public.${tabela}, jsonb_build_object(${$(c)}::text, ${$(JSON.stringify(v))}::jsonb))).${c}` : $(v);
+      ? `(jsonb_populate_record(null::public.${tabela}, jsonb_build_object(${$(c)}::text, ${$(v)}::jsonb))).${c}` : $(v);
     const onde = () => filtro ? ` where ${nome(filtro[0])} = ${$(filtro[1])}` : '';
     let texto: string;
     const cols = colunas === '*' ? '*' : colunas.split(',').map((c) => nome(c.trim())).join(', ');
