@@ -496,6 +496,9 @@ window.Telemetria?.consentir();
 window.Telemetria?.revogar();
 ```
 
+O consentimento, o código e a visita valem para um projeto (e servidor): com dois projetos no mesmo site, cada um pede
+o seu, e revogar num não desfaz o outro.
+
 | Modo | Como reconhece | Precisão | O que fica no aparelho |
 |---|---|---|---|
 | Desligado | Não reconhece entre dias. **Padrão.** | — | nada |

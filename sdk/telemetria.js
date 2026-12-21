@@ -30,8 +30,18 @@
     for (var i = s.length - 1, f = 2, n = 0, a; i >= 0; i--, f = 3 - f) { a = f * parseInt(s[i], 36); n += Math.floor(a / 36) + a % 36; }
     return ((36 - n % 36) % 36).toString(36);
   }
-  function lido(k) { try { return sessionStorage.getItem('tel-' + k); } catch (e) {} }
-  function guardar(k, v) { try { sessionStorage.setItem('tel-' + k, v); } catch (e) {} }
+  // Chaves por projeto e coleta: dois projetos no mesmo site não dividem visita, código nem consentimento (auditoria
+  // S07). A chave sem escopo do script anterior ainda é lida; a guardada no aparelho passa para este projeto uma vez.
+  var ESCOPO = ':' + projeto + '@' + COLETA;
+  function lido(k) { try { var v = sessionStorage.getItem('tel-' + k + ESCOPO); return v == null ? sessionStorage.getItem('tel-' + k) : v; } catch (e) {} }
+  function guardar(k, v) { try { sessionStorage.setItem('tel-' + k + ESCOPO, v); } catch (e) {} }
+  function local(k) {
+    try {
+      var v = localStorage.getItem('tel-' + k + ESCOPO), velho = localStorage.getItem('tel-' + k);
+      if (v == null && velho != null) { localStorage.setItem('tel-' + k + ESCOPO, v = velho); localStorage.removeItem('tel-' + k); }
+      return v;
+    } catch (e) { return null; }
+  }
   var sessao, inicio, MEIA_HORA = 18e5;   // inicio: ms em que a visita começou (o tempo entre passos do funil conta daqui)
   var abrindo = 0;   // 1 até a primeira view da visita nova sair (vai marcada com entrada: 1)
   function novaVisita() { sessao = novoId(); inicio = Date.now(); abrindo = 1; guardar('sessao', sessao); guardar('inicio', inicio); guardar('camp', ''); }
@@ -39,7 +49,7 @@
   // ---- reconhecer quem volta (OPCIONAL, desligado por padrão; README "Reconhecer quem volta") ----
   // "id" (código no navegador) ou "impressao" (assinatura do aparelho), SÓ depois de Telemetria.consentir().
   var modoId = '', pessoa = '';
-  function lerConsentimento() { try { return !!modoId && localStorage.getItem('tel-consentimento') === modoId; } catch (e) { return false; } }
+  function lerConsentimento() { return !!modoId && local('consentimento') === modoId; }
   function hash(txt) {   // FNV-1a em duas passadas = 16 caracteres hexadecimais
     var a = 0x811c9dc5, b = 0x01000193 ^ 0x5bd1e995;
     for (var i = 0; i < txt.length; i++) { var c = txt.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = Math.imul(b ^ c, 2246822519); }
@@ -70,11 +80,11 @@
   function ligarIdentificacao() {
     if (modoId === 'impressao') pessoa = impressaoDoAparelho();
     else if (modoId === 'id') {
-      try { pessoa = localStorage.getItem('tel-id') || 'p' + novoId(); localStorage.setItem('tel-id', pessoa); } catch (e) {}
+      try { pessoa = local('id') || 'p' + novoId(); localStorage.setItem('tel-id' + ESCOPO, pessoa); } catch (e) {}
     }
   }
   function gravarConsentimento() {
-    try { localStorage.setItem('tel-consentimento', modoId); } catch (e) {}
+    try { localStorage.setItem('tel-consentimento' + ESCOPO, modoId); } catch (e) {}
     ligarIdentificacao();
   }
 
@@ -117,7 +127,7 @@
   }
   // Outra aba revogou (ou limpou os dados do site): para de identificar aqui também; consentiu: liga.
   addEventListener('storage', function (e) {
-    if (e.key !== null && e.key !== 'tel-consentimento') return;
+    if (e.key !== null && e.key !== 'tel-consentimento' + ESCOPO) return;
     if (lerConsentimento()) { if (!pessoa) ligarIdentificacao(); } else pessoa = '';
   });
 
@@ -411,7 +421,7 @@
     // código da aba + "-dígito verificador", para o CRM (README "Ligar com o CRM")
     visita: function () { return sessao + '-' + digito(sessao); },
     revogar: function () {
-      try { localStorage.removeItem('tel-consentimento'); localStorage.removeItem('tel-id'); } catch (e) {}
+      try { ['consentimento', 'id'].forEach(function (k) { localStorage.removeItem('tel-' + k + ESCOPO); localStorage.removeItem('tel-' + k); }); } catch (e) {}
       pessoa = ''; consentiuAntes = false;
     }
   };

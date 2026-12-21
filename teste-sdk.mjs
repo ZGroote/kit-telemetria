@@ -182,6 +182,32 @@ async function cenarios() {
   assert.ok(t.lotes.some((l) => l.projeto === 'teste'), 'o primeiro projeto mandou normalmente');
   await t.c.close();
 }
+// 5g) auditoria S07: dois projetos no mesmo site, identificação ligada nos dois: cada um com a sua visita, o seu código
+//     e o seu consentimento (consentir no primeiro não identifica no segundo; revogar no segundo não desfaz o primeiro)
+{
+  const ID = { ...TUDO, identificar: 'id' };
+  const t = await abrir({ html: (u) => u.includes('/b') ? pagina().replace('data-projeto="teste"', 'data-projeto="outro"') : pagina(), config: () => ID });
+  await t.pg.evaluate(() => { Telemetria.consentir(); Telemetria.goal('a1'); });
+  await t.pg.goto('https://site.teste/b'); await t.pg.waitForTimeout(400);
+  await t.pg.evaluate(() => Telemetria.goal('b1'));
+  await t.pg.evaluate(() => { Telemetria.consentir(); Telemetria.goal('b2'); Telemetria.revogar(); });
+  await t.pg.goto('https://site.teste/'); await t.pg.waitForTimeout(400);
+  await t.pg.evaluate(() => Telemetria.goal('a2')); await t.pg.waitForTimeout(300);
+  await t.fechar();
+  const g = Object.fromEntries(t.lotes.flatMap((l) => l.eventos.filter((e) => e.tipo === 'goal').map((e) => [e.dados.nome, [l.projeto, l.sessao, l.pessoa ?? null]])));
+  assert.equal(g.b1[2], null, 'o consentimento do primeiro projeto não vale no segundo');
+  assert.ok(g.a1[2] && g.b2[2] && g.a1[2] !== g.b2[2], 'códigos diferentes');
+  assert.notEqual(g.a1[1], g.b1[1], 'visitas diferentes');
+  assert.deepEqual([g.a2[1], g.a2[2]], [g.a1[1], g.a1[2]], 'o primeiro segue com a visita e o código dele');
+  await t.c.close();
+  // script anterior (chave sem projeto): o consentimento e o código passam para o projeto, uma vez
+  const v = await abrir({ config: ID, ctx: await navegador.newContext({ viewport: { width: 1000, height: 700 }, ...perfil, userAgent: perfil.userAgent ?? CHROME,
+    storageState: { cookies: [], origins: [{ origin: 'https://site.teste', localStorage: [{ name: 'tel-consentimento', value: 'id' }, { name: 'tel-id', value: 'pantigo123' }] }] } }) });
+  await v.pg.evaluate(() => Telemetria.goal('g')); await v.pg.waitForTimeout(300);
+  assert.equal(v.eventos().find((e) => e.tipo === 'goal').pessoa, 'pantigo123');
+  assert.deepEqual(await v.pg.evaluate(() => [localStorage.getItem('tel-id'), Object.keys(localStorage).filter((k) => k.startsWith('tel-id:')).length]), [null, 1]);
+  await v.c.close();
+}
 // 6) reconhecer quem volta: só depois de consentir; revogar para; sem identificação ligada, nada
 {
   const t = await abrir({ config: { ...TUDO, identificar: 'id' } });
