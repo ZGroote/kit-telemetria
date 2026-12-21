@@ -127,7 +127,7 @@ deno check --node-modules-dir=none supabase/functions/coletar/index.ts supabase/
 ```
 
 - `teste-regras.mjs`: `regras.ts` (Node 23.6+, lê TypeScript direto).
-- `teste-leitura.mjs` (CI, job "servidor"): grava um volume conhecido no projeto "leitura" e mede o relatório inicial (`&mapa=0`), o mapa (`&mapa=1`) e o completo; mediana e p95, ainda sem limite. O mapa (`relatorio_mapa`) nunca entra no relatório inicial.
+- `teste-leitura.mjs` (CI, job "servidor"): grava um volume conhecido (páginas com audiência desigual, um ano de histórico, dois sites vizinhos, atribuição ligada) e mede o relatório inicial (`&mapa=0`), o mapa (`&mapa=1`), o completo, filtros seletivos e um ano; pedidos juntos (iguais e misturados), planos das consultas de base e custo de escrita por mil eventos. Mediana e p95, ainda sem limite: antes de criar índice, pré-agregação ou partição, compare com estes números. O mapa (`relatorio_mapa`) nunca entra no relatório inicial.
 
 - `teste-sql.mjs`: migrações e relatório num Postgres em memória (PGlite).
 - `teste-retencao.mjs`: retenção própria da atribuição (gatilho, entrada fora de ordem, faxina, desligar apaga) no mesmo PGlite.
