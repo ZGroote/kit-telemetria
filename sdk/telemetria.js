@@ -136,15 +136,19 @@
   function enviar(saindo) {
     clearTimeout(timer); timer = 0;
     if (!cfgChegou && !cfgFalhou && +new Date() - cfgDesde > 1e4) semConfig();
-    if (!cfgChegou && !cfgFalhou) {
+    // sair sem a configuração (ainda não veio, ou a busca foi cortada pela própria saída): o mesmo caminho
+    if (!cfgChegou && (saindo || !cfgFalhou)) {
       // a configuração ainda não veio: na saída vai só o que qualquer configuração aceita; o resto continua esperando
       if (!saindo) { timer = setTimeout(enviar, 1000); return; }
       var ja = fila.filter(function (ev) { return ev.tipo === 'view'; });
       fila = fila.filter(function (ev) { return ev.tipo !== 'view'; });
+      // o resto fica na aba: se a pessoa abrir outra página da mesma visita, sai lá, filtrado pela configuração
+      // (fechou a aba: não sai). Antes, a meta de quem saía antes da configuração se perdia (auditoria S09).
+      if (fila.length) guardar('pendente', JSON.stringify({ s: sessao, e: fila }));
       return mandar(ja.filter(function (ev) { return permitido(ev, ESTRITO); }));
     }
     fila = fila.filter(function (ev) { return permitido(ev, cfg); });   // o que estiver desligado nem sai do navegador
-    mandar(fila); fila = [];
+    mandar(fila); fila = []; guardar('pendente', '');
   }
   // até 60 eventos e 64.000 bytes por lote (os limites da coleta): lote grande (inventário de uma página cheia de
   // botões) vai em partes, senão o servidor recusava o lote inteiro e a meta que ia junto se perdia
@@ -284,6 +288,8 @@
     enviar(true);
     guardar('ultimo', ultimaMexida);
   }
+  try { var pendente = JSON.parse(lido('pendente') || 'null'); if (pendente && pendente.s === sessao) fila = pendente.e; } catch (e) {}
+  guardar('pendente', '');
   abrirPagina(true);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', observarClicaveis);
   addEventListener('load', observarClicaveis);

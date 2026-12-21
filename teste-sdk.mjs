@@ -149,6 +149,22 @@ async function cenarios() {
   assert.equal(tipos.filter((x) => x === 'view').length, 1, 'a abertura de página sai uma vez');
   await t.c.close();
 }
+// 5c2) auditoria S09: saiu antes da configuração (navegou para outra página da mesma visita): a meta e o tempo da
+//      primeira página saem na seguinte, uma vez, filtrados pela configuração; num projeto sem metas, a meta nunca sai
+for (const [config, metas] of [[TUDO, 1], [{ ...TUDO, metas: false }, 0]]) {
+  const t = await abrir({ atraso: 1500, config });
+  await t.pg.evaluate(() => Telemetria.goal('cedo'));
+  await t.fechar();   // a saída (os lotes de uma página que está descarregando não passam pela rota simulada)
+  assert.deepEqual(t.eventos().map((e) => e.tipo), ['view'], 'na saída, só a abertura');
+  await t.pg.goto('https://site.teste/dois'); await t.pg.waitForTimeout(2200);
+  await t.fechar(); await t.pg.waitForTimeout(300);
+  const ev = t.eventos();
+  assert.equal(ev.filter((e) => e.tipo === 'goal').length, metas, 'a meta da 1ª página: ' + JSON.stringify(config.metas));
+  assert.ok(ev.some((e) => e.tipo === 'tempo' && e.caminho === '/'), 'o tempo da 1ª página');
+  assert.equal(new Set(t.lotes.map((l) => l.sessao)).size, 1, 'na mesma visita');
+  assert.equal(ev.filter((e) => e.tipo === 'view').length, 2);
+  await t.c.close();
+}
 // 5d) configuração lenta num projeto que mede tudo: a meta do começo espera e sai uma vez quando a resposta chega
 {
   const t = await abrir({ atraso: 1200 });

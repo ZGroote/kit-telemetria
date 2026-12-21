@@ -55,6 +55,7 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 - [JS: `painel/index.html`] Meu painel mostra a definição de cada indicador (também em cartão renomeado) e avisa que os painéis ficam só no navegador.
 
 ### Corrigido
+- [JS: `sdk/telemetria.js`] Quem sai da página antes de a configuração chegar (conexão lenta) não perde mais a meta e o tempo dela: na saída continua indo só a abertura de página, e o resto fica na aba e sai na página seguinte da mesma visita, já filtrado pela configuração. Fechar a aba descarta. A busca da configuração cortada pela própria saída também não vale mais como falha do servidor (auditoria de 20/12, S09).
 - [JS: `sdk/telemetria.js`] Dois projetos no mesmo site não dividem mais a visita, o código do visitante nem o consentimento: as chaves no navegador levam o projeto e o servidor. O consentimento e o código guardados pelo script anterior passam para o projeto na primeira leitura, então quem já consentiu continua reconhecido (auditoria de 20/12, S07).
 - [JS: `sdk/telemetria.js`] Site de uma página só: uma campanha nova no endereço durante a navegação (sem recarregar) abre outra visita com essa origem, como numa página recarregada. Antes a visita seguia com a campanha da entrada (auditoria de 20/12, S05).
 - [migração] [JS: `sdk/telemetria.js`] Meta reenviada conta uma vez. Cada meta leva um código aleatório (`eid`) e a cópia com o mesmo código não é gravada; antes, duas cópias da mesma meta de R$ 200 somavam R$ 400. Meta sem código (script antigo) entra como antes (auditoria de 20/12, D01).
