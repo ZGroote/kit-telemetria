@@ -597,11 +597,16 @@ export function alertasCampanhas(atual: Montado, investidoAntes: InvestimentoCam
   }
   const mm = madura?.m, neg = mm?.negocios as PeriodoNegocios | null | undefined;
   if (madura && mm && neg?.maturacao?.em_maturacao === false) {
+    // receita fechada sem origem (ou com código sem origem) pode ser de qualquer campanha: se ela sozinha leva a campanha
+    // a empatar com o gasto, "retorno baixo" não é conclusão (auditoria R02/R03: 1 venda sem origem entre 71 invertia)
+    const ns = neg as { sem_origem?: { receita?: number } | null; codigo_sem_origem?: { receita?: number } | null };
+    const semOrigem = Math.round((Number(ns.sem_origem?.receita ?? 0) + Number(ns.codigo_sem_origem?.receita ?? 0)) * 100);
     for (const c of mm.campanhas as (Montado['campanhas'][number] & { retorno?: number | null; receita?: number | null; fechamentos?: number | null; incerto?: { retorno: boolean } })[]) {
       if (c.retorno == null || c.incerto?.retorno) continue;
       // compara em centavos, antes de arredondar: R$ 999 contra R$ 1.000 dá 0,999, que o retorno mostra como 1,00
       const rec = c.receita ?? 0, inv = c.investimento ?? 0;
-      julgar('retorno_baixo', String(c.id), Math.round(rec * 100) < Math.round(inv * 100), { campanha: c.nome, investimento: inv, receita: rec,
+      const baixo = Math.round(rec * 100) < Math.round(inv * 100);
+      julgar('retorno_baixo', String(c.id), !baixo ? false : Math.round(rec * 100) + semOrigem >= Math.round(inv * 100) ? null : true, { campanha: c.nome, investimento: inv, receita: rec,
         retorno: inv > 0 ? rec / inv : c.retorno, n: c.fechamentos ?? 0, desde: madura.desde, ate: madura.ate });
     }
   }

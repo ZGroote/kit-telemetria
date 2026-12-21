@@ -13,7 +13,7 @@ for (const proibido of [/\bdocument\b/, /\bwindow\b/, /\blocalStorage\b/, /\bses
   assert.ok(!proibido.test(sem), `a parte 1 do painel tem que ser pura, mas usa ${proibido}`);
 
 const nomes = ['usarIdioma', 'escolherIdioma', 'T', 'apiDe', 'N', 'num', 'pct', 'pctCurto', 'razao', 'seg', 'ms', 'diaBR', 'dataIso', 'moeda',
-  'faixa', 'marcasEixo', 'diaLocal', 'somarDias', 'semProvaDoGasto', 'qrMatriz', 'lerCsv', 'lerValor', 'negociosDaPlanilha'];
+  'faixa', 'marcasEixo', 'diaLocal', 'somarDias', 'semProvaDoGasto', 'semOrigemInverte', 'qrMatriz', 'lerCsv', 'lerValor', 'negociosDaPlanilha'];
 // o que vem do vm tem outro Array/Object: compara pelo conteúdo
 const igual = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b, m);
 const ctx = vm.createContext({ TextEncoder });
@@ -76,6 +76,13 @@ assert.equal(antigo.campanhas[0].investimento, 100, 'o investimento continua');
 assert.equal(antigo.total.cobertura_investimento.estado, 'desconhecida');
 const novo = { campanhas: [{ retorno: 3 }], total: { retorno: 3, cobertura_investimento: { estado: 'completa' } } };
 assert.equal(P.semProvaDoGasto(novo).campanhas[0].retorno, 3);
+
+// manchete do maior retorno (auditoria R02): a venda sem origem que, somada à segunda, passa a primeira inverte a ordem
+const alfa = { nome: 'alfa', investimento: 3500, receita: 3000, retorno: 0.86 }, beta = { nome: 'beta', investimento: 3500, receita: 4000, retorno: 1.14 };
+assert.equal(P.semOrigemInverte([alfa, beta], beta, 3000), true, 'R$ 3 mil sem origem levariam alfa a 1,71');
+assert.equal(P.semOrigemInverte([alfa, beta], beta, 500), false, 'R$ 500 não bastam (alfa iria a 1,00)');
+assert.equal(P.semOrigemInverte([alfa, beta], beta, 0), false);
+assert.equal(P.semOrigemInverte([beta, { nome: 'sem gasto', investimento: null, receita: 10 }], beta, 9000), false, 'campanha sem investimento não entra');
 
 // planilha: separador pela 1ª linha (o que está entre aspas não decide), aspas com "" e quebra de linha dentro
 igual(P.lerCsv('\uFEFFa;b\n1;2').map((r) => r.c), [['a', 'b'], ['1', '2']]);

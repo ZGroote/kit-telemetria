@@ -458,6 +458,13 @@ assert.match(R.mensagemAlertas('loja', [{ regra: 'lcp', chave: '/', caminho: '/'
   assert.deepEqual([baixo.chave, baixo.retorno, baixo.n, baixo.receita, baixo.investimento], ['4', 0.5, 30, 150, 300]);
   assert.equal(R.alertasCampanhas(atual, inv, madura(29), 30).avaliados.some((x) => x.regra === 'retorno_baixo'), false, 'menos de 30 ganhos: pista, não alerta');
   assert.equal(R.alertasCampanhas(atual, inv, madura(30, true), 30).avaliados.some((x) => x.regra === 'retorno_baixo'), false, 'safra em maturação: ainda pode subir');
+  // auditoria R02/R03: receita sem origem (ou com código sem origem) que sozinha empataria a campanha com o gasto deixa
+  // o retorno baixo indeterminado; menor que a diferença, o alerta continua
+  for (const [semOrigem, codigo, julga] of [[150, 0, false], [100, 50, false], [149.99, 0, true]]) {
+    const n = neg(30); n.negocios.sem_origem = { fechamentos: 1, receita: semOrigem }; n.negocios.codigo_sem_origem = { fechamentos: 0, receita: codigo };
+    const m = { m: montar([camp(4, 'ok')], n, [{ campanha: 4, valor: 300, rateado: false }]), desde: '2026-10-03', ate: '2026-11-01' };
+    assert.equal(R.alertasCampanhas(atual, inv, m, 30).avaliados.some((x) => x.regra === 'retorno_baixo'), julga, `sem origem ${semOrigem} + código ${codigo}`);
+  }
   // o limite de 1× em centavos, antes de arredondar: só R$ 999 contra R$ 1.000 dispara (0,999 aparece como 1,00)
   for (const [receita, dispara] of [[999, true], [1000, false], [1001, false]]) {
     const m = { m: montar([camp(4, 'ok')], neg(30, false, receita), [{ campanha: 4, valor: 1000, rateado: false }]), desde: '2026-10-03', ate: '2026-11-01' };

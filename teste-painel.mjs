@@ -640,7 +640,7 @@ for (const largura of [390, 1280]) {
     await pg.goto(PAINEL + '?demo#campanhas'); await pg.waitForTimeout(400);
     assert.match(await pg.locator('.cp-ret li', { hasText: 'Black Friday Instagram' }).textContent(), /Base pequena.*Em maturação · 9 abertos/);
     assert.ok(!(await pg.locator('.cp-ret li', { hasText: 'Vitrine QR Code' }).textContent()).includes('maturação'), 'sem negócio aberto, sem selo');
-    assert.match(await pg.locator('.camp-resumo').textContent(), /Maior retorno observado: Black Friday Instagram \(.*base pequena, em maturação: 9 negócios abertos: ainda não conclusivo\)/);
+    assert.match(await pg.locator('.camp-resumo').textContent(), /Maior retorno observado: Black Friday Instagram \(.*base pequena, em maturação: 9 negócios abertos, R\$\s3\.100,00 sem origem podem mudar a ordem: ainda não conclusivo\)/);
     // o 1º dia do período começa na hora da consulta (parcial): o gráfico começa no dia seguinte, a não ser à meia-noite
     await pg.goto(PAINEL + '?demo#essencial'); await pg.waitForTimeout(300);
     const [rotulo, desde] = await pg.evaluate(() => [document.querySelector('.grafico svg').closest('[aria-label]')?.getAttribute('aria-label') ?? document.querySelector('.grafico').getAttribute('aria-label'), REL.desde]);
@@ -1269,7 +1269,7 @@ for (const largura of [390, 1280]) {
   assert.deepEqual(await secDemo.locator('.camp-resumo .card b').allTextContents(), [brl.format(18200), brl.format(1900), `~${brl.format(9.58)} por ${brl.format(1)}`, '7', '78', brl.format(24.36), '38 dias']);
   assert.match(await secDemo.locator('.camp-resumo .card').nth(2).textContent(), /Retorno \(ROAS\).*7 negócios ganhos · \d+ em aberto · gasto conferido em 80 de 80 dias.*Base pequena.*Em maturação.*Estimativa provisória/, 'a incerteza aparece colada no retorno');
   assert.match(await secDemo.locator('.camp-resumo .card').nth(6).textContent(), /Maturação.*41 fechamentos.*14 negócios ainda abertos/);
-  assert.match(await secDemo.locator('.camp-resumo').textContent(), /Maior retorno observado: Black Friday Instagram.*base pequena, em maturação: 9 negócios abertos: ainda não conclusivo.*Investimento sem nenhum contato: Vitrine QR Code/, 'base pequena não vira "a melhor"');
+  assert.match(await secDemo.locator('.camp-resumo').textContent(), /Maior retorno observado: Black Friday Instagram.*base pequena, em maturação: 9 negócios abertos, R\$\s3\.100,00 sem origem podem mudar a ordem: ainda não conclusivo.*Investimento sem nenhum contato: Vitrine QR Code/, 'base pequena não vira "a melhor"');
   // sincronização dos anúncios, gráficos e cobertura
   assert.match(await secDemo.locator('.cp-sinc').textContent(), /Meta Ads ✓ sincronizado em.*Google Ads ◐ 1 campanha sem correspondência: vitrine-natal.*Gerenciar integrações/);
   assert.equal(await secDemo.locator('.cp-ir .cp-linha').count(), 4);

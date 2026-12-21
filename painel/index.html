@@ -546,6 +546,12 @@ function semProvaDoGasto(d) {
 
 }
 
+// Manchete "onde mais voltou" (auditoria R02/P03): a receita fechada sem origem pode ser de qualquer campanha. Se ela,
+// somada a outra campanha com investimento, passa o retorno da primeira, a ordem ainda não é conclusão.
+function semOrigemInverte(linhas, melhor, semOrigem) {
+  return N(semOrigem) > 0 && linhas.some((c) => c !== melhor && N(c.investimento) > 0 && (N(c.receita) + N(semOrigem)) / N(c.investimento) > N(melhor.retorno));
+}
+
 // QR code (ISO 18004): modo byte, correção M (aguenta ~15% do código sujo ou rasgado), melhor máscara. Devolve a matriz
 // de módulos (true = escuro), sem a margem. Segue o algoritmo de referência de Nayuki (MIT), enxugado.
 function qrMatriz(texto) {
@@ -3079,9 +3085,13 @@ function abaCampanhas(projeto, per, n, feitas) {
         card(T('Custo por contato', 'Cost per contact'), til(tot.custo_por_contato, tot.incerto?.custo_por_contato, moeda), tot.custo_por_contato == null && motivo(tot.investimento == null ? T('sem investimento lançado', 'no investment entered') : gastoFalta(tot) || tc?.estado === 'desconhecida' ? T('gasto não conferido', 'spend not checked') : T('sem contatos', 'no contacts'))),
         cartaoMaturacao),
       // com base pequena a campanha de maior retorno não é "a melhor": é só o que se observou até agora
-      melhor && (() => { const madura = !(safra && N(melhor.abertos) > 0), incerto = melhor.incerto?.retorno || !madura;
+      melhor && (() => {
+        // em maturação: a campanha com negócio aberto ou a safra inteira ainda abrindo (P03)
+        const abertos = N(melhor.abertos) > 0, madura = !(safra && (abertos || mat?.em_maturacao));
+        const semRec = N(neg?.sem_origem?.receita) + N(neg?.codigo_sem_origem?.receita), inverte = semOrigemInverte(linhas, melhor, semRec);
+        const incerto = melhor.incerto?.retorno || !madura || inverte;
         return h('p', null, incerto ? T('Maior retorno observado: ', 'Highest observed return: ') : T('Onde mais voltou: ', 'Best return: '), h('strong', null, melhor.nome),
-          ` (${retTxt(melhor.retorno)}${melhor.incerto?.retorno ? T(', base pequena', ', small base') : ''}${!madura ? T(`, em maturação: ${num(melhor.abertos, 0)} negócios abertos`, `, still maturing: ${num(melhor.abertos, 0)} open deals`) : ''}${incerto ? T(': ainda não conclusivo', ': not conclusive yet') : ''})`); })(),
+          ` (${retTxt(melhor.retorno)}${melhor.incerto?.retorno ? T(', base pequena', ', small base') : ''}${!madura ? (abertos ? T(`, em maturação: ${num(melhor.abertos, 0)} negócios abertos`, `, still maturing: ${num(melhor.abertos, 0)} open deals`) : T(', safra em maturação', ', cohort still maturing')) : ''}${inverte ? T(`, ${moeda(semRec)} sem origem podem mudar a ordem`, `, ${moeda(semRec)} with no source could change the order`) : ''}${incerto ? T(': ainda não conclusivo', ': not conclusive yet') : ''})`); })(),
       parado.length > 0 && h('p', null, T('Investimento sem nenhum contato: ', 'Spend with no contacts: '), parado.map((c) => c.nome).join(', ')),
       !neg && h('p', { className: 'dica' }, T('Para ver quanto voltou em receita, ligue os negócios do CRM em ', 'To see revenue, connect CRM deals in '), linkConfig(T('Configurações', 'Settings')), '.'));
     // Investimento × receita por campanha: as duas barras na mesma escala, com o valor escrito (sem depender de passar o mouse)
