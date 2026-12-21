@@ -48,8 +48,9 @@ function consulta(tabela: string) {
   const executar = async (): Promise<Linha[] | Linha | null> => {
     const p: unknown[] = [];
     const $ = (v: unknown) => { p.push(v); return '$' + p.length; };
-    // lista (text[], como projetos.origens) vai como JSON e volta a ser lista no banco
-    const campo = (v: unknown) => Array.isArray(v) ? `array(select jsonb_array_elements_text(${$(v)}::jsonb))` : $(v);
+    // lista vai como JSON e vira o tipo da coluna (text[] em projetos.origens, jsonb em projetos.funil), como o PostgREST
+    const campo = (c: string, v: unknown) => Array.isArray(v)
+      ? `(jsonb_populate_record(null::public.${tabela}, jsonb_build_object(${$(c)}::text, ${$(JSON.stringify(v))}::jsonb))).${c}` : $(v);
     const onde = () => filtro ? ` where ${nome(filtro[0])} = ${$(filtro[1])}` : '';
     let texto: string;
     const cols = colunas === '*' ? '*' : colunas.split(',').map((c) => nome(c.trim())).join(', ');
@@ -58,10 +59,10 @@ function consulta(tabela: string) {
       if (!linhas.length) return null;
       const cols = Object.keys(linhas[0]).map(nome);
       texto = `insert into public.${tabela} (${cols.join(', ')}) values ` +
-        linhas.map((l) => '(' + cols.map((c) => campo(l[c] ?? null)).join(', ') + ')').join(', ');
+        linhas.map((l) => '(' + cols.map((c) => campo(c, l[c] ?? null)).join(', ') + ')').join(', ');
     } else if (acao === 'update') {
       const d = dados as Record<string, unknown>;
-      texto = `update public.${tabela} set ${Object.keys(d).map((c) => `${nome(c)} = ${campo(d[c])}`).join(', ')}` + onde();
+      texto = `update public.${tabela} set ${Object.keys(d).map((c) => `${nome(c)} = ${campo(nome(c), d[c])}`).join(', ')}` + onde();
     } else {
       texto = `select ${cols} from public.${tabela}` + onde();
     }
