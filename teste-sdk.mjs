@@ -221,6 +221,8 @@ for (const caso of [{ url: 'https://site.teste/?telemetria=off' }, { ua: 'Mozill
   await t.pg.fill('input[name=nome]', 'Fulano Secreto'); await t.pg.fill('input[name=email]', 'nao-e-email');
   await t.pg.click('text=Enviar');   // o navegador recusa o e-mail
   await t.pg.focus('input[name=nome]');   // voltar a um campo não repete
+  await t.pg.evaluate(() => document.querySelector('form').addEventListener('submit', (e) => e.preventDefault()));
+  await t.pg.fill('input[name=email]', 'fulano@exemplo.com'); await t.pg.click('text=Enviar');   // agora vale: o envio, sem valor
   await t.pg.evaluate(() => document.querySelectorAll('a').forEach((a) => a.addEventListener('click', (e) => e.preventDefault())));
   await t.pg.click('text=Zap'); await t.pg.click('text=Texto solto');
   await t.pg.click('text=Falar no WhatsApp'); await t.pg.click('text=Falar no WhatsApp');   // 2 cliques: o código entra 1 vez
@@ -230,7 +232,7 @@ for (const caso of [{ url: 'https://site.teste/?telemetria=off' }, { ua: 'Mozill
   await t.fechar();
   assert.deepEqual(t.eventos().filter((e) => e.tipo === 'campo').map((e) => e.dados), [
     { campo: 'nome', form: 'agenda', acao: 'foco' }, { campo: 'email', form: 'agenda', acao: 'foco' },
-    { campo: 'email', form: 'agenda', acao: 'erro', erro: 'typeMismatch' }]);
+    { campo: 'email', form: 'agenda', acao: 'erro', erro: 'typeMismatch' }, { campo: 'agenda', form: 'agenda', acao: 'envio' }]);
   const zap = t.eventos().find((e) => e.tipo === 'clique' && e.dados.alvo === 'Zap').dados;
   assert.equal(zap.destino, 'wa.me');
   assert.ok(zap.x > 0 && zap.x <= 100 && zap.y > 0 && zap.h >= zap.y, 'posição do clique para o mapa de calor');

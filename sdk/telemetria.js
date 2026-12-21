@@ -366,6 +366,13 @@
     for (var k in v) if (k !== 'valid' && v[k] === true) { c.erro = k; break; }
     por('campo', c);
   }, true);
+  // "envio" = o formulário foi enviado (o navegador só dispara depois de validar): o painel separa quem parou no
+  // formulário de quem atingiu uma meta qualquer em outra página (auditoria F08)
+  document.addEventListener('submit', function (e) {
+    var f = e.target;
+    if (!f || !f.getAttribute || f.closest('[data-telemetry-mask]')) return;
+    por('campo', { campo: f.getAttribute('data-tel') || f.getAttribute('name') || f.id || 'formulario', form: f.getAttribute('data-tel') || f.getAttribute('name') || f.id || '', acao: 'envio' });
+  }, true);
 
   // ---- erros ----
   var erros = 0;

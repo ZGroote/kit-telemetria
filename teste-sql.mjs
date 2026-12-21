@@ -1029,6 +1029,38 @@ for (const t of tabelas) for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4
   const noRel = (await um(`select relatorio_periodo('lista', now() - interval '1 day', now()) r`)).r.resumo.sessoes;
   assert.deepEqual([naLista, noRel], [1, 1], 'só a sessão com página aberta');
 }
+// auditoria F07: etapas de visita sem página aberta no período não entram no funil (a abertura foi 1 s antes do início)
+// F08: quem parou no formulário. Página com envio observado: parou quem não enviou depois do último campo (meta em
+// outra página não apaga a parada). Página sem envio observado: a regra da meta, como antes.
+{
+  const ini = new Date(Date.now() - 3 * 3600e3);
+  const q = (s) => new Date(+ini + s * 1000).toISOString();
+  await db.exec(`insert into projetos(id,nome) values ('base','Base');
+    insert into eventos(projeto,sessao,pv,tipo,caminho,dados,criado) values
+      ('base','fora','pf','view','/','{"entrada":1}','${q(-1)}'),
+      ('base','fora','pf','etapa','/','{"nome":"a","ordem":1,"seg":2}','${q(1)}'),
+      ('base','fora','pf','etapa','/','{"nome":"b","ordem":2,"seg":3}','${q(2)}'),
+      ('base','dentro','pd','view','/','{"entrada":1}','${q(5)}'),
+      ('base','dentro','pd','etapa','/','{"nome":"a","ordem":1,"seg":1}','${q(6)}')`);
+  const r1 = (await um(`select relatorio_periodo('base', '${ini.toISOString()}', now()) r`)).r;
+  assert.equal(r1.resumo.sessoes, 1);
+  assert.deepEqual([r1.funil.map((x) => [x.etapa, x.sessoes]), r1.funil_sequencia.passos], [[['visitou o site', 1], ['a', 1]], 1], 'só a visita da base: sem o passo b de quem abriu antes');
+
+  const linhas = [];
+  for (let i = 1; i <= 6; i++) {
+    linhas.push(`('form','f${i}','pf${i}','view','/contato','{"entrada":1}','${q(10)}')`, `('form','f${i}','pf${i}','campo','/contato','{"campo":"email","acao":"foco"}','${q(20)}')`);
+    if (i <= 2) linhas.push(`('form','f${i}','pf${i}','campo','/contato','{"campo":"contato","acao":"envio"}','${q(30)}')`);
+    else linhas.push(`('form','f${i}','pg${i}','goal','/outro','{"nome":"whatsapp"}','${q(40)}')`);   // meta alheia
+  }
+  // página sem envio observado: a meta continua valendo (2 de 3 converteram)
+  for (let i = 1; i <= 3; i++) {
+    linhas.push(`('form','h${i}','ph${i}','view','/velho','{"entrada":1}','${q(10)}')`, `('form','h${i}','ph${i}','campo','/velho','{"campo":"nome","acao":"foco"}','${q(20)}')`);
+    if (i <= 2) linhas.push(`('form','h${i}','ph${i}','goal','/velho','{"nome":"lead"}','${q(30)}')`);
+  }
+  await db.exec(`insert into projetos(id,nome) values ('form','Form'); insert into eventos(projeto,sessao,pv,tipo,caminho,dados,criado) values ${linhas.join(',')}`);
+  const r2 = (await um(`select relatorio_periodo('form', '${ini.toISOString()}', now()) r`)).r;
+  assert.deepEqual(r2.campos.map((x) => [x.caminho, x.campo, x.chegaram, x.pararam]), [['/contato', 'email', 6, 4], ['/velho', 'nome', 3, 1]], 'o envio não vira campo');
+}
 console.log('ok — banco v2 confere');
 
 // OPS-02: atualizar por cima da 2.2 não perde dado. Banco só com as migrações da 2.2, dados de uso real,
