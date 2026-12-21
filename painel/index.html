@@ -211,8 +211,8 @@ header details[open]>summary{border-color:var(--cor)}
 .escolha-resumo label{white-space:nowrap}
 .gaveta{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 #segmento-form{display:flex;flex-wrap:wrap;gap:6px}#segmento-nome{flex:1 1 140px;min-width:0}
-.comp-form fieldset{border:1px solid var(--linha);border-radius:12px;padding:10px 14px;margin:0;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end}
-.comp-form label{display:grid;gap:2px;font-size:14px;min-width:0}.comp-form legend{font-weight:600}.comp-form .comp-acoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.comp-form fieldset{min-width:0;border:1px solid var(--linha);border-radius:12px;padding:10px 14px;margin:0;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:end}
+.comp-form label{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;font-size:14px;min-width:0;max-width:100%}.comp-form legend{font-weight:600}.comp-form .comp-acoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .comp-saida{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
 @media(max-width:600px){.comp-saida :is(th,td){white-space:normal;padding-inline:4px}.comp-saida :is(td,th):last-child{white-space:nowrap}.comp-saida th .ordem::after{content:none}}
 @media (min-width:701px){header summary{display:none}}

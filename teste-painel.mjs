@@ -2273,6 +2273,8 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   // no celular nada passa da largura da tela
   await pg.setViewportSize({ width: 320, height: 700 });
   await lado(0).locator('[name=desde]').fill('2026-08-25'); await pg.click('.comp-form button:text-is("Comparar")'); await pg.waitForSelector('.comp-lado');
+  // opção comprida: a largura não pode depender da fonte do sistema (no Linux as letras são mais largas)
+  await pg.$$eval('.comp-form select', (xs) => xs.forEach((x) => { x.selectedOptions[0].textContent = 'Filtros do topo (/produtos/camiseta-basica-com-nome-comprido · instagram)'; }));
   assert.ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '320 px sem rolagem lateral');
   await pg.setViewportSize({ width: 390, height: 844 });
   assert.ok(await pg.$$eval('.comp-saida .tabela', (xs) => xs.every((x) => x.scrollWidth <= x.clientWidth)), 'a coluna da diferença aparece inteira no celular');
