@@ -400,6 +400,8 @@ O painel mostra quantas visitas converteram, a taxa e de qual fonte vieram os cl
 window.Telemetria?.goal('compra', { valor: 149.90 });   // "valor" é somado no painel
 window.Telemetria?.goal('cadastro');
 ```
+Cada meta leva um código aleatório: se a rede cair depois de o servidor gravar e o script reenviar, a cópia não conta
+de novo. Chamar `goal` duas vezes são duas metas.
 
 **Funil** (passos até a meta, como carrinho → pagamento → compra):
 ```js

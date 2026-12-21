@@ -1061,6 +1061,17 @@ for (const t of tabelas) for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4
   const r2 = (await um(`select relatorio_periodo('form', '${ini.toISOString()}', now()) r`)).r;
   assert.deepEqual(r2.campos.map((x) => [x.caminho, x.campo, x.chegaram, x.pararam]), [['/contato', 'email', 6, 4], ['/velho', 'nome', 3, 1]], 'o envio não vira campo');
 }
+// auditoria D01: meta com o mesmo código (eid) conta uma vez, também no mesmo lote; sem código, cada uma conta
+{
+  const g = (sessao, eid, valor) => `('reenvio','${sessao}','pr${sessao}','goal','/','${JSON.stringify({ nome: 'reserva', props: { valor }, ...(eid && { eid }) })}',now() - interval '1 hour')`;
+  await db.exec(`insert into projetos(id,nome) values ('reenvio','Reenvio');
+    insert into eventos(projeto,sessao,pv,tipo,caminho,dados,criado) values ('reenvio','r1','prr1','view','/','{"entrada":1}',now() - interval '2 hours'),
+      ('reenvio','r2','prr2','view','/','{"entrada":1}',now() - interval '2 hours');
+    insert into eventos(projeto,sessao,pv,tipo,caminho,dados,criado) values ${g('r1', 'abc', 200)}, ${g('r1', 'abc', 200)};
+    insert into eventos(projeto,sessao,pv,tipo,caminho,dados,criado) values ${g('r1', 'abc', 200)}, ${g('r2', 'def', 200)}, ${g('r2', null, 50)}, ${g('r2', null, 50)}`);
+  const meta = (await um(`select relatorio_periodo('reenvio', now() - interval '1 day', now()) r`)).r.goals[0];
+  assert.deepEqual([meta.vezes, +meta.valor], [4, 500], 'abc 1 vez + def + 2 sem código');
+}
 console.log('ok — banco v2 confere');
 
 // OPS-02: atualizar por cima da 2.2 não perde dado. Banco só com as migrações da 2.2, dados de uso real,

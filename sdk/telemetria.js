@@ -394,7 +394,8 @@
   window.Telemetria = {
     etapa: function (nome, ordem) { por('etapa', { nome: String(nome), ordem: ordem || 0, seg: Math.round((Date.now() - inicio) / 1000) }); },
     evento: function (nome, props) { por('evento', { nome: String(nome), props: props }); },
-    goal: function (nome, props) { por('goal', { nome: String(nome), props: props }); enviar(); },
+    // eid: a mesma meta reenviada (rede caiu depois de o servidor gravar) conta uma vez (auditoria D01)
+    goal: function (nome, props) { por('goal', { nome: String(nome), props: props, eid: novoId() }); enviar(); },
     // consentir/revogar: só com a identificação ligada (README "Reconhecer quem volta")
     consentir: function () {
       if (!cfgChegou) { consentiuAntes = true; return; }   // aplica quando a configuração chegar

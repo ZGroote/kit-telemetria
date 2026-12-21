@@ -13,7 +13,7 @@ export const TIPOS: Record<string, Record<string, Campo>> = {
   etapa: { nome: 's', ordem: 'n', seg: 'n' },   // seg = segundos desde o início da visita, no relógio do navegador
   inventario: { alvos: 'lista' },
   evento: { nome: 's', props: 'props' },
-  goal: { nome: 's', props: 'props' },
+  goal: { nome: 's', props: 'props', eid: 's' },
 };
 
 // Dígito verificador do código da visita (Luhn mod 36): pega a troca de um caractere e a inversão de dois vizinhos
