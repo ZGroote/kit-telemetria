@@ -136,15 +136,29 @@
     fila = fila.filter(function (ev) { return permitido(ev, cfg); });   // o que estiver desligado nem sai do navegador
     mandar(fila); fila = [];
   }
+  // até 60 eventos e 64.000 bytes por lote (os limites da coleta): lote grande (inventário de uma página cheia de
+  // botões) vai em partes, senão o servidor recusava o lote inteiro e a meta que ia junto se perdia
   function mandar(lista) {
     while (lista.length) {
-      var lote = { projeto: projeto, sessao: sessao, eventos: lista.splice(0, 60) };
-      if (pessoa) lote.pessoa = pessoa;
-      var corpo = JSON.stringify(lote);
-      var foi = false;
-      try { foi = navigator.sendBeacon && navigator.sendBeacon(COLETA, corpo); } catch (e) {}
-      if (!foi && window.fetch) fetch(COLETA, { method: 'POST', body: corpo, keepalive: true }).catch(nada);
+      var n = Math.min(lista.length, 60), lote, corpo;
+      for (;;) {
+        lote = { projeto: projeto, sessao: sessao, eventos: lista.slice(0, n) };
+        if (pessoa) lote.pessoa = pessoa;
+        corpo = JSON.stringify(lote);
+        if (n < 2 || new Blob([corpo]).size <= 64e3) break;
+        n = n >> 1;
+      }
+      lista.splice(0, n);
+      if (new Blob([corpo]).size <= 64e3) postar(corpo);   // um evento sozinho acima do limite: o servidor recusaria
     }
+  }
+  function postar(corpo) {
+    var foi = false;
+    try { foi = navigator.sendBeacon && navigator.sendBeacon(COLETA, corpo); } catch (e) {}
+    // sendBeacon e keepalive dividem uma cota de ~64 KB em trânsito: vários lotes cheios seguidos a estouram. Aí vai
+    // por fetch comum, que não tem cota (só não sobrevive ao fechar a página, quando nada mais sobreviveria)
+    if (!foi && window.fetch) fetch(COLETA, { method: 'POST', body: corpo, keepalive: true })
+      .catch(function () { return fetch(COLETA, { method: 'POST', body: corpo }); }).catch(nada);
   }
   function por(tipo, dados) {
     fila.push({ tipo: tipo, pv: pag.pv, caminho: pag.caminho, dados: dados || {} });

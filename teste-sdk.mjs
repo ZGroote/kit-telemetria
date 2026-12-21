@@ -312,6 +312,26 @@ for (const caso of [{ url: 'https://site.teste/?telemetria=off' }, { ua: 'Mozill
   await t.c.close();
 }
 
+// 10b) lote acima de 64.000 bytes (auditoria S11/S12): vai em partes dentro do limite e, estourada a cota do navegador
+//      para envios em trânsito (~64 KB), por fetch comum; a meta chega. Um evento sozinho
+//      maior que o limite (o servidor recusaria) fica de fora sem levar os outros junto
+{
+  const t = await abrir();
+  await t.pg.evaluate(() => {
+    for (let i = 0; i < 50; i++) Telemetria.evento('grande', { t: 'ç'.repeat(1500) });   // 3.000 bytes cada (acento = 2 bytes)
+    Telemetria.evento('enorme', { t: 'x'.repeat(70000) });
+    Telemetria.goal('compra');
+  });
+  await t.pg.waitForTimeout(300);
+  const bytes = t.lotes.map((l) => Buffer.byteLength(JSON.stringify(l)));
+  assert.ok(bytes.length >= 3 && bytes.every((b) => b <= 64000), `lotes de ${bytes.join(', ')} bytes`);
+  const ev = t.eventos();
+  assert.equal(ev.filter((e) => e.dados.nome === 'grande').length, 50);
+  assert.equal(ev.filter((e) => e.dados.nome === 'enorme').length, 0);
+  assert.equal(ev.filter((e) => e.tipo === 'goal' && e.dados.nome === 'compra').length, 1, 'a meta chegou');
+  await t.c.close();
+}
+
 // 11) desempenho (só a execução, com o script embutido; o download depende do site): rodar o script custa pouco e ele não trava a página enquanto a pessoa usa
 {
   const t = await abrir({ html: `<!doctype html><html><head><script>t0 = performance.now()</script>
