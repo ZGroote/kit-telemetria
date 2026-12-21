@@ -331,8 +331,8 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   // mesma chave nos dois lados, em casos fixos e em textos aleatórios com acento, espaço, "-", "_" e "."
   let semente = 7;
   const aleat = (n) => { semente = (Math.imul(semente, 1103515245) + 12345) >>> 0; return semente % n; };
-  const letras = 'aAbBçÇãÃéÉõÕüÜ -_.19';
-  const textos = ['Black Friday', ' BLACK_FRIDAY ', 'black--friday', 'Promoção Natal', 'PROMOÇÃO_NATAL', '-natal-', 'natal.26', '', '   ', '___', 'Açaí Ñandu',
+  const letras = 'aAbBçÇãÃéÉõÕüÜ -_.19\u00a0\u202f\t\u2003\u3000\ufeff';   // espaços especiais: auditoria D02
+  const textos = ['Black Friday', ' BLACK_FRIDAY ', 'black--friday', 'Promoção Natal', 'PROMOÇÃO_NATAL', '-natal-', 'natal.26', '', '   ', '___', 'Açaí Ñandu', 'a\u00a0b', 'a\u202fb', '\u00a0natal\u2009', 'a\tb', 'A.1',
     ...Array.from({ length: 300 }, () => Array.from({ length: 1 + aleat(12) }, () => letras[aleat(letras.length)]).join(''))];
   const { rows } = await db.query('select t, campanha_chave(t) k from unnest($1::text[]) t', [textos]);
   for (const r of rows) assert.equal(r.k, R.chaveCampanha(r.t), `chave de ${JSON.stringify(r.t)}`);
