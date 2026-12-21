@@ -34,6 +34,8 @@ jobs:
         run: node teste-instalar.mjs
       - name: Banco e relatório
         run: node teste-sql.mjs
+      - name: Ensaio do piloto (gasto da Meta simulada até retorno e alerta, num Postgres em memória)
+        run: node teste-piloto.mjs
       - name: Retenção da atribuição
         run: node teste-retencao.mjs
       - name: Script nos navegadores (Chromium, Firefox, WebKit, Android, iPhone) e desempenho

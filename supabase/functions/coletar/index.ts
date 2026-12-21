@@ -4,10 +4,11 @@
 // O IP nunca é gravado: entra só no código do visitante do dia, calculado no banco (função porteiro).
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import {
-  TIPOS, alertasCampanhas, datasPeriodoCampanhas, de, eRobo, enviarAlertas, lerConfig, limpar, mensagemAlertas, montarCampanhas, origemDaVisita,
+  TIPOS, datasPeriodoCampanhas, de, eRobo, enviarAlertas, lerConfig, limpar, mensagemAlertas, origemDaVisita,
   permitidoPelaConfig, texto, type Config,
 } from '../_shared/regras.ts';
 import { contasDoProjeto, importarAnuncios } from '../_shared/anuncios.ts';
+import { alertasDeCampanha } from '../_shared/campanhas.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -42,40 +43,12 @@ async function verificarAlertas(projeto: string) {
   if (error) throw error;
   if (!data) return;   // não é a vez (ou sem webhook)
   // um problema nas campanhas não segura os outros avisos
-  const campanhas = await alertasDeCampanha(projeto).catch((err) => (console.error('alertas de campanha:', (err as Error).message), []));
+  const campanhas = await alertasDeCampanha(db, projeto, datasPeriodoCampanhas(null, null, '1').ate).catch((err) => (console.error('alertas de campanha:', (err as Error).message), []));
   const alertas = [...(data.alertas ?? []), ...campanhas];
   if (!alertas.length) return;
   if (!await enviarAlertas(data.webhook, mensagemAlertas(projeto, alertas, data.painel))) throw new Error('o webhook recusou');
   const { error: e } = await db.rpc('alertas_confirmar', { p_projeto: projeto, p_alertas: alertas });
   if (e) throw e;
-}
-// Campanhas: a mesma tabela do painel (safra, último toque), até ontem; regras em regras.ts (alertasCampanhas).
-const menosDias = (dia: string, n: number) => new Date(Date.parse(`${dia}T00:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
-async function tabelaCampanhas(projeto: string, desde: string, ate: string) {
-  const { data: t, error } = await db.rpc('campanhas_tabela', { p_projeto: projeto, p_desde: desde, p_ate: ate, p_visao: 'safra', p_toque: 'ultimo' });
-  if (error) throw error;
-  // dias de gasto conferidos: sem eles, retorno fica null e o alerta de retorno baixo, indeterminado
-  const { data: cob, error: ec } = await db.rpc('investimento_cobertura', { p_projeto: projeto, p_desde: desde, p_ate: ate });
-  if (ec) console.error('investimento_cobertura:', ec.message);
-  return { t, m: montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes, negocios: t.negocios, visao: 'safra', toque: 'ultimo', conflitos: t.conflitos }, t.investimentos ?? [], ec ? null : cob) };
-}
-async function alertasDeCampanha(projeto: string) {
-  const DIAS = 30, hoje = datasPeriodoCampanhas(null, null, '1').ate, ate = menosDias(hoje, 1), desde = menosDias(ate, DIAS - 1);
-  const { t, m } = await tabelaCampanhas(projeto, desde, ate);
-  if (!m.campanhas.length) return [];   // sem campanha cadastrada, nada a julgar (a que já acabou ainda vale para a safra madura)
-  const { data: antes, error } = await db.rpc('investimento_periodo', { p_projeto: projeto, p_desde: desde, p_ate: menosDias(ate, 6) });
-  if (error) throw error;
-  // safra madura: a janela de 30 dias que terminou há "janela de maturação" dias (desconhecida com menos de 5 fechados)
-  const janela = t.negocios?.maturacao?.janela_dias;
-  let madura = null;
-  if (janela != null) {
-    const ateM = menosDias(hoje, Math.max(janela, 1)), desdeM = menosDias(ateM, DIAS - 1);
-    madura = { m: (await tabelaCampanhas(projeto, desdeM, ateM)).m, desde: desdeM, ate: ateM };
-  }
-  const { ativos, avaliados } = alertasCampanhas(m, antes ?? [], madura, DIAS, t.moeda ?? 'BRL');
-  const { data: novos, error: e } = await db.rpc('alertas_novos', { p_projeto: projeto, p_avaliados: avaliados, p_ativos: ativos });
-  if (e) throw e;
-  return novos ?? [];
 }
 // Investimento do Meta Ads e do Google Ads (_shared/anuncios.ts): só com as chaves nos segredos; o banco diz se é a vez.
 // ponytail: puxa dentro de uma coleta, no máximo 1x a cada 6 h por projeto (como os alertas); "Puxar agora" no painel não espera.
