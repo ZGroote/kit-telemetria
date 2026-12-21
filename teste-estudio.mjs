@@ -12,7 +12,7 @@ async function pagina(largura=1440){
 }
 try{
   const p=await pagina();
-  const bot=(nome,onde=p)=>onde.getByRole('button',{name:nome,exact:true});
+  const bot=(nome,onde=p)=>onde.getByRole('button',nome==='Meus painéis'?{name:/: Meus painéis$/}:{name:nome,exact:true});
   const clicar=(nome,onde)=>bot(nome,onde).click();
   const dialogo=p.locator('.e-modal');
   const texto=t=>p.getByText(t,{exact:true}).click();

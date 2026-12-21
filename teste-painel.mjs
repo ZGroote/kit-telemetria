@@ -2331,5 +2331,41 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   assert.ok(!(await titulos(um.pg)).includes('Comparar sites'));
   await um.c.close();
 }
+// 22) VAL-02: tema escuro, 320 px, nomes compridos, teclado e papel (demonstração)
+{
+  const c = await navegador.newContext({ viewport: { width: 320, height: 700 }, colorScheme: 'dark' }), pg = await c.newPage();
+  await pg.goto(PAINEL + '?demo&idioma=pt#essencial'); await pg.waitForSelector('.acao-recomendada a');
+  const cor = (s, p = 'color') => pg.locator(s).first().evaluate((e, p) => getComputedStyle(e)[p], p);
+  assert.equal(await cor('.acao-recomendada a'), 'rgb(111, 151, 238)', 'link da ação recomendada legível no escuro (era o azul padrão do navegador)');
+  // Tab: nada com foco fica atrás da barra de baixo
+  for (let i = 0; i < 45; i++) {
+    await pg.keyboard.press('Tab');
+    const coberto = await pg.evaluate(() => { const e = document.activeElement, q = e.getBoundingClientRect(), barra = document.getElementById('abas').getBoundingClientRect(); return e !== document.body && !e.closest('#abas') && q.height < 200 && q.bottom > barra.top + 1 ? e.outerHTML.slice(0, 120) : ''; });
+    assert.equal(coberto, '', 'foco visível acima da barra do celular');
+  }
+  // Shift+Tab no computador: nem atrás do topo fixo
+  await pg.setViewportSize({ width: 1024, height: 700 }); await pg.waitForTimeout(100);
+  await pg.evaluate(() => { const x = [...document.querySelectorAll('main a, main button')].filter((e) => e.offsetParent); x.at(-1).focus(); });
+  for (let i = 0; i < 25; i++) {
+    await pg.keyboard.press('Shift+Tab');
+    assert.equal(await pg.evaluate(() => { const e = document.activeElement; return e.closest('main') && e.getBoundingClientRect().top < document.querySelector('header').getBoundingClientRect().bottom - 1 ? e.outerHTML.slice(0, 120) : ''; }), '', 'foco visível abaixo do topo fixo');
+  }
+  await pg.setViewportSize({ width: 320, height: 700 }); await pg.waitForTimeout(100);
+  await pg.addStyleTag({ content: '*{letter-spacing:.06em!important}' });   // letra larga, como a do Linux
+  await pg.evaluate(() => { REL.fontes.forEach((f) => { f.fonte += ' com um nome bem comprido de campanha de fim de ano'; }); return carregar(); });
+  for (const a of ['campanhas', 'origem', 'comparar']) {
+    await pg.evaluate((x) => { location.hash = x; }, a); await pg.waitForTimeout(250);
+    assert.ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `320 px, ${a}: sem rolagem lateral`);
+  }
+  await pg.click('#menu summary'); await pg.click('button:text-is("Configurações")'); await pg.waitForSelector('#configuracoes [name=planilha_negocios]', { state: 'attached' });
+  await pg.evaluate(() => document.querySelectorAll('#configuracoes details').forEach((d) => { d.open = true; }));
+  assert.ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '320 px, configurações: sem rolagem lateral');
+  assert.deepEqual(await pg.$$eval('#configuracoes select', (xs) => xs.filter((x) => !x.labels.length && !x.getAttribute('aria-label')).map((x) => x.outerHTML.slice(0, 80))), [], 'toda lista tem nome para o leitor de tela');
+  // no papel, texto escuro e barras pintadas mesmo com o computador no tema escuro
+  await pg.emulateMedia({ media: 'print', colorScheme: 'dark' });
+  assert.equal(await cor('body'), 'rgb(28, 28, 26)', 'papel usa as cores claras');
+  await pg.emulateMedia({ media: 'screen', colorScheme: 'dark' }); assert.equal(await cor('body'), 'rgb(236, 236, 232)');
+  await c.close();
+}
 await navegador.close();
 console.log('ok — painel confere');

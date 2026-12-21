@@ -13,9 +13,13 @@
 /* Cores: --cor/--bom/--med/--ruim são de texto (contraste ≥ 4,5 no cartão); --marca*, --neutro e --z-* são de marcas (barras, linhas, faixas). */
 :root{--bg:#f6f6f4;--card:#fff;--tx:#1c1c1a;--mut:#6b6b66;--linha:#e4e4df;--grade:#ecece8;--cor:#2f62d0;--ruim:#b2452f;--bom:#237a5c;--med:#8f6414;
   --marca:#5284e8;--neutro:#8993a5;--z-bom:#319b77;--z-med:#d6a04b;--z-ruim:#d16b57}
-@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--tx:#ecece8;--mut:#9a9a94;--linha:#2e2e2b;--grade:#292927;--cor:#6f97ee;--ruim:#d16b57;--bom:#319b77;--med:#d6a04b;
+/* só na tela: no papel, sempre as cores claras */
+@media screen and (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1e1e1c;--tx:#ecece8;--mut:#9a9a94;--linha:#2e2e2b;--grade:#292927;--cor:#6f97ee;--ruim:#d16b57;--bom:#319b77;--med:#d6a04b;
   --marca:#5284e8;--neutro:#8993a5}}
 *{box-sizing:border-box}
+a{color:var(--cor)}
+/* foco pelo teclado (Shift+Tab) não para embaixo do topo fixo; margem no alvo, e não scroll-padding, para o próprio topo não rolar a página */
+main :is(a,button,input,select,textarea,summary,[tabindex]){scroll-margin-top:calc(var(--topo,0px) + 8px)}
 body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:hidden}
 header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:16px;border-bottom:1px solid var(--linha);position:sticky;top:0;background:var(--bg);z-index:2}
 header h1{font-size:17px;margin:0 auto 0 0}
@@ -42,6 +46,7 @@ th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--linha);white
 td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
 th{color:var(--mut);font-weight:500;font-size:12px;position:sticky;top:0;background:var(--card)}
 td:has(>.barra){width:40%;min-width:80px}
+.camp-escolha{min-width:0;max-width:100%}
 .barra{height:8px;border-radius:0 4px 4px 0;background:var(--marca);min-width:2px}
 tr.queda td{color:var(--ruim);font-weight:600}
 .ruim{color:var(--ruim)}.bom{color:var(--bom)}.med{color:var(--med)}
@@ -80,7 +85,9 @@ a.mais,button.link:not(p button,li button,span button){display:inline-flex;align
 
 /* celular: Início, Campanhas, Conversão e Mais numa barra fixa embaixo, alvos de 44 px; "Mais" abre as outras abas por cima */
 @media(max-width:600px){
+  html{scroll-padding-bottom:124px}
   body:not(.e-ativo){padding-bottom:64px}
+  .tabela td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:8.5em}
   body:not(.e-ativo) #abas{position:fixed;left:0;right:0;bottom:0;z-index:5;margin:0;max-width:none;padding:6px 8px calc(6px + env(safe-area-inset-bottom));
     background:var(--card);border-top:1px solid var(--linha);display:grid;grid-template-columns:repeat(4,1fr);gap:6px;overflow:visible}
   body:not(.e-ativo) #abas a,body:not(.e-ativo) #abas .mais-abas{display:flex;align-items:center;justify-content:center;min-height:44px;padding:4px;font-size:13px;text-align:center;white-space:normal}
@@ -100,9 +107,10 @@ a.mais,button.link:not(p button,li button,span button){display:inline-flex;align
 body.sem-conexao :is(#projeto,#dias,#custom,#filtros){display:none!important}
 .so-leitura{font-size:12px;border:1px solid var(--linha);border-radius:999px;padding:2px 8px;color:var(--mut)}
 #relatorio{display:contents}
-#configuracoes form{display:grid;gap:14px;margin-top:12px}
+#configuracoes form{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;margin-top:12px}
 #configuracoes fieldset{min-width:0;margin:0;border:1px solid var(--linha);border-radius:8px}
 #configuracoes legend{font-weight:600}
+#configuracoes input[type=file]{width:100%;min-width:0}
 .config-opcoes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(235px,100%),1fr));gap:10px}
 .config-opcoes label{display:flex;align-items:flex-start;gap:8px}
 .config-opcoes input{flex:none;margin:4px 0 0;accent-color:var(--cor)}
@@ -225,7 +233,8 @@ header details[open]>summary{border-color:var(--cor)}
   #filtros summary b{color:var(--cor)}}
 .so-papel{display:none}
 @media print{.resumo .topo button,.escolha-resumo,header,#abas,#configuracoes,.comp-form,.modo,.aviso-manual,.camp-detalhes,.campanhas-roi .topo button,.campanhas-roi .topo label,dialog{display:none!important}
-  .so-papel{display:block}body{background:#fff}.tabela{overflow:visible!important}table{font-size:11px}th,td{padding:4px 5px!important}.card b{font-size:20px}thead{display:table-header-group}tr{break-inside:avoid}.card,.cp-ir,.cp-ret,.cp-cob,.aviso{break-inside:avoid}section,.card{border-color:#ccc}#demo{background:none;color:#000;border:1px solid #000;padding:4px 8px;font-size:11px;break-after:avoid}#demo a{display:none}a{color:inherit}}
+  .so-papel{display:block}body{background:#fff}.tabela{overflow:visible!important}table{font-size:11px}th,td{padding:4px 5px!important}.card b{font-size:20px}thead{display:table-header-group}tr{break-inside:avoid}.card,.cp-ir,.cp-ret,.cp-cob,.aviso{break-inside:avoid}section,.card{border-color:#ccc}#demo{background:none;color:#000;border:1px solid #000;padding:4px 8px;font-size:11px;break-after:avoid}#demo a{display:none}a{color:inherit}
+  .barra,.cp-barra i,.cp-cob i,.e-trilho i{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 /* Meu painel (aba editável) */
 /* Estúdio • os estilos de edição só entram na aba Meu painel. */
 body{--paisagem:radial-gradient(140% 95% at 72% 100%,#ff8a4c 0%,#e2541c 13%,#7a2a3e 33%,#2a2457 56%,#0a1226 100%)}
@@ -2048,7 +2057,7 @@ async function carregar() {
     const chaveP = 'tel-principal:' + projeto;
     const padrao = L('goals').length || N(s.conversoes) > 0 ? 'conversoes' : 'visitas';
     let atual = ler(chaveP); if (!numerosResumo.some(([id]) => id === atual)) atual = padrao;
-    const quando = (t, hora) => new Intl.DateTimeFormat(EN ? 'en-GB' : 'pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', ...(hora ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}) }).format(new Date(t));
+    const quando = (t, hora) => new Intl.DateTimeFormat(LOC, { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', ...(hora ? { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } : {}) }).format(new Date(t));
     const d0 = Date.parse(r.desde), d1 = Date.parse(r.ate), dur = d1 - d0;
     const meiaNoite = (t) => quando(t, true).endsWith('00:00');
     const intervalo = (x, y) => meiaNoite(x) && meiaNoite(y) ? `${quando(x)}–${quando(y - 1)}` : `${quando(x, true)} – ${quando(y, true)}`;
@@ -2298,7 +2307,7 @@ const LARGURA = { celular: 390, tablet: 820, computador: 1280 }, ALTURA = { celu
 function mapaCalor(r) {
   const alts = [...(r.alturas || [])].sort((a, b) => N(b.cliques) - N(a.cliques)), celulas = r.mapa_calor || [];
   if (!alts.length) return h('p', { className: 'vazio' }, T('Nada ainda.', 'Nothing yet.'));
-  const sel = h('select', { title: T('Página e aparelho', 'Page and device') }, alts.map((a, i) =>
+  const sel = h('select', { title: T('Página e aparelho', 'Page and device'), 'aria-label': T('Página e aparelho', 'Page and device') }, alts.map((a, i) =>
     h('option', { value: i, textContent: `${caminhoNome(a.caminho)} · ${dispositivoNome(a.disp)} (${num(a.cliques, 0)} ${T('cliques', 'clicks')})` })));
   const contagem = h('strong', { className: 'ql-contagem', role: 'status' });
   const outInt = h('output', null, '100%'), outFundo = h('output', null, '55%');
@@ -2316,7 +2325,7 @@ function mapaCalor(r) {
       : r.site ? T(' Se o fundo ficar em branco, o site não deixa ser aberto dentro de outra página (X-Frame-Options ou CSP frame-ancestors): os pontos continuam valendo, e a lista abaixo do mapa diz o que foi clicado.',
         ' If the background stays blank, the site does not allow being shown inside another page (X-Frame-Options or CSP frame-ancestors): the points are still valid, and the list below the map shows what was clicked.') : '');
   // rola pelo teclado (setas, Page Down) com o foco no mapa
-  const rolagem = h('div', { className: 'mapa-rolagem', tabIndex: 0, 'aria-label': T('Mapa de calor: role com as setas para ver a página toda', 'Heatmap: scroll with the arrow keys to see the whole page') });
+  const rolagem = h('div', { className: 'mapa-rolagem', tabIndex: 0, role: 'region', 'aria-label': T('Mapa de calor: role com as setas para ver a página toda', 'Heatmap: scroll with the arrow keys to see the whole page') });
   const lista = h('div');
   let pintarAtual = null, quadroAtual = null;
   rngInt.oninput = () => { outInt.textContent = Math.round(+rngInt.value * 100) + '%'; pintarAtual?.(); };
@@ -3755,7 +3764,7 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
       if (n === seqConfig) montarAtribuicao(caixa, novo, qs, n, { identidade: T('Decisão salva.', 'Decision saved.') });
     } catch (err) { if (n === seqConfig && err.message !== 'chave') { estadoId.className = 'ruim'; estadoId.textContent = err.message; } }
   };
-  const escolha = (ids, atual, nenhuma) => h('select', null, nenhuma && h('option', { value: '' }, nenhuma),
+  const escolha = (ids, atual, nenhuma) => h('select', { 'aria-label': T('Campanha', 'Campaign') }, nenhuma && h('option', { value: '' }, nenhuma),
     ids.map((id) => h('option', { value: id, selected: Number(id) === Number(atual) }, nomeCamp(id))));
   const pendAn = ['meta', 'google'].flatMap((pl) => [...(resAn[pl]?.ambiguos || []), ...(resAn[pl]?.sem_vinculo || [])].map((x) => ({ ...x, plataforma: pl })));
   const nomePlat = (pl) => pl === 'meta' ? 'Meta Ads' : 'Google Ads', todas = estado.campanhas.map((c) => c.id);
@@ -4806,7 +4815,7 @@ function pintar(){
   const projetoNome=$('projeto').selectedOptions[0]?.textContent.replace(/ \([0-9. ,]+\)$/,'')||ctx.projeto;
   const contaBtn=botao([txt(projetoNome),ic('ChevronDown',14)],'Globe',projeto,'e-conta');
   const menu=botao([el('h1','',p.nome),ic(ed?'Pencil':'ChevronDown',21)],'',ed?identidade:gerenciar,'e-titulo');
-  menu.ariaLabel=ed?T('Editar nome e aparência','Edit name and appearance'):T('Meus painéis','My dashboards');
+  menu.ariaLabel=p.nome+': '+(ed?T('Editar nome e aparência','Edit name and appearance'):T('Meus painéis','My dashboards'));
   const qtd=FILTROS.filter(f=>$('f-'+f).value).length;
   const periodo=DEMO?txt([ic('CalendarDays'), T('Amostra de 30 dias','30-day sample')],'e-amostra-fixa'):botao($('dias').value==='p'?diaBR($('desde').value)+' – '+diaBR($('ate').value):$('dias').selectedOptions[0]?.textContent,'CalendarDays',recorte);
   const editarBtn=principal(T('Personalizar painel','Customize dashboard'),'SlidersHorizontal',()=>{editar();pintar();});
