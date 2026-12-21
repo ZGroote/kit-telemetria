@@ -238,6 +238,11 @@ assert.deepEqual(R.limpar(R.TIPOS.view, { entrada: 1 }), { entrada: 1 }, 'a marc
   assert.deepEqual(R.datasPeriodoCampanhas('2026-11-01T03:00:00Z', '2026-11-02T02:59:59.999Z', null), p, 'virada UTC ainda pertence ao dia local anterior');
   assert.throws(() => R.datasPeriodoCampanhas('2026-11-02', '2026-11-02', null), /periodo invalido/);
   assert.throws(() => R.datasPeriodoCampanhas(null, null, '401'), /periodo invalido/);
+  // auditoria R09: hoje sem gasto importado não entra no retorno; visitas, receita e gasto param ontem (dia de São Paulo)
+  const agora = new Date('2026-12-21T02:00:00Z');   // 20/12, 23h em São Paulo
+  assert.deepEqual(R.cortarHoje(R.datasPeriodoCampanhas(null, null, '32', agora), agora), { desde: '2026-11-19', ate: '2026-12-19', pedido_ate: '2026-12-20' });
+  assert.deepEqual(R.cortarHoje({ desde: '2026-12-01', ate: '2026-12-19' }, agora), { desde: '2026-12-01', ate: '2026-12-19' }, 'até ontem: igual');
+  assert.deepEqual(R.cortarHoje({ desde: '2026-12-20', ate: '2026-12-20' }, agora), { desde: '2026-12-20', ate: '2026-12-20' }, 'só hoje: fica');
   const cobertura = { estado: 'completa', desde: '2026-01-01', metas: true };
   const cams = [
     { id: 1, nome: 'Sem custo', canal: 'social', utm_campaign: null, proxy: null, inicio: '2026-01-01', fim: null },

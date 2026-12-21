@@ -55,6 +55,7 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 - [JS: `painel/index.html`] Meu painel mostra a definição de cada indicador (também em cartão renomeado) e avisa que os painéis ficam só no navegador.
 
 ### Corrigido
+- [funções] [JS: `painel/index.html`] Aba Campanhas: um período que inclui hoje para ontem. O gasto de hoje só chega amanhã, e a receita de hoje subia o retorno sem o custo dela (de 0,86 para 1,00 no ensaio). Visitas, receita e gasto param no mesmo dia, e o painel avisa (auditoria de 20/12, R09).
 - [servidor] Servidor próprio (`servidor/`): uma lista gravada vira o tipo da coluna (`text[]` ou `jsonb`), como no Supabase. Antes toda lista virava `text[]`, e salvar os passos do funil falhava.
 - [migração] A lista de projetos conta as visitas com a regra do relatório (sessão com página aberta). Uma sessão só com tempo, meta ou erro aparecia como 1 visita na lista e 0 no relatório (auditoria de 20/12, O04).
 - [migração] [funções] [JS: `painel/index.html`] Funil com passos declarados em Configurações → Opções técnicas (até 20, em ordem). Os passos eram deduzidos das etapas do período: se ninguém agendou (ou o site parou de mandar o último passo), ele sumia e "fizeram todos os passos" subia de 5 para 40; uma etapa de outro fluxo virava passo obrigatório e zerava o total. Com a lista, todos aparecem, mesmo com 0, e etapas de fora não entram; "chegaram ao fim" passa a ser fazer o último passo. Sem a lista, o funil continua deduzido e o painel avisa (auditoria de 20/12, F03 e F04).

@@ -2890,6 +2890,8 @@ function abaCampanhas(projeto, per, n, feitas) {
       .map(([t, title, en, titleEn]) => h('th', { className: 'n', title: T(title || '', titleEn || '') }, T(t, en)));
     const nota = h('p', { className: 'dica' },
       d.periodo ? T(`De ${diaBR(d.periodo.desde)} a ${diaBR(d.periodo.ate)} (dias de São Paulo). `, `From ${diaBR(d.periodo.desde)} to ${diaBR(d.periodo.ate)} (local dates). `) : '',
+      d.periodo?.pedido_ate ? T(`Hoje fica de fora: o gasto de hoje só chega amanhã, então visitas, receita e gasto param no mesmo dia. `,
+        `Today is left out: today's spend only arrives tomorrow, so visits, revenue and spend stop on the same day. `) : '',
       T('Visitas pela data em que entraram no site; contatos são as visitas que atingiram uma meta que conta como contato (não pessoas diferentes nem negócios fechados), contados até hoje. ', 'Visits are grouped by the date they arrived; contacts are visits that reached a goal counted as a contact (not unique people or closed deals), counted through today. '),
       T('Os filtros de página, fonte e aparelho não valem nesta aba. ', 'Page, source, and device filters do not apply on this tab. '),
       neg ? T(`Receita pelo ${nomeToque}${safra ? ', dos negócios dessas visitas fechados até hoje' : ', pela data do fechamento'}. "~" = base menor que 30.`, `Revenue by ${nomeToque}${safra ? ', for deals from these visits closed through today' : ', by close date'}. "~" = fewer than 30 observations.`)

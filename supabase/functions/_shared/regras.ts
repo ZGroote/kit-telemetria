@@ -299,6 +299,14 @@ export function datasPeriodoCampanhas(desde: unknown, ate: unknown, dias: unknow
   return { desde: inicioDia, ate: fimDia };
 }
 
+// O gasto de hoje só chega amanhã (a importação e a cobertura fecham ontem). Visitas, receita e gasto da aba Campanhas
+// param no mesmo último dia comparável; pedido_ate guarda o que foi pedido. Período só de hoje fica como está
+// (auditoria R09).
+export function cortarHoje(p: PeriodoCampanhas, agora = new Date()): PeriodoCampanhas & { pedido_ate?: string } {
+  const ontem = diaAnterior(dataSaoPaulo(agora));
+  return p.ate > ontem && p.desde <= ontem ? { desde: p.desde, ate: ontem, pedido_ate: p.ate } : p;
+}
+
 export type CodigoNegocio = { codigo: string; data: string };
 export type Negocio = {
   id: string; estagio: string; data: string | null; receita: number | null; referencia: number | null; motivo_perda: string | null;

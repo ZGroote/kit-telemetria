@@ -15,7 +15,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import { contasDoProjeto, importarAnuncios } from '../_shared/anuncios.ts';
 import { tabelaCampanhas } from '../_shared/campanhas.ts';
-import { ORIGEM_VALIDA, datasPeriodoCampanhas, enviarAlertas, erroEmIngles, lerConfig, lerNegocio, lerUtmCampanha, lerVisita, texto, urlValida, validarAtribuicao } from '../_shared/regras.ts';
+import { ORIGEM_VALIDA, cortarHoje, datasPeriodoCampanhas, enviarAlertas, erroEmIngles, lerConfig, lerNegocio, lerUtmCampanha, lerVisita, texto, urlValida, validarAtribuicao } from '../_shared/regras.ts';
 const ambiente = (k: string) => Deno.env.get(k);
 // O painel vê só se cada plataforma está ligada e o resumo da última vez: a conta e o token ficam nos segredos.
 const anunciosEstado = (projeto: string, e: Record<string, unknown> | null) => {
@@ -199,8 +199,8 @@ Deno.serve(async (req) => {
     if (!['ultimo', 'primeiro'].includes(toque)) return json({ erro: 'toque deve ser ultimo ou primeiro' }, 400);
     const projeto = q('projeto');
     if (!projeto) return json({ erro: 'falta projeto' }, 400);
-    let periodo: ReturnType<typeof datasPeriodoCampanhas>;
-    try { periodo = datasPeriodoCampanhas(q('desde'), q('ate'), q('dias')); }
+    let periodo: ReturnType<typeof cortarHoje>;
+    try { periodo = cortarHoje(datasPeriodoCampanhas(q('desde'), q('ate'), q('dias'))); }
     catch { return json({ erro: 'período inválido (use dias de 1 a 400 ou desde/ate ISO, com ate exclusivo)' }, 400); }
     // uma leitura só (campanhas_com_cobertura): cadastro, métricas, investimento e cobertura do gasto do mesmo retrato
     // do banco; a coleta usa a mesma função (_shared/campanhas.ts)

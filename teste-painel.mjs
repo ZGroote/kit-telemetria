@@ -1327,6 +1327,7 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   // API simulada: tabela, total, rateado, "—" para null, XSS e período selecionado
   const t = await abrir();
   t.definirCampanhas({
+    periodo: { desde: '2026-11-21', ate: '2026-12-19', pedido_ate: '2026-12-20' },   // servidor cortou hoje (auditoria R09)
     cobertura: { estado: 'completa', desde: '2026-01-01', metas: true },
     contatos_configurados: true,
     campanhas: [
@@ -1351,6 +1352,7 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   assert.equal(await sec.locator('.aviso').count(), 0, 'cobertura completa e configurada: nenhum aviso de pendência');
   assert.ok((await sec.textContent()).includes(
     'Visitas pela data em que entraram no site') && (await sec.textContent()).includes('Os filtros de página, fonte e aparelho não valem nesta aba'), 'nota discreta sempre visível');
+  assert.match(await sec.textContent(), /De 21\/11\/2026 a 19\/12\/2026 \(dias de São Paulo\). Hoje fica de fora: o gasto de hoje só chega amanhã/);
   assert.equal(await sec.locator('table.camp-tab tbody tr').count(), 3);
 
   // Linha 1: nome, encerrada, canal + meio físico, investimento rateado com explicação, métricas
