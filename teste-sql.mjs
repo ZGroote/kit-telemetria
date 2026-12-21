@@ -1079,6 +1079,9 @@ for (const t of tabelas) for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4
   const meta = (await um(`select relatorio_periodo('reenvio', now() - interval '1 day', now()) r`)).r.goals[0];
   assert.deepEqual([meta.vezes, +meta.valor], [4, 500], 'abc 1 vez + def + 2 sem código');
 }
+// O relatório liga listas inteiras: com nested loop, o dobro de visitas leva o quádruplo do tempo (20261230). Uma migração
+// que copie a função sem o "set enable_nestloop = off" passaria nos outros testes e só apareceria com volume.
+assert.ok((await um(`select proconfig from pg_proc where proname = 'relatorio_periodo'`)).proconfig.includes('enable_nestloop=off'), 'relatorio_periodo sem nested loop');
 // RM-02: recibo das conversões: a mesma conversão só é reservada uma vez por plataforma; o painel lê o resumo
 {
   const res = async (chave, plataforma) => (await um(`select conversao_reservar('reenvio', $1, $2) r`, [chave, plataforma])).r;

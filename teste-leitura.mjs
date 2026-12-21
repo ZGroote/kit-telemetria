@@ -8,7 +8,7 @@
 // completo de antes (sem o parâmetro), filtros seletivos e um ano. Para cada um: tempo até a resposta começar
 // (consulta) e até o fim (transmissão), mediana e p95, e o tamanho. Depois, pedidos ao mesmo tempo (iguais e
 // misturados), os planos das consultas de base e o custo de gravar eventos com os índices de hoje.
-// ponytail: ainda sem limite de regressão; os números servem de base reproduzível (mesma máquina do CI, mesmo volume)
+// Limite de regressão largo: um pedido acima de 60 s derruba o teste (o normal é até ~4 s). Os números servem de base reproduzível (mesma máquina do CI, mesmo volume)
 // para decidir índice, pré-agregação ou partição com medida na mão, não antes.
 // O tempo de desenho do painel fica fora (é medido à parte no navegador, não aqui).
 import assert from 'node:assert/strict';
@@ -56,7 +56,7 @@ const carga = Math.round((performance.now() - t0Carga) / 1000);
 
 const pedir = async (q) => {
   const t0 = performance.now();
-  const r = await fetch(`${TEL_URL}/functions/v1/relatorio?${q}`, { headers: { 'x-chave': TEL_CHAVE } });
+  const r = await fetch(`${TEL_URL}/functions/v1/relatorio?${q}`, { headers: { 'x-chave': TEL_CHAVE }, signal: AbortSignal.timeout(60_000) });
   const t1 = performance.now(), corpo = await r.text(), t2 = performance.now();
   assert.equal(r.status, 200, corpo.slice(0, 200));
   return { consulta: t1 - t0, total: t2 - t0, kb: corpo.length / 1024, json: JSON.parse(corpo) };
