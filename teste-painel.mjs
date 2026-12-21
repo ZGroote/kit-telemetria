@@ -426,7 +426,11 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
 {
   const c = await navegador.newContext({ locale: 'pt-BR', viewport: { width: 390, height: 844 } });
   const pg = await c.newPage();
+  // relógio fixo no caso mais longo (período terminando hoje: "hoje parcial, até HH:MM"); antes, o resultado dependia
+  // da hora em que o teste rodava
+  await pg.clock.setFixedTime(new Date('2026-12-21T00:20:00Z'));
   await pg.goto(PAINEL + '?demo'); await pg.waitForTimeout(300);
+  assert.match(await pg.locator('.destaque-datas').textContent(), /hoje parcial, até/);
   const altura = await pg.evaluate(() => document.documentElement.scrollHeight);
   // destaque, números, gráfico, 3 pontos de atenção, 5 fontes e metas, com corpo de 16 px, mais "Quem volta" (~420 px,
   // a demonstração liga "reconhece quem volta"; sem isso o bloco não existe): menos de 4,8 telas. No Linux do CI a
@@ -513,7 +517,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.equal(pedidosCamp, 1, 'a Essencial consulta as campanhas uma vez');
   // UX-07: destaque no topo com o indicador escolhido, datas escritas e a ação recomendada (o ponto mais grave)
   const dest = t.pg.locator('section.destaque');
-  assert.match(await dest.locator('.destaque-datas').textContent(), /\d\d\/\d\d.* contra \d\d\/\d\d.*(hoje ainda parcial|dias encerrados)/);
+  assert.match(await dest.locator('.destaque-datas').textContent(), /\d\d\/\d\d.* contra \d\d\/\d\d.*(hoje parcial, até \d\d:\d\d|dias encerrados)/);
   assert.equal(await dest.locator('select').inputValue(), 'conversoes', 'com metas, o padrão é conversões');
   await dest.locator('select').selectOption('visitas');
   assert.match(await dest.locator('.destaque-numero').textContent(), /Visitas \(sessões\)/);

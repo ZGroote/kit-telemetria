@@ -1761,8 +1761,8 @@ async function carregar() {
     const intervalo = (x, y) => meiaNoite(x) && meiaNoite(y) ? `${quando(x)}–${quando(y - 1)}` : `${quando(x, true)} – ${quando(y, true)}`;
     const hojeParcial = d1 > Date.now() - 6e4 || diaLocal(d1 - 1) === diaLocal(Date.now());
     const datas = h('p', { className: 'dica destaque-datas' }, !(dur > 0) ? '' : T(
-      `${intervalo(d0, Math.min(d1, Date.now()))} contra ${intervalo(d0 - dur, d0)}${hojeParcial ? ` · hoje ainda parcial (até ${quando(Math.min(d1, Date.now()), true).slice(-5)}); os dias anteriores estão encerrados` : ' · dias encerrados'}.`,
-      `${intervalo(d0, Math.min(d1, Date.now()))} versus ${intervalo(d0 - dur, d0)}${hojeParcial ? ` · today is still partial (until ${quando(Math.min(d1, Date.now()), true).slice(-5)}); earlier days are closed` : ' · closed days'}.`));
+      `${intervalo(d0, Math.min(d1, Date.now()))} contra ${intervalo(d0 - dur, d0)}${hojeParcial ? ` · hoje parcial, até ${quando(Math.min(d1, Date.now()), true).slice(-5)}` : ' · dias encerrados'}.`,
+      `${intervalo(d0, Math.min(d1, Date.now()))} versus ${intervalo(d0 - dur, d0)}${hojeParcial ? ` · today partial, until ${quando(Math.min(d1, Date.now()), true).slice(-5)}` : ' · closed days'}.`));
     const caixa = h('div', { className: 'destaque-numero' });
     const pintar = () => { const item = numerosResumo.find(([id]) => id === atual); caixa.replaceChildren(item[2]()); };
     const escolha = h('select', { onchange: (e) => { atual = e.target.value; gravar(chaveP, atual); pintar(); } },
