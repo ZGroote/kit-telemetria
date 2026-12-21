@@ -251,6 +251,7 @@ body{--paisagem:radial-gradient(140% 95% at 72% 100%,#ff8a4c 0%,#e2541c 13%,#7a2
 .e-marca,.e-atalhos.e-flex{display:none}
 .e-demo{color:var(--cor);display:block;margin:10px 0;font-size:14px}
 body.e-ativo{--bg:#f3f5fa;--tx:#161d31;--mut:#596478;--card:#fff;--linha:#e1e5ee;--grade:#eff1f6;--destaque:#ff7849;--ac:var(--destaque);--violeta:#9372f3;--verde:#13ad92;--azul:#528df3;--sobre:#111;--gap:17px;--pad:22px;--mx:max(4vw,(100vw - 1420px)/2);--noite:#0a1226;--foto:var(--paisagem);--sombra:0 2px 5px #16234a04,0 7px 25px -16px #0a143023;--linha-clara:#ffffff35;--realce:#ae3f1c;--ld:#173767;--claro:#e9edfa;font-family:var(--fonte),sans-serif;font-size:14px;background:var(--bg);color:var(--tx);letter-spacing:-.012em;color-scheme:light}
+body.e-ativo{--c1:#2a78d6;--c2:#d9541e;--c3:#16916a;--c4:#b07800;--c5:#d0568f}body.e-ativo.e-escuro{--c1:#3987e5;--c2:#d95926;--c3:#199e70;--c4:#c98500;--c5:#d55181}
 body.e-ativo[data-estilo=mata]{--noite:#0c302a;--bg:#f2f6f4;--foto:repeating-radial-gradient(ellipse at 90% 0%,#bdf39022 0 1px,transparent 2px 13px),linear-gradient(112deg,#09251e 16%,#1a5a48 70%,#98bc5f);--ld:#116652}
 body.e-ativo[data-estilo=tinta]{--noite:#11294c;--foto:linear-gradient(135deg,#122646 20%,#23539e 86%,#669ced)}
 body.e-ativo[data-estilo=noite]{--noite:#17112d;--foto:radial-gradient(ellipse at 72% 90%,#b670bc,transparent 45%),linear-gradient(120deg,#15112b 10%,#392369 70%,#18112c);--ld:#4f3788}
@@ -345,7 +346,20 @@ b.e-valor{display:block;font-size:clamp(24px,12cqi,36px);line-height:1.1;font-we
 .e-trilho i{display:block;background:var(--ac);border-radius:4px;height:inherit}
 .e-donut{display:flex;align-items:center;justify-content:space-around;gap:22px;flex-wrap:wrap;margin:24px 0}
 .e-leg{flex:1 1 125px;gap:16px;font-size:13px}
-.e-bolinha{width:9px;height:9px;border-radius:4px}
+.e-bolinha{width:9px;height:9px;border-radius:4px;flex:none}
+.e-leg .e-flex{min-width:0;flex-wrap:nowrap}
+.e-nuvem{padding:12px 14px 24px 46px}
+.e-plano{position:relative;height:190px}
+.e-guia,.e-media{position:absolute;left:0;right:0;border-top:1px dashed var(--linha);font-style:normal}
+.e-media{border-top:1.5px dashed var(--mut)}
+.e-guia span{position:absolute;right:100%;margin-right:8px;transform:translateY(-50%);font-size:11px;color:var(--mut);white-space:nowrap}
+.e-eixo-x{white-space:nowrap;position:absolute;top:100%;margin-top:6px;transform:translateX(-50%);font-size:11px;color:var(--mut)}
+.e-ponto{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;background:var(--card);border:2px solid var(--ac);color:var(--tx);font-size:11px;font-weight:650;font-variant-numeric:tabular-nums}
+.e-plano .e-ponto{position:absolute;transform:translate(-50%,50%);box-shadow:0 0 0 2px var(--card)}.e-plano .e-ponto:hover{z-index:1}
+.e-pouco{border-style:dotted;border-color:var(--mut)}
+.e-pontos{list-style:none;margin:0;padding:0;display:grid;gap:10px;font-size:13px}.e-pontos li{display:flex;align-items:center;gap:9px}.e-pontos strong{margin-left:auto;font-weight:610;white-space:nowrap;font-variant-numeric:tabular-nums}
+.e-card .tabela{max-height:none}.e-card .tabela td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:7.5em}
+.e-colunas{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:9px 16px}.e-colunas legend{font-size:13px;font-weight:580;margin-bottom:8px;padding:0}
 .e-dinheiro{background:radial-gradient(ellipse 90% 90% at 110% 0%,#ffffff17,transparent),linear-gradient(140deg,var(--noite) 18%,var(--ld));border-color:var(--noite);color:#fff;--mut:#cdd7eb;--linha:#ffffff2b;--grade:#ffffff1b}
 .e-dinheiro b.e-valor{margin-top:13px;font-size:clamp(25px,10cqi,40px)}
 .e-resumo .e-linha{font-size:13px;border-top:1px solid var(--linha);padding:12px 0}
@@ -581,6 +595,8 @@ function nomeRecorte(rec, perTopo, topo, nome = (f, v) => v) {
   return [...['caminho', 'fonte', 'disp'].map((f) => { const v = rec[f] ?? topo[f]; return v ? nome(f, v) : rec[f] === '' && topo[f] ? sem[f] : ''; }),
     rec.dias ? dias[rec.dias] || T(`últimos ${rec.dias} dias`, `last ${rec.dias} days`) : perTopo].filter(Boolean).join(' · ');
 }
+// Topo de eixo redondo, logo acima do maior valor: 3100 → 4000, 5,7 → 6
+function tetoEixo(v) { const b = 10 ** Math.floor(Math.log10(v > 0 ? v : 1)); return +([1, 1.5, 2, 3, 4, 5, 6, 8, 10].find((k) => k * b >= v * 0.999999) * b).toPrecision(3); }
 // Menu do site (ED-07): { inicial, ordem, ocultas } do que estiver salvo. Tela que não existe mais sai; tela nova entra
 // ao lado da vizinha do padrão. A inicial nunca fica escondida, então o menu nunca fica vazio.
 function lerMenu(bruto, ids) {
@@ -4180,21 +4196,24 @@ $('sair').onclick = () => {
 
 // Meu painel: editor de layouts sobre o mesmo relatório. Um layout é uma lista de cartões validada, nunca código.
 // ---- Meu painel (Estudio) ----
+const baixarCSV = exportar;   // no Estudio, exportar() é o do layout
 const Estudio = (() => {
-const icones = {"LayoutDashboard":[["rect",{"width":"7","height":"9","x":"3","y":"3","rx":"1"}],["rect",{"width":"7","height":"5","x":"14","y":"3","rx":"1"}],["rect",{"width":"7","height":"9","x":"14","y":"12","rx":"1"}],["rect",{"width":"7","height":"5","x":"3","y":"16","rx":"1"}]],"Filter":[["path",{"d":"M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"}]],"Funnel":[["path",{"d":"M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"}]],"UsersRound":[["path",{"d":"M18 21a8 8 0 0 0-16 0"}],["circle",{"cx":"10","cy":"8","r":"5"}],["path",{"d":"M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"}]],"Activity":[["path",{"d":"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"}]],"FileUp":[["path",{"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],["path",{"d":"M14 2v5a1 1 0 0 0 1 1h5"}],["path",{"d":"M12 12v6"}],["path",{"d":"m15 15-3-3-3 3"}]],"Settings":[["path",{"d":"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"}],["circle",{"cx":"12","cy":"12","r":"3"}]],"CircleHelp":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"}],["path",{"d":"M12 17h.01"}]],"ChevronDown":[["path",{"d":"m6 9 6 6 6-6"}]],"ChevronRight":[["path",{"d":"m9 18 6-6-6-6"}]],"ChevronLeft":[["path",{"d":"m15 18-6-6 6-6"}]],"ChevronUp":[["path",{"d":"m18 15-6-6-6 6"}]],"Bell":[["path",{"d":"M10.268 21a2 2 0 0 0 3.464 0"}],["path",{"d":"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"}]],"CalendarDays":[["path",{"d":"M8 2v4"}],["path",{"d":"M16 2v4"}],["rect",{"width":"18","height":"18","x":"3","y":"4","rx":"2"}],["path",{"d":"M3 10h18"}],["path",{"d":"M8 14h.01"}],["path",{"d":"M12 14h.01"}],["path",{"d":"M16 14h.01"}],["path",{"d":"M8 18h.01"}],["path",{"d":"M12 18h.01"}],["path",{"d":"M16 18h.01"}]],"SlidersHorizontal":[["path",{"d":"M10 5H3"}],["path",{"d":"M12 19H3"}],["path",{"d":"M14 3v4"}],["path",{"d":"M16 17v4"}],["path",{"d":"M21 12h-9"}],["path",{"d":"M21 19h-5"}],["path",{"d":"M21 5h-7"}],["path",{"d":"M8 10v4"}],["path",{"d":"M8 12H3"}]],"Download":[["path",{"d":"M12 15V3"}],["path",{"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}],["path",{"d":"m7 10 5 5 5-5"}]],"Eye":[["path",{"d":"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"}],["circle",{"cx":"12","cy":"12","r":"3"}]],"MousePointerClick":[["path",{"d":"M14 4.1 12 6"}],["path",{"d":"m5.1 8-2.9-.8"}],["path",{"d":"m6 12-1.9 2"}],["path",{"d":"M7.2 2.2 8 5.1"}],["path",{"d":"M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"}]],"Timer":[["line",{"x1":"10","x2":"14","y1":"2","y2":"2"}],["line",{"x1":"12","x2":"15","y1":"14","y2":"11"}],["circle",{"cx":"12","cy":"14","r":"8"}]],"Target":[["circle",{"cx":"12","cy":"12","r":"10"}],["circle",{"cx":"12","cy":"12","r":"6"}],["circle",{"cx":"12","cy":"12","r":"2"}]],"Percent":[["line",{"x1":"19","x2":"5","y1":"5","y2":"19"}],["circle",{"cx":"6.5","cy":"6.5","r":"2.5"}],["circle",{"cx":"17.5","cy":"17.5","r":"2.5"}]],"TrendingUp":[["path",{"d":"M16 7h6v6"}],["path",{"d":"m22 7-8.5 8.5-5-5L2 17"}]],"TrendingDown":[["path",{"d":"M16 17h6v-6"}],["path",{"d":"m22 17-8.5-8.5-5 5L2 7"}]],"TriangleAlert":[["path",{"d":"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"}],["path",{"d":"M12 9v4"}],["path",{"d":"M12 17h.01"}]],"CircleAlert":[["circle",{"cx":"12","cy":"12","r":"10"}],["line",{"x1":"12","x2":"12","y1":"8","y2":"12"}],["line",{"x1":"12","x2":"12.01","y1":"16","y2":"16"}]],"Smartphone":[["rect",{"width":"14","height":"20","x":"5","y":"2","rx":"2","ry":"2"}],["path",{"d":"M12 18h.01"}]],"Monitor":[["rect",{"width":"20","height":"14","x":"2","y":"3","rx":"2"}],["line",{"x1":"8","x2":"16","y1":"21","y2":"21"}],["line",{"x1":"12","x2":"12","y1":"17","y2":"21"}]],"Tablet":[["rect",{"width":"16","height":"20","x":"4","y":"2","rx":"2","ry":"2"}],["line",{"x1":"12","x2":"12.01","y1":"18","y2":"18"}]],"Globe":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"}],["path",{"d":"M2 12h20"}]],"Search":[["path",{"d":"m21 21-4.34-4.34"}],["circle",{"cx":"11","cy":"11","r":"8"}]],"X":[["path",{"d":"M18 6 6 18"}],["path",{"d":"m6 6 12 12"}]],"Check":[["path",{"d":"M20 6 9 17l-5-5"}]],"ShieldCheck":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{"d":"m9 12 2 2 4-4"}]],"CircleCheck":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"m9 12 2 2 4-4"}]],"RefreshCw":[["path",{"d":"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"}],["path",{"d":"M21 3v5h-5"}],["path",{"d":"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"}],["path",{"d":"M8 16H3v5"}]],"Ellipsis":[["circle",{"cx":"12","cy":"12","r":"1"}],["circle",{"cx":"19","cy":"12","r":"1"}],["circle",{"cx":"5","cy":"12","r":"1"}]],"Sun":[["circle",{"cx":"12","cy":"12","r":"4"}],["path",{"d":"M12 2v2"}],["path",{"d":"M12 20v2"}],["path",{"d":"m4.93 4.93 1.41 1.41"}],["path",{"d":"m17.66 17.66 1.41 1.41"}],["path",{"d":"M2 12h2"}],["path",{"d":"M20 12h2"}],["path",{"d":"m6.34 17.66-1.41 1.41"}],["path",{"d":"m19.07 4.93-1.41 1.41"}]],"Moon":[["path",{"d":"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"}]],"Zap":[["path",{"d":"M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"}]],"Copy":[["rect",{"width":"14","height":"14","x":"8","y":"8","rx":"2","ry":"2"}],["path",{"d":"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"}]],"Plus":[["path",{"d":"M5 12h14"}],["path",{"d":"M12 5v14"}]],"Pencil":[["path",{"d":"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"}],["path",{"d":"m15 5 4 4"}]],"FileText":[["path",{"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],["path",{"d":"M14 2v5a1 1 0 0 0 1 1h5"}],["path",{"d":"M10 9H8"}],["path",{"d":"M16 13H8"}],["path",{"d":"M16 17H8"}]],"UploadCloud":[["path",{"d":"M12 13v8"}],["path",{"d":"M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"}],["path",{"d":"m8 17 4-4 4 4"}]],"ArrowUpDown":[["path",{"d":"m21 16-4 4-4-4"}],["path",{"d":"M17 20V4"}],["path",{"d":"m3 8 4-4 4 4"}],["path",{"d":"M7 4v16"}]],"Info":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 16v-4"}],["path",{"d":"M12 8h.01"}]],"LayoutGrid":[["rect",{"width":"7","height":"7","x":"3","y":"3","rx":"1"}],["rect",{"width":"7","height":"7","x":"14","y":"3","rx":"1"}],["rect",{"width":"7","height":"7","x":"14","y":"14","rx":"1"}],["rect",{"width":"7","height":"7","x":"3","y":"14","rx":"1"}]],"ShoppingBag":[["path",{"d":"M16 10a4 4 0 0 1-8 0"}],["path",{"d":"M3.103 6.034h17.794"}],["path",{"d":"M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z"}]],"Wallet":[["path",{"d":"M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"}],["path",{"d":"M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"}]],"ChartColumn":[["path",{"d":"M3 3v16a2 2 0 0 0 2 2h16"}],["path",{"d":"M18 17V9"}],["path",{"d":"M13 17V5"}],["path",{"d":"M8 17v-3"}]],"ChartSpline":[["path",{"d":"M3 3v16a2 2 0 0 0 2 2h16"}],["path",{"d":"M7 16c.5-2 1.5-7 4-7 2 0 2 3 4 3 2.5 0 4.5-5 5-7"}]],"ChartLine":[["path",{"d":"M3 3v16a2 2 0 0 0 2 2h16"}],["path",{"d":"m19 9-5 5-4-4-3 3"}]],"ChartBar":[["path",{"d":"M3 3v16a2 2 0 0 0 2 2h16"}],["path",{"d":"M7 16h8"}],["path",{"d":"M7 11h12"}],["path",{"d":"M7 6h3"}]],"ChartPie":[["path",{"d":"M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z"}],["path",{"d":"M21.21 15.89A10 10 0 1 1 8 2.83"}]],"Trash2":[["path",{"d":"M10 11v6"}],["path",{"d":"M14 11v6"}],["path",{"d":"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"}],["path",{"d":"M3 6h18"}],["path",{"d":"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"}]],"ExternalLink":[["path",{"d":"M15 3h6v6"}],["path",{"d":"M10 14 21 3"}],["path",{"d":"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"}]],"Menu":[["path",{"d":"M4 5h16"}],["path",{"d":"M4 12h16"}],["path",{"d":"M4 19h16"}]],"Printer":[["path",{"d":"M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"}],["path",{"d":"M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"}],["rect",{"x":"6","y":"14","width":"12","height":"8","rx":"1"}]],"Gauge":[["path",{"d":"m12 14 4-4"}],["path",{"d":"M3.34 19a10 10 0 1 1 17.32 0"}]],"MessageCircle":[["path",{"d":"M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"}]],"Clock":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 6v6l4 2"}]],"Database":[["ellipse",{"cx":"12","cy":"5","rx":"9","ry":"3"}],["path",{"d":"M3 5V19A9 3 0 0 0 21 19V5"}],["path",{"d":"M3 12A9 3 0 0 0 21 12"}]],"FolderOpen":[["path",{"d":"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"}]],"Building2":[["path",{"d":"M10 12h4"}],["path",{"d":"M10 8h4"}],["path",{"d":"M14 21v-3a2 2 0 0 0-4 0v3"}],["path",{"d":"M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2"}],["path",{"d":"M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"}]],"Workflow":[["rect",{"width":"8","height":"8","x":"3","y":"3","rx":"2"}],["path",{"d":"M7 11v4a2 2 0 0 0 2 2h4"}],["rect",{"width":"8","height":"8","x":"13","y":"13","rx":"2"}]],"BookOpen":[["path",{"d":"M12 7v14"}],["path",{"d":"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"}]],"Palette":[["path",{"d":"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"}],["circle",{"cx":"13.5","cy":"6.5","r":".5","fill":"currentColor"}],["circle",{"cx":"17.5","cy":"10.5","r":".5","fill":"currentColor"}],["circle",{"cx":"6.5","cy":"12.5","r":".5","fill":"currentColor"}],["circle",{"cx":"8.5","cy":"7.5","r":".5","fill":"currentColor"}]],"HeartPulse":[["path",{"d":"M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"}],["path",{"d":"M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"}]],"BadgeDollarSign":[["path",{"d":"M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"}],["path",{"d":"M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"}],["path",{"d":"M12 18V6"}]],"CircleGauge":[["path",{"d":"M15.6 2.7a10 10 0 1 0 5.7 5.7"}],["circle",{"cx":"12","cy":"12","r":"2"}],["path",{"d":"M13.4 10.6 19 5"}]],"Layers3":[["path",{"d":"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"}],["path",{"d":"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"}],["path",{"d":"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"}]],"KeyRound":[["path",{"d":"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"}],["circle",{"cx":"16.5","cy":"7.5","r":".5","fill":"currentColor"}]],"CirclePlus":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M8 12h8"}],["path",{"d":"M12 8v8"}]],"Radio":[["path",{"d":"M16.247 7.761a6 6 0 0 1 0 8.478"}],["path",{"d":"M19.075 4.933a10 10 0 0 1 0 14.134"}],["path",{"d":"M4.925 19.067a10 10 0 0 1 0-14.134"}],["path",{"d":"M7.753 16.239a6 6 0 0 1 0-8.478"}],["circle",{"cx":"12","cy":"12","r":"2"}]],"BriefcaseBusiness":[["path",{"d":"M12 12h.01"}],["path",{"d":"M16 6V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"}],["path",{"d":"M22 13a18.15 18.15 0 0 1-20 0"}],["rect",{"width":"20","height":"14","x":"2","y":"6","rx":"2"}]],"UserRound":[["circle",{"cx":"12","cy":"8","r":"5"}],["path",{"d":"M20 21a8 8 0 0 0-16 0"}]],"ArrowDownUp":[["path",{"d":"m3 16 4 4 4-4"}],["path",{"d":"M7 20V4"}],["path",{"d":"m21 8-4-4-4 4"}],["path",{"d":"M17 4v16"}]]};
+const icones = {"Table":[["path",{"d":"M12 3v18"}],["rect",{"width":"18","height":"18","x":"3","y":"3","rx":"2"}],["path",{"d":"M3 9h18"}],["path",{"d":"M3 15h18"}]],"LayoutDashboard":[["rect",{"width":"7","height":"9","x":"3","y":"3","rx":"1"}],["rect",{"width":"7","height":"5","x":"14","y":"3","rx":"1"}],["rect",{"width":"7","height":"9","x":"14","y":"12","rx":"1"}],["rect",{"width":"7","height":"5","x":"3","y":"16","rx":"1"}]],"Filter":[["path",{"d":"M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"}]],"Funnel":[["path",{"d":"M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"}]],"UsersRound":[["path",{"d":"M18 21a8 8 0 0 0-16 0"}],["circle",{"cx":"10","cy":"8","r":"5"}],["path",{"d":"M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"}]],"Activity":[["path",{"d":"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"}]],"FileUp":[["path",{"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],["path",{"d":"M14 2v5a1 1 0 0 0 1 1h5"}],["path",{"d":"M12 12v6"}],["path",{"d":"m15 15-3-3-3 3"}]],"Settings":[["path",{"d":"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"}],["circle",{"cx":"12","cy":"12","r":"3"}]],"CircleHelp":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"}],["path",{"d":"M12 17h.01"}]],"ChevronDown":[["path",{"d":"m6 9 6 6 6-6"}]],"ChevronRight":[["path",{"d":"m9 18 6-6-6-6"}]],"ChevronLeft":[["path",{"d":"m15 18-6-6 6-6"}]],"ChevronUp":[["path",{"d":"m18 15-6-6-6 6"}]],"Bell":[["path",{"d":"M10.268 21a2 2 0 0 0 3.464 0"}],["path",{"d":"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"}]],"CalendarDays":[["path",{"d":"M8 2v4"}],["path",{"d":"M16 2v4"}],["rect",{"width":"18","height":"18","x":"3","y":"4","rx":"2"}],["path",{"d":"M3 10h18"}],["path",{"d":"M8 14h.01"}],["path",{"d":"M12 14h.01"}],["path",{"d":"M16 14h.01"}],["path",{"d":"M8 18h.01"}],["path",{"d":"M12 18h.01"}],["path",{"d":"M16 18h.01"}]],"SlidersHorizontal":[["path",{"d":"M10 5H3"}],["path",{"d":"M12 19H3"}],["path",{"d":"M14 3v4"}],["path",{"d":"M16 17v4"}],["path",{"d":"M21 12h-9"}],["path",{"d":"M21 19h-5"}],["path",{"d":"M21 5h-7"}],["path",{"d":"M8 10v4"}],["path",{"d":"M8 12H3"}]],"Download":[["path",{"d":"M12 15V3"}],["path",{"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}],["path",{"d":"m7 10 5 5 5-5"}]],"Eye":[["path",{"d":"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"}],["circle",{"cx":"12","cy":"12","r":"3"}]],"MousePointerClick":[["path",{"d":"M14 4.1 12 6"}],["path",{"d":"m5.1 8-2.9-.8"}],["path",{"d":"m6 12-1.9 2"}],["path",{"d":"M7.2 2.2 8 5.1"}],["path",{"d":"M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"}]],"Timer":[["line",{"x1":"10","x2":"14","y1":"2","y2":"2"}],["line",{"x1":"12","x2":"15","y1":"14","y2":"11"}],["circle",{"cx":"12","cy":"14","r":"8"}]],"Target":[["circle",{"cx":"12","cy":"12","r":"10"}],["circle",{"cx":"12","cy":"12","r":"6"}],["circle",{"cx":"12","cy":"12","r":"2"}]],"Percent":[["line",{"x1":"19","x2":"5","y1":"5","y2":"19"}],["circle",{"cx":"6.5","cy":"6.5","r":"2.5"}],["circle",{"cx":"17.5","cy":"17.5","r":"2.5"}]],"TrendingUp":[["path",{"d":"M16 7h6v6"}],["path",{"d":"m22 7-8.5 8.5-5-5L2 17"}]],"TrendingDown":[["path",{"d":"M16 17h6v-6"}],["path",{"d":"m22 17-8.5-8.5-5 5L2 7"}]],"TriangleAlert":[["path",{"d":"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"}],["path",{"d":"M12 9v4"}],["path",{"d":"M12 17h.01"}]],"CircleAlert":[["circle",{"cx":"12","cy":"12","r":"10"}],["line",{"x1":"12","x2":"12","y1":"8","y2":"12"}],["line",{"x1":"12","x2":"12.01","y1":"16","y2":"16"}]],"Smartphone":[["rect",{"width":"14","height":"20","x":"5","y":"2","rx":"2","ry":"2"}],["path",{"d":"M12 18h.01"}]],"Monitor":[["rect",{"width":"20","height":"14","x":"2","y":"3","rx":"2"}],["line",{"x1":"8","x2":"16","y1":"21","y2":"21"}],["line",{"x1":"12","x2":"12","y1":"17","y2":"21"}]],"Tablet":[["rect",{"width":"16","height":"20","x":"4","y":"2","rx":"2","ry":"2"}],["line",{"x1":"12","x2":"12.01","y1":"18","y2":"18"}]],"Globe":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"}],["path",{"d":"M2 12h20"}]],"Search":[["path",{"d":"m21 21-4.34-4.34"}],["circle",{"cx":"11","cy":"11","r":"8"}]],"X":[["path",{"d":"M18 6 6 18"}],["path",{"d":"m6 6 12 12"}]],"Check":[["path",{"d":"M20 6 9 17l-5-5"}]],"ShieldCheck":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{"d":"m9 12 2 2 4-4"}]],"CircleCheck":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"m9 12 2 2 4-4"}]],"RefreshCw":[["path",{"d":"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"}],["path",{"d":"M21 3v5h-5"}],["path",{"d":"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"}],["path",{"d":"M8 16H3v5"}]],"Ellipsis":[["circle",{"cx":"12","cy":"12","r":"1"}],["circle",{"cx":"19","cy":"12","r":"1"}],["circle",{"cx":"5","cy":"12","r":"1"}]],"Sun":[["circle",{"cx":"12","cy":"12","r":"4"}],["path",{"d":"M12 2v2"}],["path",{"d":"M12 20v2"}],["path",{"d":"m4.93 4.93 1.41 1.41"}],["path",{"d":"m17.66 17.66 1.41 1.41"}],["path",{"d":"M2 12h2"}],["path",{"d":"M20 12h2"}],["path",{"d":"m6.34 17.66-1.41 1.41"}],["path",{"d":"m19.07 4.93-1.41 1.41"}]],"Moon":[["path",{"d":"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"}]],"Zap":[["path",{"d":"M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"}]],"Copy":[["rect",{"width":"14","height":"14","x":"8","y":"8","rx":"2","ry":"2"}],["path",{"d":"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"}]],"Plus":[["path",{"d":"M5 12h14"}],["path",{"d":"M12 5v14"}]],"Pencil":[["path",{"d":"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"}],["path",{"d":"m15 5 4 4"}]],"FileText":[["path",{"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],["path",{"d":"M14 2v5a1 1 0 0 0 1 1h5"}],["path",{"d":"M10 9H8"}],["path",{"d":"M16 13H8"}],["path",{"d":"M16 17H8"}]],"UploadCloud":[["path",{"d":"M12 13v8"}],["path",{"d":"M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"}],["path",{"d":"m8 17 4-4 4 4"}]],"ArrowUpDown":[["path",{"d":"m21 16-4 4-4-4"}],["path",{"d":"M17 20V4"}],["path",{"d":"m3 8 4-4 4 4"}],["path",{"d":"M7 4v16"}]],"Info":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 16v-4"}],["path",{"d":"M12 8h.01"}]],"LayoutGrid":[["rect",{"width":"7","height":"7","x":"3","y":"3","rx":"1"}],["rect",{"width":"7","height":"7","x":"14","y":"3","rx":"1"}],["rect",{"width":"7","height":"7","x":"14","y":"14","rx":"1"}],["rect",{"width":"7","height":"7","x":"3","y":"14","rx":"1"}]],"ShoppingBag":[["path",{"d":"M16 10a4 4 0 0 1-8 0"}],["path",{"d":"M3.103 6.034h17.794"}],["path",{"d":"M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z"}]],"Wallet":[["path",{"d":"M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"}],["path",{"d":"M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"}]],"ChartColumn":[["path",{"d":"M3 3v16a2 2 0 0 0 2 2h16"}],["path",{"d":"M18 17V9"}],["path",{"d":"M13 17V5"}],["path",{"d":"M8 17v-3"}]],"ChartSpline":[["path",{"d":"M3 3v16a2 2 0 0 0 2 2h16"}],["path",{"d":"M7 16c.5-2 1.5-7 4-7 2 0 2 3 4 3 2.5 0 4.5-5 5-7"}]],"ChartLine":[["path",{"d":"M3 3v16a2 2 0 0 0 2 2h16"}],["path",{"d":"m19 9-5 5-4-4-3 3"}]],"ChartBar":[["path",{"d":"M3 3v16a2 2 0 0 0 2 2h16"}],["path",{"d":"M7 16h8"}],["path",{"d":"M7 11h12"}],["path",{"d":"M7 6h3"}]],"ChartPie":[["path",{"d":"M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z"}],["path",{"d":"M21.21 15.89A10 10 0 1 1 8 2.83"}]],"Trash2":[["path",{"d":"M10 11v6"}],["path",{"d":"M14 11v6"}],["path",{"d":"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"}],["path",{"d":"M3 6h18"}],["path",{"d":"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"}]],"ExternalLink":[["path",{"d":"M15 3h6v6"}],["path",{"d":"M10 14 21 3"}],["path",{"d":"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"}]],"Menu":[["path",{"d":"M4 5h16"}],["path",{"d":"M4 12h16"}],["path",{"d":"M4 19h16"}]],"Printer":[["path",{"d":"M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"}],["path",{"d":"M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"}],["rect",{"x":"6","y":"14","width":"12","height":"8","rx":"1"}]],"Gauge":[["path",{"d":"m12 14 4-4"}],["path",{"d":"M3.34 19a10 10 0 1 1 17.32 0"}]],"MessageCircle":[["path",{"d":"M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"}]],"Clock":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 6v6l4 2"}]],"Database":[["ellipse",{"cx":"12","cy":"5","rx":"9","ry":"3"}],["path",{"d":"M3 5V19A9 3 0 0 0 21 19V5"}],["path",{"d":"M3 12A9 3 0 0 0 21 12"}]],"FolderOpen":[["path",{"d":"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"}]],"Building2":[["path",{"d":"M10 12h4"}],["path",{"d":"M10 8h4"}],["path",{"d":"M14 21v-3a2 2 0 0 0-4 0v3"}],["path",{"d":"M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2"}],["path",{"d":"M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"}]],"Workflow":[["rect",{"width":"8","height":"8","x":"3","y":"3","rx":"2"}],["path",{"d":"M7 11v4a2 2 0 0 0 2 2h4"}],["rect",{"width":"8","height":"8","x":"13","y":"13","rx":"2"}]],"BookOpen":[["path",{"d":"M12 7v14"}],["path",{"d":"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"}]],"Palette":[["path",{"d":"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"}],["circle",{"cx":"13.5","cy":"6.5","r":".5","fill":"currentColor"}],["circle",{"cx":"17.5","cy":"10.5","r":".5","fill":"currentColor"}],["circle",{"cx":"6.5","cy":"12.5","r":".5","fill":"currentColor"}],["circle",{"cx":"8.5","cy":"7.5","r":".5","fill":"currentColor"}]],"HeartPulse":[["path",{"d":"M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"}],["path",{"d":"M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"}]],"BadgeDollarSign":[["path",{"d":"M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"}],["path",{"d":"M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"}],["path",{"d":"M12 18V6"}]],"CircleGauge":[["path",{"d":"M15.6 2.7a10 10 0 1 0 5.7 5.7"}],["circle",{"cx":"12","cy":"12","r":"2"}],["path",{"d":"M13.4 10.6 19 5"}]],"Layers3":[["path",{"d":"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"}],["path",{"d":"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"}],["path",{"d":"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"}]],"KeyRound":[["path",{"d":"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"}],["circle",{"cx":"16.5","cy":"7.5","r":".5","fill":"currentColor"}]],"CirclePlus":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M8 12h8"}],["path",{"d":"M12 8v8"}]],"Radio":[["path",{"d":"M16.247 7.761a6 6 0 0 1 0 8.478"}],["path",{"d":"M19.075 4.933a10 10 0 0 1 0 14.134"}],["path",{"d":"M4.925 19.067a10 10 0 0 1 0-14.134"}],["path",{"d":"M7.753 16.239a6 6 0 0 1 0-8.478"}],["circle",{"cx":"12","cy":"12","r":"2"}]],"BriefcaseBusiness":[["path",{"d":"M12 12h.01"}],["path",{"d":"M16 6V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"}],["path",{"d":"M22 13a18.15 18.15 0 0 1-20 0"}],["rect",{"width":"20","height":"14","x":"2","y":"6","rx":"2"}]],"UserRound":[["circle",{"cx":"12","cy":"8","r":"5"}],["path",{"d":"M20 21a8 8 0 0 0-16 0"}]],"ArrowDownUp":[["path",{"d":"m3 16 4 4 4-4"}],["path",{"d":"M7 20V4"}],["path",{"d":"m21 8-4-4-4 4"}],["path",{"d":"M17 4v16"}]]};
 
 // — modelo —
 // Um arquivo de layout é uma lista de cartões, nunca um programa.
-// versao 2: algum cartão tem recorte próprio. Painel anterior recusa o arquivo em vez de mostrar outro recorte calado.
-const versao = 1, versaoRecorte = 2, maxPaineis = 12, maxCartoes = 36, maxRecortes = 6, diasRecorte = [1,7,30,90,365];
+// versao 2: algum cartão tem recorte próprio; 3: outra forma de ver a lista ou funil em sequência. Painel anterior recusa o
+// arquivo em vez de mostrar outra coisa calado.
+const versao = 1, versaoDe = cartoes => cartoes.some(c=>c.visual||c.sequencia) ? 3 : cartoes.some(c=>c.recorte) ? 2 : 1;
+const maxPaineis = 12, maxCartoes = 36, maxRecortes = 6, diasRecorte = [1,7,30,90,365];
 const temas = {
   horizonte:[T('Observatório','Observatory'),'#ff7849'], mata:[T('Verde','Green'),'#b1e86f'], tinta:[T('Essencial','Essentials'),'#81adff'], noite:[T('Meia-noite','Midnight'),'#ba9cff']
 };
 const tipos = {
   valor:[T('Indicador','Metric'),'Gauge',T('Um número do relatório, com objetivo opcional','One metric with an optional target')],
   serie:[T('Evolução diária','Daily trend'),'ChartSpline',T('Visitas ou visitantes diários, em linha ou barras','Visits or daily visitors in a line or bar chart')],
-  lista:[T('Ranking','Top items'),'ChartBar',T('Fontes, páginas, metas, eventos ou campanhas','Sources, pages, goals, events or campaigns')],
-  alcance:[T('Funil por alcance','Funnel reach'),'Funnel',T('Organize as etapas medidas pelo seu site','Organize the steps measured by your site')],
+  lista:[T('Ranking','Top items'),'ChartBar',T('Fontes, páginas, metas, eventos ou campanhas, em barras, composição, dispersão ou tabela','Sources, pages, goals, events or campaigns as bars, composition, scatter or table')],
+  alcance:[T('Funil','Funnel'),'Funnel',T('Alcance de cada etapa ou avanço de um passo para o outro','Reach of each step or advance from one step to the next')],
   calculo:[T('Fórmula','Formula'),'Percent',T('Combine dois indicadores em um cálculo','Calculate a value from two metrics')],
   alertas:[T('Pontos de atenção','Points of attention'),'TriangleAlert',T('Formulários, qualidade, erros e campanhas','Forms, quality, errors and campaigns')],
   aparelhos:[T('Dispositivos','Devices'),'ChartPie',T('Distribuição das visitas por dispositivo','Visits by device')],
@@ -4202,6 +4221,24 @@ const tipos = {
   texto:[T('Nota','Note'),'FileText',T('Dê contexto à equipe com um texto livre','Add a note for your team')]
 };
 const listas = {fontes:T('Principais fontes','Top sources'),paginas:T('Páginas mais vistas','Most viewed pages'),goals:T('Metas','Goals'),eventos:T('Eventos','Events'),entradas:T('Páginas de entrada','Landing pages'),campanhas:T('Receita por campanha','Revenue by campaign'),campos:T('Paradas por campo','Stops by field')};
+// Formas de ver cada lista: só as que os dados sustentam. Composição pede partes que não se repetem (uma visita cumpre
+// várias metas, então metas não somam 100%); dispersão pede visitas e conversão na mesma linha.
+const visuais = {barras:T('Barras','Bars'),composicao:T('Composição','Composition'),dispersao:T('Volume e conversão','Volume and conversion'),tabela:T('Tabela','Table')};
+const visuaisDe = l => ['barras',...['fontes','entradas','paginas'].includes(l)?['composicao']:[],...['fontes','entradas'].includes(l)?['dispersao']:[],'tabela'];
+const limites = {barras:[3,5,8,10],composicao:[3,5],dispersao:[5,10],tabela:[5,10,20,50]};
+const rotulos = {fontes:T('Fonte','Source'),paginas:T('Página','Page'),goals:T('Meta','Goal'),eventos:T('Evento','Event'),entradas:T('Página de entrada','Landing page'),campanhas:T('Campanha','Campaign'),campos:T('Campo','Field')};
+// coluna: [nome, unidade, coleta que a alimenta]. A primeira é a das barras; as 4 primeiras são o padrão da tabela.
+const colVisitas=[T('Visitas','Visits'),'n'],colConversao={conversoes:[T('Visitas com meta','Visits with goal'),'n','metas'],taxa:[T('Conversão','Conversion'),'%','metas']},colVisitantes=[T('Visitantes','Visitors'),'n','visitante_dia'];
+const colunasDe = {
+  fontes:{sessoes:colVisitas,...colConversao,visitantes:colVisitantes},
+  entradas:{sessoes:colVisitas,...colConversao},
+  paginas:{visualizacoes:[T('Aberturas','Views'),'n'],sessoes:colVisitas,tempo_medio_s:[T('Tempo médio','Average time'),'s','tempo'],taxa_saida:[T('Saída','Exit rate'),'%'],visitantes:colVisitantes,rolagem_media:[T('Rolou até','Scrolled to'),'%','tempo'],lcp_p75_ms:['LCP p75','ms','velocidade'],inp_p75_ms:['INP p75','ms','velocidade'],cls_p75:['CLS p75','decimal','velocidade']},
+  goals:{sessoes:colVisitas,vezes:[T('Vezes','Times'),'n'],taxa:[T('Das visitas','Of visits'),'%'],valor:[T('Valor','Value'),'moeda']},
+  eventos:{sessoes:colVisitas,vezes:[T('Vezes','Times'),'n']},
+  campanhas:{receita:[T('Receita','Revenue'),'moeda'],visitas:colVisitas,contatos:[T('Contatos','Contacts'),'n'],fechamentos:[T('Ganhos','Wins'),'n'],investimento:[T('Gasto observado','Observed spend'),'moeda']},
+  campos:{pararam:[T('Pararam','Stopped'),'n'],chegaram:[T('Chegaram','Reached'),'n'],abandono:[T('Abandono','Drop-off'),'%'],erros:[T('Erros','Errors'),'n']}
+};
+const colunasPadrao = l => Object.keys(colunasDe[l]).slice(0,4);
 const tamanhos = {3:T('¼ da linha','¼ row'),4:T('⅓ da linha','⅓ row'),6:T('½ linha','½ row'),8:T('⅔ da linha','⅔ row'),9:T('¾ da linha','¾ row'),12:T('Linha inteira','Full row')};
 const operadores = {'/':T('÷ Dividir','÷ Divide'),'%':T('% Dividir e multiplicar por 100','% Divide and multiply by 100'),'+':T('+ Somar','+ Add'),'-':T('− Subtrair','− Subtract'),'*':T('× Multiplicar','× Multiply')};
 const cores = {auto:T('Cor do painel','Dashboard accent'),iris:T('Violeta','Violet'),jade:T('Verde','Green'),azul:T('Azul','Blue'),rosa:T('Rosa','Pink')};
@@ -4269,9 +4306,23 @@ function validarCartao(x) {
       c.meta=x.meta; c.direcao=opcao(x.direcao,['min','max']);
     }
   }
-  if(c.tipo==='lista'){c.lista=opcao(x.lista,Object.keys(listas));c.limite=opcao(x.limite??5,[3,5,8,10]);}
+  if(c.tipo==='lista'){
+    c.lista=opcao(x.lista,Object.keys(listas));
+    const visual=opcao(x.visual??'barras',Object.keys(visuais)),colunas=Object.keys(colunasDe[c.lista]);
+    exigir(visuaisDe(c.lista).includes(visual),T('Esses dados não aceitam essa visualização.','This data does not support that view.'));
+    c.limite=opcao(x.limite??5,limites[visual]);
+    if(visual!=='barras')c.visual=visual;
+    if(visual==='tabela'){
+      if(x.colunas!=null){exigir(Array.isArray(x.colunas)&&x.colunas.length&&new Set(x.colunas).size===x.colunas.length,T('Escolha pelo menos uma coluna.','Select at least one column.'));c.colunas=x.colunas.map(k=>opcao(k,colunas));}
+      if(x.ordem!=null)c.ordem=opcao(x.ordem,colunas);
+      if(bool(x.crescente))c.crescente=true;
+    }
+  }
   if(c.tipo==='serie'){
     c.metrica=opcao(x.metrica,serieMet);c.grafico=opcao(x.grafico,['linha','barras']);c.comparar=bool(x.comparar,true);
+  }
+  if(c.tipo==='alcance' && bool(x.sequencia)) {
+    exigir(x.etapas==null,T('O funil em sequência usa os passos do site, na ordem deles.','The sequential funnel uses the steps from the site, in their order.'));c.sequencia=true;
   }
   if(c.tipo==='alcance' && x.etapas!=null) {
     exigir(Array.isArray(x.etapas) && x.etapas.length>=2 && x.etapas.length<=12 && new Set(x.etapas).size===x.etapas.length,T('Escolha de 2 a 12 etapas diferentes.','Select 2 to 12 different steps.'));
@@ -4283,7 +4334,7 @@ function validarCartao(x) {
   return c;
 }
 function validar(x) {
-  exigir(x && [versao,versaoRecorte].includes(x.versao),T('Versão de layout incompatível.','Incompatible layout version.'));
+  exigir(x && [1,2,3].includes(x.versao),T('Versão de layout incompatível.','Incompatible layout version.'));
   exigir(Array.isArray(x.cartoes) && x.cartoes.length<=maxCartoes,T('Use até 36 cartões por painel.','Use up to 36 cards per dashboard.'));
   const nome=texto(x.nome,48),marca=texto(x.marca??'Telemetria',30);
   exigir(nome && marca,T('Preencha o nome e a marca.','Enter name and brand.'));
@@ -4291,7 +4342,7 @@ function validar(x) {
   exigir(typeof cor==='string' && (cor===''||/^#[0-9a-f]{6}$/i.test(cor)),T('Cor inválida.','Invalid color.'));
   const cartoes=x.cartoes.map(validarCartao),recortes=new Set(cartoes.filter(c=>c.recorte).map(c=>JSON.stringify(c.recorte)));
   exigir(recortes.size<=maxRecortes,T('Use até 6 recortes diferentes por painel: cada um é uma consulta a mais.','Use up to 6 different scopes per dashboard: each one is an extra query.'));
-  return {versao:recortes.size?versaoRecorte:versao,nome,marca,tema:opcao(x.tema,Object.keys(temas)),cartoes,cor,
+  return {versao:versaoDe(cartoes),nome,marca,tema:opcao(x.tema,Object.keys(temas)),cartoes,cor,
     compacto:bool(x.compacto),escuro:bool(x.escuro),semCapa:bool(x.semCapa),fonte:opcao(x.fonte??'Inter',['Inter','Sistema','Serifada']),
     logo:imagem(x.logo??''),capa:imagem(x.capa??'')};
 }
@@ -4409,6 +4460,7 @@ function titulo(c){
   if(['valor','calculo'].includes(c.tipo))return conta(c).nome;
   if(c.tipo==='serie')return c.metrica==='visitas'?T('Evolução das visitas','Visits over time'):T('Visitantes por dia','Visitors by day');
   if(c.tipo==='lista')return listas[c.lista];
+  if(c.tipo==='alcance')return c.sequencia?T('Funil em sequência','Sequential funnel'):T('Funil por alcance','Funnel reach');
   return tipos[c.tipo][0];
 }
 function comparar(m) {
@@ -4475,54 +4527,110 @@ function desenharCartao(c){
   const {ctx,m}=estado;
   try{estado.ctx=q.ctx;estado.m=q.m;return [montar[c.tipo](c),selo];}finally{estado.ctx=ctx;estado.m=m;}
 }
-const cabecalho=(c,aba)=>linha(dizer(el('h2','',titulo(c)),c),aba&&ib(c.recorte?T('Abrir relatório (com o período e os filtros do topo)','Open report (with the period and filters set at the top)'):T('Abrir relatório','Open report'),'ChevronRight',()=>abrirAba(aba),'e-trans'));
+const cabecalho=(c,aba,valores)=>linha(dizer(el('h2','',titulo(c)),c),flex(valores,aba&&ib(c.recorte?T('Abrir relatório (com o período e os filtros do topo)','Open report (with the period and filters set at the top)'):T('Abrir relatório','Open report'),'ChevronRight',()=>abrirAba(aba),'e-trans')));
 const barra=v=>{const b=el('i','');b.style.width=Math.max(0,Math.min(100,v))+'%';return div('e-trilho',b);};
 function barras(itens,formato,comEtapa=false){
   const topo=Math.max(1,...itens.map(x=>N(x[1])||0));
   return itens.length?div('e-barras',itens.map(([nome,n],i)=>div('e-barra',linha(txt((comEtapa?i+1+'. ':'')+nome),forte(fmt(N(n),formato))),barra(100*N(n)/topo)))):semDados();
 }
+// Linhas da lista com a leitura de cada coluna. O contexto fica preso aqui: "Ver valores" abre depois, já fora do recorte.
+function linhasLista(l){
+  const {L,cfg}=estado.ctx,fin=l==='campanhas',camp=cam(),crm=camp?.negocios;
+  const comCRM=!!crm?.recebido_em&&crm.configurado!==false,contatos=camp?.contatos_configurados&&camp.cobertura?.estado==='completa';
+  const taxa=(a,b)=>N(b)&&N(a)!=null?100*N(a)/N(b):null;
+  const v=(x,k)=>{
+    const coleta=colunasDe[l][k][2];
+    if(coleta&&cfg[coleta]===false||fin&&(['receita','fechamentos'].includes(k)&&!comCRM||k==='contatos'&&!contatos))return null;
+    return k==='abandono'?taxa(x.pararam,x.chegaram):k==='taxa'&&l!=='goals'?taxa(x.conversoes,x.sessoes):N(x[k]);
+  };
+  return {fin,comCRM,parcial:fin&&!(crm?.completo&&camp?.cobertura?.estado==='completa'),off:['goals','eventos'].includes(l)&&!cfg.metas||l==='campos'&&!cfg.cliques,
+    linhas:(fin?camp?.campanhas||[]:L(l)).map(x=>({nome:String(x[{fontes:'fonte',paginas:'caminho',entradas:'entrada',campos:'campo'}[l]||'nome']??T('Sem identificação','Unknown'))+(l==='fontes'?' · '+meioNome(x.meio):l==='campos'?' · '+x.caminho:''),v:k=>v(x,k)}))};
+}
+const tabelaLista=(l,linhas,cols)=>tabela(linhas,[[rotulos[l],x=>x.nome,0],...cols.map(k=>[colunasDe[l][k][0],x=>fmt(x.v(k),colunasDe[l][k][1]),1,x=>x.v(k)])]);
+// Acesso aos valores de qualquer gráfico: a tabela inteira, ordenável, e o CSV com o recorte do cartão no cabeçalho
+const verValores=(c,montarTabela)=>ib(T('Ver valores','See values'),'Table',()=>{
+  const t=montarTabela();
+  const cabeca=c.lista==='campanhas'?[nomeProjeto(),periodoTopo(),T('por visita · todo o projeto','by visit · entire project'),MOEDA,geradoEm()].filter(Boolean).join(' · ')
+    :c.recorte?[nomeProjeto(),dizerRecorte(c.recorte),geradoEm()].filter(Boolean).join(' · '):undefined;
+  janela(titulo(c)+(c.recorte?' · '+dizerRecorte(c.recorte):''),t,t._csv?[botao(T('Exportar CSV','Export CSV'),'Download',()=>baixarCSV(titulo(c),t._csv,cabeca))]:[],true);
+});
 function lista(c){
-  const {L,cfg}=estado.ctx;
-  const [coluna,prop,aba,medida]={
-    fontes:['fonte','sessoes','origem',T('Visitas por fonte e meio','Visits by source and medium')],
-    paginas:['caminho','visualizacoes','conteudo',T('Aberturas','Views')],
-    goals:['nome','sessoes','conversao',T('Visitas com a meta','Visits with goal')],
-    eventos:['nome','sessoes','conteudo',T('Visitas com o evento','Visits with event')],
-    entradas:['entrada','sessoes','origem',T('Visitas por página de entrada','Visits by landing page')],
-    campanhas:['nome','receita','campanhas',T('Por visita · todo o projeto','By visit · entire project')],
-    campos:['campo','pararam','conversao',T('Visitas que pararam no campo','Visits that stopped at field')]
+  const visual=c.visual||'barras',chave=Object.keys(colunasDe[c.lista])[0],{fin,comCRM,parcial,off,linhas}=linhasLista(c.lista);
+  const [aba,medida]={
+    fontes:['origem',T('Visitas por fonte e meio','Visits by source and medium')],
+    paginas:['conteudo',T('Aberturas','Views')],
+    goals:['conversao',T('Visitas com a meta','Visits with goal')],
+    eventos:['conteudo',T('Visitas com o evento','Visits with event')],
+    entradas:['origem',T('Visitas por página de entrada','Visits by landing page')],
+    campanhas:['campanhas',T('Por visita · todo o projeto','By visit · entire project')],
+    campos:['conversao',T('Visitas que pararam no campo','Visits that stopped at field')]
   }[c.lista];
-  const financeiro=c.lista==='campanhas';
-  const itens=financeiro?(cam()?.negocios?.recebido_em?cam()?.campanhas||[]:[]):L(c.lista);
-  const dados=itens.map(x=>[String(x[coluna]??T('Sem identificação','Unknown'))+(c.lista==='fontes'?' · '+meioNome(x.meio):c.lista==='campos'?' · '+x.caminho:''),N(x[prop])]);
-  const off=(['goals','eventos'].includes(c.lista)&&!cfg.metas)||(c.lista==='campos'&&!cfg.cliques);
-  const parcial=financeiro && !(cam()?.negocios?.completo&&cam()?.cobertura?.estado==='completa');
-  if(!parcial)dados.sort((a,b)=>(b[1]??-Infinity)-(a[1]??-Infinity));
-  return div('e-bloco',cabecalho(c,aba),nota(medida),off?semDados(T('Coleta desligada','Collection off')):financeiro&&!cam()?semDados(met('receita').nota):barras(dados.slice(0,c.limite),financeiro?'moeda':'n'),parcial&&nota(T('Dados parciais. Ordem do relatório.','Partial data in report order.')));
+  const vazio=off?semDados(T('Coleta desligada','Collection off')):fin&&!cam()?semDados(met('receita').nota):!linhas.length||fin&&!comCRM&&visual==='barras'?semDados():null;
+  if(vazio)return div('e-bloco',cabecalho(c,aba),nota(medida),vazio);
+  const ordem=visual==='tabela'&&c.ordem||chave,sentido=c.crescente?-1:1;
+  if(!parcial)linhas.sort((a,b)=>{const x=a.v(ordem),y=b.v(ordem);return x==null||y==null?(x==null)-(y==null):sentido*(y-x);});
+  const vistas=linhas.slice(0,c.limite),resto=linhas.length-vistas.length;
+  const corpo={
+    barras:()=>[barras(vistas.map(x=>[x.nome,x.v(chave)]),fin?'moeda':'n')],
+    composicao:()=>[rosca([...vistas.map(x=>[x.nome,x.v(chave)||0]),...resto?[[T(`Outras (${num(resto,0)})`,`Other (${num(resto,0)})`),linhas.slice(c.limite).reduce((t,x)=>t+(x.v(chave)||0),0),true]]:[]],colunasDe[c.lista][chave][0].toLowerCase())],
+    dispersao:()=>dispersao(vistas,met('taxa').v),
+    tabela:()=>[tabelaLista(c.lista,vistas,c.colunas||colunasPadrao(c.lista))]
+  }[visual]();
+  return div('e-bloco',cabecalho(c,aba,verValores(c,()=>tabelaLista(c.lista,linhas,Object.keys(colunasDe[c.lista])))),nota(visual==='tabela'?T('Clique no nome da coluna para ordenar','Click a column name to sort'):visual==='dispersao'?T('Cada ponto é uma linha da lista abaixo','Each dot is a row in the list below'):medida),
+    ...corpo,resto>0&&visual!=='composicao'&&nota(T(`${num(vistas.length,0)} de ${num(linhas.length,0)} linhas`,`${num(vistas.length,0)} of ${num(linhas.length,0)} rows`)),parcial&&nota(T('Dados parciais. Ordem do relatório.','Partial data in report order.')));
+}
+// Volume (visitas) × taxa de conversão. O número do ponto leva à lista, que tem os valores: nada depende de passar o mouse.
+function dispersao(linhas,media){
+  const pontos=linhas.map(x=>({nome:x.nome,x:x.v('sessoes'),y:x.v('taxa')})).filter(p=>p.x&&p.y!=null);
+  if(!pontos.length)return [semDados(T('A conversão precisa de visitas e de metas ligadas.','Conversion needs visits and goals turned on.'))];
+  const mx=tetoEixo(Math.max(...pontos.map(p=>p.x))),my=tetoEixo(Math.max(media||0,...pontos.map(p=>p.y)));
+  const em=(no,estilo)=>{Object.assign(no.style,estilo);return no;},pc=v=>(100*v).toFixed(2)+'%';
+  const plano=div('e-plano',[0,.5,1].map(f=>em(el('i','e-guia',txt(fmt(my*f,'%'))),{bottom:pc(f)})),[0,.5,1].map(f=>em(txt(num(mx*f,0),'e-eixo-x'),{left:pc(f)})),
+    media!=null&&em(el('i','e-media'),{bottom:pc(media/my)}),pontos.map((p,i)=>em(h('b',{className:p.x<BASE?'e-ponto e-pouco':'e-ponto',title:`${p.nome}: ${fmt(p.x)} · ${fmt(p.y,'%')}`},i+1),{left:pc(p.x/mx),bottom:pc(p.y/my)})));
+  const nuvem=div('e-nuvem',plano);nuvem.setAttribute('aria-hidden','true');
+  return [nota(T('↑ Taxa de conversão · → Visitas','↑ Conversion rate · → Visits')),nuvem,el('ol','e-pontos',pontos.map((p,i)=>el('li','',txt(i+1,'e-ponto'+(p.x<BASE?' e-pouco':'')),txt(p.nome),forte(fmt(p.x)+' · '+(p.x<BASE?'~':'')+fmt(p.y,'%'))))),
+    nota([media!=null&&T(`Linha tracejada: média do site (${fmt(media,'%')}).`,`Dashed line: site average (${fmt(media,'%')}).`),pontos.some(p=>p.x<BASE)&&T('"~" e ponto claro: menos de 30 visitas, só uma pista.','"~" and faded dot: fewer than 30 visits, only a hint.')].filter(Boolean).join(' '))];
 }
 function alcance(c) {
+  if(c.sequencia)return sequencia(c);
   const f=[...estado.ctx.L('funil')].sort((a,b)=>a.ordem-b.ordem);
   const dados=(c.etapas??f.map(x=>'etapa:'+x.etapa)).map(k=>[met(k).nome,met(k).v]);
   return div('e-bloco',cabecalho(c,'conversao'),nota(T('Visitas em cada etapa','Visits per step')),barras(dados,'n',true),nota(T('Alcance independente. Uma visita pode começar em qualquer etapa. As barras não medem progressão.','Independent reach. Visits can start at any step. Bars do not measure progression.')));
 }
+// Funil em sequência: de quem fez um passo, quantos fizeram o seguinte DEPOIS (funil_transicoes, contado pelo servidor)
+function sequencia(c){
+  const {L,r,cfg}=estado.ctx,pares=L('funil_transicoes'),todos=r.funil_sequencia;
+  if(!cfg.metas||!pares.length)return div('e-bloco',cabecalho(c,'conversao'),semDados(!cfg.metas?T('Coleta desligada','Collection off'):r.funil_transicoes?T('Nenhum par de passos medido neste período.','No pair of steps measured in this period.'):T('Este servidor ainda não mede a sequência. Use o alcance por etapa.','This server does not measure the sequence yet. Use reach per step.')));
+  const taxa=t=>N(t.elegiveis)?100*N(t.avancos)/N(t.elegiveis):null;
+  return div('e-bloco',cabecalho(c,'conversao',verValores(c,()=>tabela(pares,[[T('De','From'),t=>t.de],[T('Para','To'),t=>t.para],[T('Fizeram o primeiro','Did the first'),t=>num(t.elegiveis,0),1,t=>t.elegiveis],[T('Avançaram','Advanced'),t=>num(t.avancos,0),1,t=>t.avancos],[T('Avanço','Advance rate'),t=>fmt(taxa(t),'%'),1,taxa],[T('Tempo mediano','Median time'),t=>seg(t.mediana_s),1,t=>t.mediana_s]]))),
+    nota(todos?T(`${num(todos.visitas,0)} visitas fizeram os ${num(todos.passos,0)} passos na ordem`,`${num(todos.visitas,0)} visits did all ${num(todos.passos,0)} steps in order`):T('Avanço entre passos','Advance between steps')),
+    div('e-barras',pares.map(t=>div('e-barra',linha(txt(`${t.de} → ${t.para}`),forte((N(t.elegiveis)<BASE&&taxa(t)!=null?'~':'')+fmt(taxa(t),'%'))),barra(taxa(t)||0),
+      nota([T(`${num(t.avancos,0)} de ${num(t.elegiveis,0)} visitas`,`${num(t.avancos,0)} of ${num(t.elegiveis,0)} visits`),N(t.mediana_s)!=null&&T('mediana ','median ')+seg(t.mediana_s),N(t.ordem_desconhecida)>0&&T(`${num(t.ordem_desconhecida,0)} sem ordem conhecida`,`${num(t.ordem_desconhecida,0)} with unknown order`)].filter(Boolean).join(' · '))))),
+    nota(T('Cada barra: de quem fez o primeiro passo, quantos fizeram o seguinte depois.','Each bar: of those who did the first step, how many did the next one afterwards.')+(todos?.declarado===false?T(' Passos deduzidos do que aconteceu no período: declare-os em Configurações.',' Steps inferred from what happened in the period: declare them in Settings.'):'')));
+}
+// Partes de um todo: [nome, valor, resto?]. Cores fixas por posição, longe do destaque do cartão; o resto é neutro.
+function rosca(itens,unidade){
+  const soma=itens.reduce((t,x)=>t+x[1],0);
+  if(!soma)return semDados();
+  let atual=0;
+  const cor=([,,resto],i)=>resto?'var(--mut)':`var(--c${i%5+1})`;
+  const arcos=itens.map((x,i)=>{
+    const parte=100*x[1]/soma;
+    const arco=sv('circle',{cx:60,cy:60,r:48,fill:'none',stroke:cor(x,i),'stroke-width':15,pathLength:100,'stroke-dasharray':Math.max(0,parte-.7)+' 100','stroke-dashoffset':-atual,transform:'rotate(-90 60 60)'});
+    atual+=parte;return arco;
+  });
+  const donut=sv('svg',{viewBox:'0 0 120 120',width:132,height:132,'aria-hidden':true},arcos,sv('text',{x:60,y:59,'text-anchor':'middle',fill:'currentColor','font-weight':700,'font-size':17},num(soma,0)),sv('text',{x:60,y:73,'text-anchor':'middle',fill:'currentColor','font-size':10},unidade));
+  return div('e-donut',donut,div('e-leg',itens.map((x,i)=>{
+    const ponto=el('i','e-bolinha');ponto.style.background=cor(x,i);
+    return linha(flex(ponto,txt(x[0])),forte(num(100*x[1]/soma,1)+'%'));
+  })));
+}
 function aparelhos(c){
   const d=new Map();
   for(const x of estado.ctx.L('dispositivos'))d.set(x.dispositivo,(d.get(x.dispositivo)||0)+(N(x.sessoes)||0));
-  const soma=[...d.values()].reduce((a,b)=>a+b,0);
-  const linhas=[...d].sort((a,b)=>b[1]-a[1]);
+  const linhas=[...d].sort((a,b)=>b[1]-a[1]).map(([k,v])=>[dispositivoNome(k),v]),soma=linhas.reduce((t,x)=>t+x[1],0);
   if(!soma)return div('e-bloco',cabecalho(c,'origem'),semDados());
-  const pal=['var(--ac)','var(--violeta)','var(--verde)','var(--azul)','#b68c58'];
-  let atual=0;
-  const arcos=linhas.map(([,v],i)=>{
-    const parte=100*v/soma;
-    const arco=sv('circle',{cx:60,cy:60,r:48,fill:'none',stroke:pal[i%pal.length],'stroke-width':15,pathLength:100,'stroke-dasharray':Math.max(0,parte-.7)+' 100','stroke-dashoffset':-atual,transform:'rotate(-90 60 60)'});
-    atual+=parte;return arco;
-  });
-  const donut=sv('svg',{viewBox:'0 0 120 120',width:132,height:132,'aria-hidden':true},arcos,sv('text',{x:60,y:59,'text-anchor':'middle',fill:'currentColor','font-weight':700,'font-size':17},num(soma,0)),sv('text',{x:60,y:73,'text-anchor':'middle',fill:'currentColor','font-size':10},T('visitas','visits')));
-  return div('e-bloco',cabecalho(c,'origem'),div('e-donut',donut,div('e-leg',linhas.map(([k,v],i)=>{
-    const ponto=el('i','e-bolinha');ponto.style.background=pal[i%pal.length];
-    return linha(flex(ponto,dispositivoNome(k)),forte(num(100*v/soma,1)+'%'));
-  }))),nota(T('Entre os dispositivos informados','Among reported devices')));
+  return div('e-bloco',cabecalho(c,'origem',verValores(c,()=>tabela(linhas,[[T('Dispositivo','Device'),x=>x[0]],[T('Visitas','Visits'),x=>num(x[1],0),1,x=>x[1]],[T('Parte','Share'),x=>num(100*x[1]/soma,1)+'%',1,x=>x[1]]]))),rosca(linhas,T('visitas','visits')),nota(T('Entre os dispositivos informados','Among reported devices')));
 }
 function dinheiro(c) {
   const m=met('receita'),t=cam()?.total,g=cam()?.negocios?.maturacao;
@@ -4560,7 +4668,7 @@ function serie(c,ampliado=false,ctx=estado.ctx){   // ctx: ampliar ou trocar o g
   const acoes=flex(ib(T('Alternar linha e barras','Switch line and bars'),c.grafico==='barras'?'ChartSpline':'ChartColumn',()=>{
     const novo={...c,grafico:c.grafico==='barras'?'linha':'barras'};
     raiz.replaceWith(serie(novo,ampliado,ctx));
-  }),!ampliado&&ib(T('Ampliar gráfico','Expand chart'),'ExternalLink',()=>janela(titulo(c)+(c.recorte?' · '+dizerRecorte(c.recorte):''),serie(c,true,ctx),[],true)));
+  }),pontos.length>0&&verValores(c,()=>tabela(pontos,[[T('Dia','Day'),p=>diaBR(p.d),0,p=>p.d],[T('Atual','Current'),p=>num(p.v,0),1,p=>p.v],...mostrarAnt?[[T('Anterior','Previous'),p=>num(p.a,0),1,p=>p.a]]:[]])),!ampliado&&ib(T('Ampliar gráfico','Expand chart'),'ExternalLink',()=>janela(titulo(c)+(c.recorte?' · '+dizerRecorte(c.recorte):''),serie(c,true,ctx),[],true)));
   raiz.append(linha(el('h2','',titulo(c)),acoes));
   if(!pontos.some(p=>p.v!=null)||coluna==='visitantes'&&!cfg.visitante_dia){raiz.append(semDados(T('Sem dados de dias completos para este indicador.','No complete days with data for this metric.')));return raiz;}
   const leg=flex(flex(el('i','e-l1'),T('Período atual','Current period')),mostrarAnt&&flex(el('i','e-l2'),T('Anterior','Previous')));
@@ -4581,7 +4689,7 @@ function serie(c,ampliado=false,ctx=estado.ctx){   // ctx: ampliar ou trocar o g
     svg.append(sv('defs',{},sv('linearGradient',{id:grad,x1:0,x2:0,y1:0,y2:1},sv('stop',{offset:0,'stop-color':'var(--ac)','stop-opacity':.26}),sv('stop',{offset:1,'stop-color':'var(--ac)','stop-opacity':0}))));
     for(let j=0;j<=4;j++)svg.append(sv('line',{x1:ini,x2:fim+7,y1:y(j*passo),y2:y(j*passo),stroke:'var(--linha)','stroke-dasharray':'3 4'}),sv('text',{x:ini-8,y:y(j*passo)+4,'text-anchor':'end'},new Intl.NumberFormat(LOC,{notation:'compact'}).format(j*passo)));
     for (const j of new Set(Array.from({length:Math.max(2,Math.min(6,Math.floor(w/90)))},(_,i)=>Math.round((n-1)*i/(Math.max(2,Math.min(6,Math.floor(w/90)))-1)))))svg.append(sv('text',{x:x(j),y:altura-4,'text-anchor':j===n-1?'end':'middle'},diaBR(pontos[j].d).slice(0,5)));
-    for (const k of mostrarAnt?['a','v']:['v']){
+    for (const k of !mostrarAnt?['v']:c.grafico==='barras'?['v','a']:['a','v']){   // a linha anterior fica na frente das barras
       const cor=k==='a'?'var(--mut)':'var(--ac)';
       let d='',primeiro=0;
       pontos.forEach((p,i)=>{
@@ -4736,8 +4844,25 @@ function configurar(tipo,i){
     reunir=()=>{exigir(alvo.validity.valid,T('Confira o objetivo.','Check your target.'));return {metrica:a.value,b:b.value,op:op.value,meta:alvo.value===''?null:alvo.valueAsNumber,direcao:lado.value};};
   }
   if(tipo==='lista'){
-    const lista=opcoes(listas,c.lista??'fontes'),limite=opcoes({3:T('3 linhas','3 rows'),5:T('5 linhas','5 rows'),8:T('8 linhas','8 rows'),10:T('10 linhas','10 rows')},c.limite??5);
-    campos.append(pares(campo(T('Dados','Data'),lista),campo(T('Exibir','Show'),limite)));reunir=()=>({lista:lista.value,limite:+limite.value});
+    const lista=opcoes(listas,c.lista??'fontes'),visual=h('select'),limite=h('select'),ordem=h('select'),detalhe=espaco();
+    const sentido=opcoes({maior:T('Maior primeiro','Highest first'),menor:T('Menor primeiro','Lowest first')},c.crescente?'menor':'maior');
+    const encher=(sel,itens,v)=>{sel.replaceChildren(...itens.map(([k,t])=>h('option',{value:k},t)));sel.value=itens.some(([k])=>String(k)===String(v))?v:itens[0][0];};
+    const linhasTxt=n=>[n,T(`${n} linhas`,`${n} rows`)];
+    let colunas=c.colunas||colunasPadrao(lista.value);
+    const refazer=(v,lim,ord)=>{
+      encher(visual,visuaisDe(lista.value).map(k=>[k,visuais[k]]),v);
+      encher(limite,limites[visual.value].map(linhasTxt),lim);
+      const cols=Object.entries(colunasDe[lista.value]);encher(ordem,cols.map(([k,[t]])=>[k,t]),ord);
+      detalhe.hidden=visual.value!=='tabela';
+      detalhe.replaceChildren(h('fieldset',{className:'e-colunas'},h('legend',null,T('Colunas','Columns')),cols.map(([k,[t]])=>{
+        const o=opcaoCheck(t,colunas.includes(k));o.input.onchange=()=>{colunas=cols.map(([x])=>x).filter(x=>x===k?o.input.checked:colunas.includes(x));};return o.el;
+      })),pares(campo(T('Ordenar por','Sort by'),ordem),campo(T('Sentido','Direction'),sentido)));
+    };
+    lista.onchange=()=>{colunas=colunasPadrao(lista.value);refazer(visual.value,limite.value);};
+    visual.onchange=()=>refazer(visual.value,limite.value,ordem.value);
+    refazer(c.visual||'barras',c.limite??5,c.ordem);
+    campos.append(campo(T('Dados','Data'),lista),pares(campo(T('Visualização','Chart'),visual),campo(T('Exibir','Show'),limite)),detalhe,nota(T('A lista mostra só as visualizações que esses dados aceitam: metas e eventos não viram composição, porque uma visita pode ter várias.','Only the views this data supports are listed: goals and events cannot be a composition, because one visit can have several.')));
+    reunir=()=>({lista:lista.value,visual:visual.value,limite:+limite.value,...visual.value==='tabela'?{colunas,ordem:ordem.value,crescente:sentido.value==='menor'}:{}});
   }
   if(tipo==='serie'){
     const a=opcoes({visitas:T('Visitas','Visits'),visitantes:T('Visitantes diários','Daily visitors')},c.metrica??'visitas'),grafico=opcoes({linha:T('Linha','Line'),barras:T('Barras','Bars')},c.grafico??'linha'),comparar=opcaoCheck(T('Comparar com o período anterior, se disponível','Compare with previous period when available'),c.comparar??true);
@@ -4746,8 +4871,10 @@ function configurar(tipo,i){
   if(tipo==='alcance'){
     const auto=opcaoCheck(T('Seguir as etapas enviadas pelo site','Use steps reported by the website'),!c.etapas);
     const lista=espaco(),etapas=c.etapas?.slice()??['visitas','conversoes'];
+    const modo=opcoes({alcance:T('Alcance: visitas em cada etapa','Reach: visits at each step'),sequencia:T('Sequência: quem avançou de um passo para o outro','Sequence: who moved from one step to the next')},c.sequencia?'sequencia':'alcance'),seq=()=>modo.value==='sequencia',explica=nota('');
     const refazer=()=>{
-      lista.hidden=auto.input.checked;
+      auto.el.hidden=seq();lista.hidden=auto.input.checked||seq();
+      explica.textContent=seq()?T('Usa os passos do funil do site, na ordem deles, contados pelo servidor.','Uses the site funnel steps, in their order, counted by the server.'):T('Cada barra conta visitas de forma independente. Para medir novas ações, envie a meta, a etapa ou o evento pelo SDK.','Each bar counts visits independently. To measure new actions, send goals, steps or events using the SDK.');
       lista.replaceChildren(...etapas.map((k,j)=>{
         const select=selecaoMetrica(k,k=>dinamica.test(k)||k==='visitas'||k==='conversoes');
         select.ariaLabel=T('Etapa ','Step ')+(j+1);select.onchange=()=>etapas[j]=select.value;
@@ -4761,9 +4888,9 @@ function configurar(tipo,i){
         etapas.push(prox);refazer();
       }));
     };
-    auto.input.onchange=refazer;refazer();
-    campos.append(auto.el,lista,nota(T('Cada barra conta visitas de forma independente. Para medir novas ações, envie a meta, a etapa ou o evento pelo SDK.','Each bar counts visits independently. To measure new actions, send goals, steps or events using the SDK.')));
-    reunir=()=>({etapas:auto.input.checked?null:etapas});
+    auto.input.onchange=modo.onchange=refazer;refazer();
+    campos.append(campo(T('Como contar','How to count'),modo),auto.el,lista,explica);
+    reunir=()=>seq()?{sequencia:true}:{etapas:auto.input.checked?null:etapas};
   }
   if(tipo==='texto'){
     const par=h('textarea',{value:c.texto??'',maxLength:900,rows:5,placeholder:T('Escreva aqui…','Write here…')});campos.append(campo(T('Texto','Text'),par));reunir=()=>({texto:par.value});

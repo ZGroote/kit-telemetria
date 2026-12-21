@@ -10,6 +10,8 @@ async function pagina(largura=1440){
   p.on('pageerror',e=>erros.push(e.message));p.setDefaultTimeout(4500);
   return p;
 }
+// ao encolher a tela, o gráfico se redesenha no quadro seguinte: espera por isso e falha se a sobra ficar
+const semSobra=pg=>pg.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth).catch(()=>assert.fail(pg.viewportSize().width+' px com rolagem lateral'));
 try{
   const p=await pagina();
   const bot=(nome,onde=p)=>onde.getByRole('button',nome==='Meus painéis'?{name:/: Meus painéis$/}:{name:nome,exact:true});
@@ -50,7 +52,7 @@ try{
   await dialogo.getByLabel('Primeiro indicador').selectOption({label:'Pediu orçamento'});
   await clicar('Adicionar ao painel');
   assert.match(await cards.last().innerText(),/0,5\d%/);
-  await clicar('Adicionar cartão');await texto('Funil por alcance');
+  await clicar('Adicionar cartão');await texto('Funil');
   await dialogo.getByLabel('Seguir as etapas enviadas pelo site').uncheck();
   await clicar('Adicionar etapa');await clicar('Subir etapa',dialogo.locator('.e-etapa').last());
   await clicar('Adicionar ao painel');assert.equal(await cards.last().locator('.e-barra').count(),3);
@@ -197,7 +199,7 @@ try{
     falhar=true;await bot('Atualizar',r.locator('.e-dados')).click();
     await r.getByText('Não consegui consultar este recorte: banco fora').first().waitFor();
     await r.setViewportSize({width:320,height:700});
-    assert.ok(await r.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'320 px sem rolagem lateral');
+    await semSobra(r);
     // JSON: recorte em campanha, período desconhecido, série de 1 dia e mais de 6 recortes são recusados
     await r.setViewportSize({width:1440,height:900});
     const base=await salvo(),card=x=>({tipo:'valor',metrica:'visitas',largura:3,...x});
@@ -217,6 +219,71 @@ try{
     await demo.locator('.e-modal input[type=file]').setInputFiles({name:'x.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...base,nome:'Recorte'}))});await bot('Criar cópia',demo).click();
     const c0=demo.locator('article.e-card').first();assert.match(await c0.innerText(),/dados fixos/);assert.equal(await c0.locator('b.e-valor').count(),0);await demo.close();
     console.log('ok — recorte por cartão: segue o topo, consulta dividida, escrito no cartão, fora das campanhas e validado no JSON');
+  }
+  // ED-09: formas de ver cada lista, só as que os dados sustentam; valores e CSV; funil em sequência
+  {
+    const r=await pagina(),dlg=r.locator('.e-modal'),ult=r.locator('article.e-card').last();
+    await r.goto(arquivo('painel/index.html?demo&idioma=pt#painel').href);await r.waitForSelector('.e-plot');
+    const opcoesDe=async nome=>dlg.getByLabel(nome,{exact:true}).locator('option').allInnerTexts();
+    const novo=async(visual,dados)=>{
+      await bot('Adicionar cartão',r).click();await r.getByText('Ranking',{exact:true}).click();
+      if(dados)await dlg.getByLabel('Dados',{exact:true}).selectOption(dados);
+      await dlg.getByLabel('Visualização',{exact:true}).selectOption(visual);
+    };
+    await bot('Personalizar painel',r).click();
+    await novo('dispersao');
+    assert.deepEqual(await opcoesDe('Visualização'),['Barras','Composição','Volume e conversão','Tabela']);assert.deepEqual(await opcoesDe('Exibir'),['5 linhas','10 linhas']);
+    await dlg.getByLabel('Dados',{exact:true}).selectOption('goals');
+    assert.deepEqual(await opcoesDe('Visualização'),['Barras','Tabela'],'meta não vira composição nem dispersão');
+    assert.equal(await dlg.getByLabel('Visualização',{exact:true}).inputValue(),'barras','a forma que não serve volta para barras');
+    await dlg.getByLabel('Dados',{exact:true}).selectOption('paginas');assert.deepEqual(await opcoesDe('Visualização'),['Barras','Composição','Tabela']);
+    await dlg.getByLabel('Dados',{exact:true}).selectOption('fontes');await dlg.getByLabel('Visualização',{exact:true}).selectOption('dispersao');await dlg.getByLabel('Exibir',{exact:true}).selectOption('10');
+    await bot('Adicionar ao painel',r).click();
+    assert.equal(await ult.locator('.e-plano .e-ponto').count(),7);assert.match(await ult.innerText(),/google[^]*3\.100 · 2,39%[^]*média do site/);
+    const pos=await ult.locator('.e-plano .e-ponto').evaluateAll(l=>l.map(x=>[parseFloat(x.style.left),parseFloat(x.style.bottom)]));
+    assert.ok(Math.abs(pos[0][0]-77.5)<.01,'3.100 num eixo de 0 a 4.000');assert.ok(pos.every(([x,y])=>x>0&&x<=100&&y>=0&&y<=100));
+    assert.ok((await ult.locator('.e-eixo-x').evaluateAll(l=>l.map(x=>x.offsetHeight))).every(a=>a<24),'número do eixo numa linha só');
+    // composição: o resto entra em "Outras" e as partes somam 100%
+    await novo('composicao');await dlg.getByLabel('Exibir',{exact:true}).selectOption('3');await bot('Adicionar ao painel',r).click();
+    const partes=await ult.locator('.e-leg .e-linha strong').allInnerTexts();
+    assert.equal(partes.length,4);assert.match(await ult.innerText(),/Outras \(4\)/);
+    assert.ok(Math.abs(partes.reduce((t,x)=>t+parseFloat(x.replace(',','.')),0)-100)<.3,partes.join());
+    // tabela: colunas, ordem e linhas escolhidas; clicar no cabeçalho reordena
+    await novo('tabela','paginas');await dlg.getByLabel('LCP p75').check();await dlg.getByLabel('Saída',{exact:true}).uncheck();
+    await dlg.getByLabel('Ordenar por').selectOption({label:'LCP p75'});await bot('Adicionar ao painel',r).click();
+    const topo=()=>ult.locator('thead th').allInnerTexts(),col=()=>ult.locator('tbody tr td:first-child').allInnerTexts();
+    assert.deepEqual((await topo()).map(x=>x.trim()),['Página','Aberturas','Visitas','Tempo médio','LCP p75']);
+    assert.deepEqual([(await col())[0],(await col()).at(-1)],['/produtos/camiseta-basica','/contato'],'maior LCP primeiro e sem medição no fim');
+    await ult.getByRole('button',{name:'Aberturas'}).click();assert.equal((await col())[0],'/');
+    // todos os valores, com CSV
+    await bot('Ver valores',ult).click();assert.equal(await dlg.locator('thead th').count(),10);
+    const [arq]=await Promise.all([r.waitForEvent('download'),bot('Exportar CSV',dlg).click()]);
+    const csv=readFileSync(await arq.path(),'utf8');assert.match(csv,/DADOS FICTÍCIOS/);assert.match(csv,/camiseta-basica/);
+    await r.keyboard.press('Escape');
+    await bot('Ver valores',r.locator('.e-serie').first()).click();assert.ok(await dlg.locator('tbody tr').count()>=28);await r.keyboard.press('Escape');
+    // funil em sequência: 1.180 dos 3.900 que viram um produto
+    await bot('Adicionar cartão',r).click();await r.getByText('Funil',{exact:true}).click();await dlg.getByLabel('Como contar').selectOption('sequencia');
+    assert.ok(!(await dlg.getByLabel('Seguir as etapas enviadas pelo site').isVisible()));await bot('Adicionar ao painel',r).click();
+    assert.match(await ult.innerText(),/Funil em sequência[^]*104 visitas fizeram os 4 passos na ordem[^]*30,26%[^]*1\.180 de 3\.900 visitas/);
+    // destaque violeta não repete a cor de duas fatias (defeito anterior)
+    const rosca=r.locator('.e-donut').first();assert.equal(new Set(await rosca.locator('.e-bolinha').evaluateAll(l=>l.map(x=>getComputedStyle(x).backgroundColor))).size,3);
+    await bot('Salvar painel',r).click();
+    const base=await r.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>k.startsWith('tel-layout-v1:'))[1]).paineis[0]);
+    assert.equal(base.versao,3);assert.deepEqual(base.cartoes.at(-2),{tipo:'lista',titulo:'',largura:6,cor:'auto',lista:'paginas',limite:5,visual:'tabela',colunas:['visualizacoes','sessoes','tempo_medio_s','lcp_p75_ms'],ordem:'lcp_p75_ms'});
+    for(const w of [320,390,768]){await r.setViewportSize({width:w,height:800});await semSobra(r);}
+    await r.setViewportSize({width:1440,height:900});
+    const L=x=>({tipo:'lista',lista:'goals',largura:6,...x});
+    for(const [c,msg] of [[L({visual:'composicao'}),/não aceitam essa visualização/],[L({visual:'tabela',colunas:['receita']}),/Opção desconhecida/],[L({visual:'tabela',colunas:[]}),/pelo menos uma coluna/],[L({limite:50}),/Opção desconhecida/],[{tipo:'alcance',largura:6,sequencia:true,etapas:['visitas','conversoes']},/ordem deles/]]){
+      await bot('Meus painéis',r).click();await bot('Importar',r).click();
+      await dlg.locator('input[type=file]').setInputFiles({name:'x.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...base,cartoes:[c]}))});
+      await dlg.locator('.e-erro').filter({hasText:msg}).waitFor();await r.keyboard.press('Escape');
+    }
+    // metas desligadas e servidor sem funil_transicoes: aviso, nunca zero inventado
+    await r.evaluate(()=>{REL.config={...REL.config,metas:false};delete REL.funil_transicoes;carregar();});
+    await r.getByText('A conversão precisa de visitas e de metas ligadas.').waitFor();
+    await r.evaluate(()=>{REL.config={...REL.config,metas:true};carregar();});await r.getByText(/Este servidor ainda não mede a sequência/).waitFor();
+    assert.deepEqual(erros,[]);await r.close();
+    console.log('ok — formas do ranking só onde os dados sustentam, tabela com colunas e ordem, valores em CSV e funil em sequência');
   }
   // ROAS só com o gasto conferido em todos os dias: 7 de 30 dias lançados davam 4,29× no lugar de 1,00×
   const roas=await pagina();let cobGasto='parcial';

@@ -14,7 +14,7 @@ for (const proibido of [/\bdocument\b/, /\bwindow\b/, /\blocalStorage\b/, /\bses
 
 const nomes = ['usarIdioma', 'escolherIdioma', 'T', 'apiDe', 'N', 'num', 'pct', 'pctCurto', 'razao', 'seg', 'ms', 'diaBR', 'dataIso', 'moeda',
   'faixa', 'marcasEixo', 'diaLocal', 'somarDias', 'semProvaDoGasto', 'semOrigemInverte', 'qrMatriz', 'lerCsv', 'lerValor', 'negociosDaPlanilha',
-  'intervaloQs', 'diasNoIntervalo', 'ladoComparar', 'diferencaComparar', 'linhaSite', 'moedaEm', 'lerMenu', 'qsRecorte', 'nomeRecorte'];
+  'intervaloQs', 'diasNoIntervalo', 'ladoComparar', 'diferencaComparar', 'linhaSite', 'moedaEm', 'lerMenu', 'qsRecorte', 'nomeRecorte', 'tetoEixo'];
 // o que vem do vm tem outro Array/Object: compara pelo conteúdo
 const igual = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b, m);
 const ctx = vm.createContext({ TextEncoder });
@@ -182,6 +182,8 @@ assert.equal(P.qsRecorte({ fonte: '', disp: '' }, 'desde=a&ate=b', topoR), 'desd
 assert.equal(P.qsRecorte({ dias: 30, fonte: 'google' }, 'dias=30', topoR), P.qsRecorte(null, 'dias=30', topoR));
 assert.equal(P.nomeRecorte({ dias: 7, fonte: 'instagram' }, '30 dias', topoR), 'instagram · celular · últimos 7 dias');
 assert.equal(P.nomeRecorte({ fonte: '', caminho: '' }, '30 dias', topoR), 'todas as fontes · celular · 30 dias', 'só diz "todas" quando tira um filtro do topo');
+
+assert.deepEqual([3100, 5.7, 0.83, 1000, 0, 0.3, 7].map(P.tetoEixo), [4000, 6, 1, 1000, 1, 0.3, 8], 'topo do eixo redondo e nunca abaixo do valor');
 
 // menu do site (ED-07): lixo vira padrão, tela nova entra ao lado da vizinha, a inicial nunca some
 const T5 = ['a', 'b', 'c', 'd', 'e'];
