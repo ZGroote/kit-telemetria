@@ -550,6 +550,12 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   assert.deepEqual(plano.manuais, ['2026-12-07'], 'dia com lançamento manual não lança (contaria duas vezes)');
   assert.deepEqual(plano.casadas, [1, 2], 'campanhas do kit que a plataforma devolveu (a sem gasto também conta)');
   assert.match(A.planoAnuncios('meta', [g('Black Friday', '2026-12-05', 1, 'b', 'USD')], camps, [], 'BRL').erro, /USD.*BRL/, 'moeda diferente: não lança');
+  // auditoria G03/G05: lançamento automático num dia buscado que a plataforma não informa mais vai a zero; fora da
+  // janela, de outra plataforma ou manual, fica
+  const sem = A.planoAnuncios('meta', [g('Black Friday', '2026-12-07', 30)], camps, [...lanc,
+    { id: 53, campanha: 2, inicio: '2026-12-08', fim: '2026-12-08', valor: 9, lancado_por: A.LANCADO_POR.google }], 'BRL', [], [], { desde: '2026-12-06', ate: '2026-12-08' });
+  assert.deepEqual(sem.lancar.map((x) => [x.campanha, x.dia, x.valor, x.substitui]), [[1, '2026-12-06', 0, 50]]);
+  assert.deepEqual(A.planoAnuncios('meta', [], camps, lanc, 'BRL').lancar, [], 'sem janela (chamada antiga): não zera nada');
 
   // Meta: token no cabeçalho (não na URL), segue a paginação
   const urls = [];

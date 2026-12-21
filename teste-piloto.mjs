@@ -7,7 +7,8 @@
 //   4. o CRM manda o mesmo negócio duas vezes (e pela planilha): conta uma vez;
 //   5. relatório: investimento igual ao da plataforma, receita, retorno; alerta da campanha que gastou sem visita, que
 //      repete até o webhook aceitar e depois silencia;
-//   6. painel com uma API anterior à conferência do gasto (sem o campo de cobertura): retorno indisponível, não inventado.
+//   6. painel com uma API anterior à conferência do gasto (sem o campo de cobertura): retorno indisponível, não inventado;
+//   7. o anúncio religado à mão a outra campanha: o gasto muda de lado sem dobrar; campanha que a Meta parou de informar vai a zero.
 // Planilha (CSV) e arquivo do painel respeitando o bloqueio ficam no teste-painel.mjs; o caminho HTTP, no teste.mjs.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -143,4 +144,22 @@ assert.ok([...vista.campanhas, vista.total].every((x) => x.retorno === null && x
 assert.equal(vista.campanhas.find((c) => c.id === natal).investimento, 480, 'investimento e receita continuam');
 assert.equal(vista.total.receita, 1200);
 
-console.log(`ok — piloto ensaiado: Meta fora, de volta e corrigida (${urls} consultas), dia zerado, negócio repetido, retorno, alerta e API antiga`);
+// 7) alguém religa à mão o anúncio do Outdoor ao Natal (auditoria G05/G06): o gasto muda de lado, não dobra
+assert.equal((await banco.rpc('anuncio_vincular', { p_projeto: P, p_plataforma: 'meta', p_conta: 'act_1', p_externo: '902', p_nome: 'Outdoor26',
+  p_campanha: natal, p_origem: 'manual', p_por: 'painel' })).error, null);
+m = await relatorio();
+assert.ok([natal, outdoor].every((id) => linha(m, id).cobertura_investimento.estado !== 'completa'), 'religado: os dias das duas voltam a pendentes');
+assert.equal(m.total.retorno, null, 'sem retorno enquanto não reconfere');
+const r7 = await importar();
+assert.equal(r7.meta.desde, dia(DIAS), 'volta até o primeiro dia pendente');
+m = await relatorio();
+assert.deepEqual([linha(m, natal).investimento, linha(m, outdoor).investimento, m.total.investimento], [680, 0, 680], 'o Outdoor foi para o Natal, sem ficar nos dois (o total não muda)');
+assert.equal(m.total.cobertura_investimento.estado, 'completa');
+assert.equal((await um(`select count(*)::int n from investimentos where projeto = $1 and campanha = $2 and substituido_por is not null and valor = 20`, [P, outdoor])).n, DIAS, 'o valor antigo fica no histórico');
+// a plataforma para de informar uma campanha (G03): o dia lançado antes vai a zero, não fica com o valor velho
+const buscarAntes = buscar;
+const semNatal = async (url, op) => { const r = await (await buscarAntes(url, op)).json(); r.data = r.data.filter((x) => x.campaign_id !== '901' || x.date_start !== dia(1)); return new Response(JSON.stringify(r)); };
+await importarAnuncios(banco, P, hoje, env, semNatal);
+assert.equal((await relatorio()).total.investimento, 630, 'o dia 1 do Natal perdeu os R$ 50 que a Meta não informa mais');
+
+console.log(`ok — piloto ensaiado: Meta fora, de volta e corrigida (${urls} consultas), dia zerado, negócio repetido, retorno, alerta, API antiga e anúncio religado`);

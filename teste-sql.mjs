@@ -281,7 +281,7 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
 }
 
 
-// cobertura do gasto: dia conferido = lançamento vigente (inclusive de R$ 0) ou importação completa dos anúncios (zero
+// cobertura do gasto: dia conferido = lançamento manual vigente (inclusive de R$ 0) ou importação completa dos anúncios (zero
 // comprovado); hoje nunca é previsto; a importação sabe de onde recomeçar
 {
   const H = '(now() at time zone fuso())::date';
@@ -293,7 +293,13 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   await lanca(ca, 3, 3, 12, 'Meta Ads (automático)', 'cob-1');
   const cob = async () => Object.fromEntries((await um(`select investimento_cobertura('cob', ${H}-9, ${H}) x`)).x.map((x) => [x.campanha, x]));
   let k = await cob();
-  assert.deepEqual([k[ca].previstos, k[ca].verificados, k[ca].anuncios], [9, 1, false], 'de -9 a ontem (hoje não), só o dia lançado');
+  // lançamento automático sem a conferência não resolve o dia (a importação sempre lança e confere juntos; religar tira
+  // a conferência e o dia volta a pendente até reimportar, auditoria G05)
+  assert.deepEqual([k[ca].previstos, k[ca].verificados, k[ca].anuncios], [9, 0, false], 'de -9 a ontem (hoje não), nada conferido');
+  // quem já tinha lançamentos automáticos antes desta regra: a migração confere os dias deles uma vez (e roda de novo sem erro)
+  await db.exec(readFileSync(new URL('./supabase/migrations/20261222000000_religar_anuncio.sql', import.meta.url), 'utf8'));
+  assert.equal((await cob())[ca].verificados, 1, 'o dia lançado antes da regra continua conferido');
+  await db.query(`delete from investimento_conferido where projeto = 'cob'`);
   assert.deepEqual([k[cb].previstos, k[cb].verificados, k[cb].pendentes[0]], [5, 0, await dia(9)], 'só a vigência da campanha');
   const pend = async () => (await um(`select anuncios_pendente('cob','meta','Meta Ads (automático)') x`)).x;
   assert.deepEqual(await pend(), { ja: false, desde: await dia(30) }, 'campanha da Meta (tem lançamento dela): pendente desde o início');

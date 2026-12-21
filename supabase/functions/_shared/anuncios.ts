@@ -101,7 +101,7 @@ export async function gastoGoogle(cliente: string, env: (k: string) => string | 
 // (substitui), com motivo. Dia com lançamento manual da mesma campanha: não lança (contaria duas vezes) e avisa.
 type Pendente = { conta: string; id: string; nome: string; valor: number; candidatos?: number[] };
 export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas: CampanhaKit[], lancamentos: Lancamento[], moeda: string,
-  vinculos: Vinculo[] = [], apelidos: { chave: string; campanha: number }[] = []) {
+  vinculos: Vinculo[] = [], apelidos: { chave: string; campanha: number }[] = [], janela: { desde: string; ate: string } | null = null) {
   const outra = gastos.find((g) => g.moeda && g.moeda !== moeda);
   if (outra) return { lancar: [], sem_par: [], manuais: [], casadas: [], vincular: [], ambiguos: [], sem_vinculo: [], erro: `a conta de anúncios está em ${outra.moeda} e o projeto em ${moeda}` };
   const ligado = new Map(vinculos.filter((v) => v.plataforma === plataforma).map((v) => [`${v.conta}|${v.externo}`, Number(v.campanha)]));
@@ -125,6 +125,14 @@ export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas
     somas.set(k, Math.round(((somas.get(k) ?? 0) + g.valor) * 100) / 100);
   }
   const meu = LANCADO_POR[plataforma];
+  // lançamento automático desta plataforma, num dia buscado agora, que ela não informa mais (vínculo trocado, campanha
+  // sem gasto): o valor certo é zero. Sem isto, religar levava o gasto para a nova e deixava a antiga com o mesmo valor
+  // (dobrava o total, auditoria G05/G06); a plataforma só omite a linha, não manda zero (G03)
+  if (janela) for (const l of lancamentos) {
+    if (l.lancado_por !== meu || l.inicio !== l.fim || l.inicio < janela.desde || l.inicio > janela.ate || !Number(l.valor)) continue;
+    const k = `${l.campanha}|${l.inicio}`;
+    if (!somas.has(k)) somas.set(k, 0);
+  }
   const lancar: { campanha: number; dia: string; valor: number; chave: string; substitui: number | null }[] = [];
   const manuais = new Set<string>();
   for (const [k, valor] of somas) {
@@ -166,7 +174,7 @@ export async function importarAnuncios(db: Banco, projeto: string, hoje: string,
       const { desde } = janelaAnuncios(hoje, pend, inicios[0] ?? null);
       const gastos = plataforma === 'meta' ? await gastoMeta(contas.meta!.conta, contas.meta!.token, desde, ate, buscar)
         : await gastoGoogle(contas.google!.cliente, env, desde, ate, buscar);
-      const plano = planoAnuncios(plataforma, gastos, campanhas, lancamentos, moeda, vinculos, apelidos);
+      const plano = planoAnuncios(plataforma, gastos, campanhas, lancamentos, moeda, vinculos, apelidos, { desde, ate });
       if (plano.erro) { resultado[plataforma] = { erro: plano.erro }; continue; }
       // vínculo antes do lançamento: a próxima vez acha pelo ID, mesmo que o anúncio mude de nome
       for (const v of plano.vincular) {

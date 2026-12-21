@@ -751,12 +751,15 @@ como investimento (o mesmo das Configurações, com "Meta Ads (automático)" ou 
   conferido para as campanhas dela, inclusive os sem gasto (zero comprovado, não "esqueceram de lançar"). Resposta
   incompleta (mais de 50 páginas, erro no meio) não confere nem lança nada. A aba Campanhas mostra, por plataforma,
   a última sincronização, o erro da última vez, quantas tentativas seguidas falharam e quando foi o último sucesso;
-  dia sem conferir aparece com a plataforma que falta.
+  dia sem conferir aparece com a plataforma que falta. Dia que a plataforma parou de informar (campanha sem gasto,
+  anúncio religado) tem o lançamento automático trocado por zero, com o valor antigo no histórico.
 
 - **Par:** a campanha do anúncio fica ligada à do kit pelo **ID dela na plataforma** (e na conta). Na primeira vez, o kit
   acha pelo nome, com a regra acima ("Black Friday" vai para `black-friday`), e guarda o vínculo: renomear o anúncio
   depois não muda o destino do gasto. Nome que serve a duas campanhas do kit, ou a nenhuma, não é lançado e aparece em
-  Configurações → Atribuição para ligar à mão. Nos parâmetros de URL do anúncio, prefira a `utm_campaign` escrita
+  Configurações → Atribuição para ligar à mão. **Trocar** um vínculo devolve os dias dessa plataforma, nas duas
+  campanhas, para "sem conferir" (sem retorno) até a próxima importação, que volta até 90 dias e passa o gasto de uma
+  para a outra sem somar nas duas. Nos parâmetros de URL do anúncio, prefira a `utm_campaign` escrita
   (`utm_campaign=black-friday`) a `{{campaign.name}}`: com o nome da plataforma, renomear o anúncio muda a `utm_campaign`
   das visitas novas, e elas deixam de casar com a campanha do kit.
 - **Correções:** a Meta e o Google ajustam o gasto dos últimos dias; quando o valor muda, o kit lança uma correção (o
@@ -862,8 +865,8 @@ contam dois), **retorno por real** (receita atribuída ÷ investimento, o ROAS; 
 foi vendido, e atribuição por toque não prova que a campanha causou a venda) e **taxa de fechamento** (ganhos ÷
 ganhos + perdidos). Custo e retorno só aparecem com cobertura completa, investimento lançado, **gasto conferido em todos
 os dias** e base declarada completa, e nunca na visão calendário. Gasto conferido: cada dia de campanha no período (até
-ontem) tem um lançamento que o cobre, digitado ou importado (R$ 0 vale, para dizer que não houve gasto), ou a importação
-dos anúncios consultou o dia e não achou gasto. Com dia faltando, o investimento é só o observado (7 dias de R$ 100 num
+ontem) tem um lançamento digitado que o cobre (R$ 0 vale, para dizer que não houve gasto), ou a importação dos anúncios
+consultou o dia (com ou sem gasto). Com dia faltando, o investimento é só o observado (7 dias de R$ 100 num
 mês de anúncio dariam um retorno mais de 4 vezes maior que o real), e o painel diz quantos dias faltam e quais. Na visão calendário,
 nunca: lá a receita do mês pode vir de verba de meses antes (é fluxo, não eficiência). Sem nenhum
 negócio recebido do CRM, receita, contagens e indicadores ficam vazios (não zero). "~" marca base menor que 30: pista,
