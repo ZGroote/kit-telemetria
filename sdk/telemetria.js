@@ -165,19 +165,23 @@
     if (!timer) timer = setTimeout(enviar, 5000);
   }
 
-  // ---- de onde veio (só na primeira página da aba; o servidor transforma em fonte/meio) ----
-  var utm = {};
-  ['source', 'medium', 'campaign', 'content', 'term'].forEach(function (k) {
-    var v = q.get('utm_' + k); if (v) utm[k] = v.slice(0, 100);
-  });
-  var clid = ['gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'twclid', 'li_fat_id', 'igshid', 'igsh', 'srsltid', 'yclid', 'epik']
-    .filter(function (k) { return q.has(k); })[0] || '';
+  // ---- de onde veio (na primeira página da visita; o servidor transforma em fonte/meio) ----
+  function origem() {   // utm e clique de anúncio do endereço atual
+    var p = new URLSearchParams(location.search), u = {};
+    ['source', 'medium', 'campaign', 'content', 'term'].forEach(function (k) {
+      var v = p.get('utm_' + k); if (v) u[k] = v.slice(0, 100);
+    });
+    var c = ['gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'twclid', 'li_fat_id', 'igshid', 'igsh', 'srsltid', 'yclid', 'epik']
+      .filter(function (k) { return p.has(k); })[0] || '';
+    return { utm: u, clid: c, camp: c + JSON.stringify(u) };
+  }
+  var o = origem(), utm = o.utm, clid = o.clid;
   var ref = '';
   try { ref = document.referrer ? new URL(document.referrer).hostname : ''; } catch (e) {}
   if (ref === location.hostname) ref = '';   // navegação dentro do próprio site
 
   // Visita = a aba, até 30 min parada ou outra campanha (utm/clique de anúncio)
-  var camp = clid + JSON.stringify(utm);
+  var camp = o.camp;
   sessao = lido('sessao'); inicio = +lido('inicio');
   if (!sessao || !inicio || Date.now() - lido('ultimo') > MEIA_HORA || camp != '{}' && camp != lido('camp')) novaVisita();
   if (camp != '{}') guardar('camp', camp);
@@ -234,11 +238,11 @@
       el.getAttribute('aria-label') || el.getAttribute('title') || el.id || el.tagName.toLowerCase();
     return t.length > 60 ? t.slice(0, 60) + '…' : t;
   }
-  function abrirPagina(primeira) {
+  function abrirPagina(primeira, nova) {
     pag = { pv: novoId(), caminho: location.pathname, ativo: 0, rolagem: 0, secoes: {}, primeira: primeira, vistos: {}, enviados: {}, campos: {} };
     var d = { titulo: document.title, largura: largura };
     for (var k in aparelho) d[k] = aparelho[k];
-    if (primeira) { d.ref = ref; d.utm = utm; d.clid = clid; }
+    if (primeira || nova) { d.ref = primeira ? ref : ''; d.utm = utm; d.clid = clid; }
     if (abrindo) { d.entrada = 1; abrindo = 0; }   // a view que abre a visita: o servidor confia nela, não na ordem de chegada
     por('view', d);
     observarClicaveis();
@@ -275,10 +279,13 @@
   addEventListener('load', observarClicaveis);
 
   // Sites de uma página só: a rota muda sem recarregar.
+  // Outra campanha no endereço (utm/clique de anúncio novo) abre outra visita, como numa página recarregada (auditoria S05).
   function trocouRota() {
-    if (location.pathname === pag.caminho) return;
+    var o = origem(), nova = o.camp != '{}' && o.camp != lido('camp');
+    if (location.pathname === pag.caminho && !nova) return;
     fecharPagina();
-    abrirPagina(false);
+    if (nova) { novaVisita(); guardar('camp', o.camp); utm = o.utm; clid = o.clid; }
+    abrirPagina(false, nova);
   }
   ['pushState', 'replaceState'].forEach(function (m) {
     var original = history[m];

@@ -607,7 +607,7 @@ Toda tabela tem **Exportar CSV**, que abre certo no Excel.
 
 | No painel | Significado |
 |---|---|
-| **Visitas** | Uma aba aberta no site. Fechou a aba e voltou depois, ficou 30 minutos parada ou chegou por outra campanha (outro `utm_*` ou clique de anúncio) = nova visita. A que começa depois de 30 minutos parada entra sem campanha nem site anterior. |
+| **Visitas** | Uma aba aberta no site. Fechou a aba e voltou depois, ficou 30 minutos parada ou chegou por outra campanha (outro `utm_*` ou clique de anúncio, também numa troca de rota sem recarregar) = nova visita. A que começa depois de 30 minutos parada entra sem campanha nem site anterior. |
 | **Visitantes por dia, somados** | Pessoas diferentes em cada dia, somadas no período. Sem cookie, a mesma pessoa em dias diferentes conta uma vez por dia (veja seção 7). "—" = sem dado (coletado antes da v2), não zero. |
 | **Porcentagens** | Sempre com o n ao lado: `42,9% (3 de 7)`. Com "~" na frente, a base tem menos de 30 visitas: é uma pista, não uma conclusão. |
 | **Páginas abertas** | Total de páginas carregadas (inclui troca de rota em React/Next). |

@@ -43,7 +43,7 @@ async function abrir({ html = pagina(), url = 'https://site.teste/', config = TU
   const pg = await c.newPage();
   await pg.goto(url);
   await pg.waitForTimeout(400);
-  const eventos = () => lotes.flatMap((l) => l.eventos.map((e) => ({ ...e, pessoa: l.pessoa })));
+  const eventos = () => lotes.flatMap((l) => l.eventos.map((e) => ({ ...e, pessoa: l.pessoa, sessao: l.sessao })));
   const fechar = async () => { await pg.evaluate(() => dispatchEvent(new Event('pagehide'))); await pg.waitForTimeout(200); };
   return { c, pg, lotes, eventos, fechar };
 }
@@ -69,6 +69,20 @@ async function cenarios() {
   assert.notEqual(views[0].pv, views[1].pv);
   assert.ok(ev.some((e) => e.tipo === 'tempo' && e.caminho === '/' && e.pv === views[0].pv));
   assert.equal(views[1].dados.utm, undefined);
+  await t.c.close();
+}
+// 2b) auditoria S05: campanha nova na troca de rota abre outra visita com a origem nova; a mesma campanha ou nenhuma, não
+{
+  const t = await abrir({ url: 'https://site.teste/?utm_source=insta&utm_campaign=alfa' });
+  await t.pg.evaluate(() => history.pushState({}, '', '/a?utm_source=insta&utm_campaign=alfa'));   // a mesma: segue a visita
+  await t.pg.evaluate(() => history.pushState({}, '', '/a?utm_source=insta&utm_campaign=beta'));   // só a consulta mudou
+  await t.pg.evaluate(() => history.pushState({}, '', '/b'));                                       // sem campanha: segue a beta
+  await t.fechar();
+  const views = t.eventos().filter((e) => e.tipo === 'view');
+  assert.deepEqual(views.map((v) => [v.caminho, v.dados.utm?.campaign ?? null, v.dados.entrada ?? 0]),
+    [['/', 'alfa', 1], ['/a', null, 0], ['/a', 'beta', 1], ['/b', null, 0]]);
+  assert.equal(views[0].sessao, views[1].sessao); assert.notEqual(views[1].sessao, views[2].sessao); assert.equal(views[2].sessao, views[3].sessao);
+  assert.ok(t.eventos().some((e) => e.tipo === 'tempo' && e.pv === views[1].pv && e.sessao === views[1].sessao), 'a página anterior fecha na visita dela');
   await t.c.close();
 }
 // 3) meta sai na hora (sem esperar os 5 s)
