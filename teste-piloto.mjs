@@ -73,6 +73,11 @@ const relatorio = async () => (await tabelaCampanhas(banco, P, dia(DIAS), dia(1)
 const linha = (m, id) => m.campanhas.find((c) => c.id === id);
 const alertasAtivos = async () => (await um(`select count(*)::int n from alertas_estado where projeto = $1`, [P])).n;
 
+// a leitura única (campanhas_com_cobertura, auditoria R06) devolve o mesmo que as duas funções separadas
+const junto = (await banco.rpc('campanhas_com_cobertura', { p_projeto: P, p_desde: dia(DIAS), p_ate: dia(1), p_visao: 'safra', p_toque: 'ultimo' })).data;
+assert.deepEqual(junto.tabela, (await banco.rpc('campanhas_tabela', { p_projeto: P, p_desde: dia(DIAS), p_ate: dia(1), p_visao: 'safra', p_toque: 'ultimo' })).data);
+assert.deepEqual(junto.cobertura, (await banco.rpc('investimento_cobertura', { p_projeto: P, p_desde: dia(DIAS), p_ate: dia(1) })).data);
+
 // 1) a Meta fora do ar
 const r1 = await importar();
 assert.match(r1.meta.erro, /^Meta: 500 Service temporarily unavailable/);

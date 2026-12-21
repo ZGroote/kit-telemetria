@@ -664,4 +664,21 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   assert.equal(al.avaliados.some((x) => x.regra === 'campanha_sem_visita'), false, 'BF B com 0 visitas, mas em conflito: indeterminado');
   assert.equal(R.alertasCampanhas(livre, inv, null, 30).ativos.some((x) => x.regra === 'campanha_sem_visita' && x.chave === '3'), true, 'sem conflito: avisa');
 }
+// auditoria R06: tabela e cobertura do gasto numa leitura só; sem a função nova (banco antigo), a cobertura vem antes
+{
+  const { tabelaCampanhas } = await import(new URL('./supabase/functions/_shared/campanhas.ts', import.meta.url));
+  const tabela = { campanhas: [{ id: 1, nome: 'A' }], metricas: {}, investimentos: [{ campanha: 1, valor: 100 }] };
+  const cobertura = [{ campanha: 1, previstos: 1, verificados: 1 }];
+  const banco = (temNova) => { const chamadas = []; return { chamadas, rpc: async (f) => {
+    chamadas.push(f);
+    if (f === 'campanhas_com_cobertura') return temNova ? { data: { tabela, cobertura }, error: null } : { data: null, error: { message: 'Could not find the function' } };
+    return { data: f === 'campanhas_tabela' ? tabela : cobertura, error: null };
+  } }; };
+  const nova = banco(true), antiga = banco(false);
+  const [a, b] = [await tabelaCampanhas(nova, 'p', '2026-12-01', '2026-12-01'), await tabelaCampanhas(antiga, 'p', '2026-12-01', '2026-12-01')];
+  assert.deepEqual(nova.chamadas, ['campanhas_com_cobertura'], 'uma leitura só');
+  assert.deepEqual(antiga.chamadas, ['campanhas_com_cobertura', 'investimento_cobertura', 'campanhas_tabela'], 'banco antigo: cobertura antes da tabela');
+  assert.deepEqual(a.m, b.m, 'o mesmo resultado pelos dois caminhos');
+  assert.equal(a.m.campanhas[0].cobertura_investimento.estado, 'completa');
+}
 console.log('ok — regras conferem');

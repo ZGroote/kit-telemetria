@@ -14,7 +14,8 @@
 //   GET  /relatorio?projeto=meu-site&negocios=1                -> últimos 200 negócios (só a chave do relatório)
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import { contasDoProjeto, importarAnuncios } from '../_shared/anuncios.ts';
-import { ORIGEM_VALIDA, datasPeriodoCampanhas, enviarAlertas, erroEmIngles, lerConfig, lerNegocio, lerUtmCampanha, lerVisita, montarCampanhas, texto, urlValida, validarAtribuicao } from '../_shared/regras.ts';
+import { tabelaCampanhas } from '../_shared/campanhas.ts';
+import { ORIGEM_VALIDA, datasPeriodoCampanhas, enviarAlertas, erroEmIngles, lerConfig, lerNegocio, lerUtmCampanha, lerVisita, texto, urlValida, validarAtribuicao } from '../_shared/regras.ts';
 const ambiente = (k: string) => Deno.env.get(k);
 // O painel vê só se cada plataforma está ligada e o resumo da última vez: a conta e o token ficam nos segredos.
 const anunciosEstado = (projeto: string, e: Record<string, unknown> | null) => {
@@ -201,16 +202,16 @@ Deno.serve(async (req) => {
     let periodo: ReturnType<typeof datasPeriodoCampanhas>;
     try { periodo = datasPeriodoCampanhas(q('desde'), q('ate'), q('dias')); }
     catch { return json({ erro: 'período inválido (use dias de 1 a 400 ou desde/ate ISO, com ate exclusivo)' }, 400); }
-    // uma leitura só (campanhas_tabela): cadastro, métricas e investimento do mesmo retrato do banco
-    const { data: t, error } = await db.rpc('campanhas_tabela', { p_projeto: projeto, p_desde: periodo.desde, p_ate: periodo.ate, p_visao: visao, p_toque: toque });
-    if (error) {
-      if (/projeto nao encontrado/i.test(error.message)) return json({ erro: 'projeto não existe' }, 404);
-      return /periodo invalido/i.test(error.message) ? json({ erro: 'período inválido' }, 400) : json({ erro: 'falha ao consultar campanhas' }, 500);
+    // uma leitura só (campanhas_com_cobertura): cadastro, métricas, investimento e cobertura do gasto do mesmo retrato
+    // do banco; a coleta usa a mesma função (_shared/campanhas.ts)
+    let lido: Awaited<ReturnType<typeof tabelaCampanhas>>;
+    try { lido = await tabelaCampanhas(db, projeto, periodo.desde, periodo.ate, visao, toque); }
+    catch (error) {
+      const msg = String((error as Error)?.message ?? '');
+      if (/projeto nao encontrado/i.test(msg)) return json({ erro: 'projeto não existe' }, 404);
+      return /periodo invalido/i.test(msg) ? json({ erro: 'período inválido' }, 400) : json({ erro: 'falha ao consultar campanhas' }, 500);
     }
-    // dias de gasto conferidos (falha aqui não derruba a tabela: sem cobertura, retorno e custos ficam indisponíveis)
-    const { data: cob, error: ec } = await db.rpc('investimento_cobertura', { p_projeto: projeto, p_desde: periodo.desde, p_ate: periodo.ate });
-    if (ec) console.error('investimento_cobertura:', ec.message);
-    const montado = montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes, negocios: t.negocios, visao, toque, conflitos: t.conflitos }, t.investimentos ?? [], ec ? null : cob);
+    const { t, m: montado } = lido;
     // estado da importação dos anúncios (a aba Campanhas mostra se sincronizou); só lê com conta ligada, e falha aqui não derruba a tabela
     let anuncios = null;
     const contas = contasDoProjeto(projeto, ambiente);
