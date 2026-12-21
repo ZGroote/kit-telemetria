@@ -27,7 +27,7 @@ painel/index.html ──GET/POST + x-chave──> supabase/functions/relatorio �
 | `supabase/functions/_shared/anuncios.ts` | Gasto do Meta Ads (Insights, `META_VERSAO`) e do Google Ads (REST `googleAds:search`, `GOOGLE_VERSAO`) por campanha e dia; par pelo `utm_campaign`; lança como investimento só por rpc (`anuncios_dados`, `investimento_lancar_em`, `anuncios_salvar`), porque o cliente da VPS não tem os filtros do PostgREST. | `contasDoProjeto`, `planoAnuncios`, `importarAnuncios` |
 | `supabase/functions/relatorio/index.ts` | Relatório e configurações, protegido por `x-chave` (segredo `RELATORIO_CHAVE`). Resultados do CRM com `RESULTADO_CHAVE`; só consulta (relatório, lista, campanhas) com `LEITURA_CHAVE` (`projeto:chave` só abre aquele projeto). | `Deno.serve` |
 | `supabase/migrations/*.sql` | Esquema e relatório em SQL. Rodam em ordem de nome. | `porteiro()`, `eventos_filtrados()`, `relatorio_periodo()`, `relatorio_extra()`, `relatorio()`, `pessoas_periodo()`, `campos_erros()`, `projetos_resumo()`, `registrar_resultado()`, `alertas_verificar()`, `alertas_confirmar()`, `alertas_novos()`, `anuncios_vez()`, `anuncios_dados()`, `anuncios_salvar()` |
-| `painel/index.html` | Painel em um arquivo (HTML + CSS + JS). Modo demonstração com `?demo`. Relatório em abas (`ABAS`, link `#aba`), cada uma montada só quando aberta. | `h()`, `bloco()`, `tabela()` (ordena pelo cabeçalho com `ordenavel()`), `sv()` e `caixaGrafico()` (gráficos em SVG sem biblioteca, com a dica no mouse: `graficoVisitas()`, `graficoFontes()`), `carregar()` (monta `abas`, `pontosAtencao()` e `desenhar`), `abaCampanhas()`, `gerarDemo()`, listas `coleta` e `modos`, `linksCurtos()` (Links de divulgação; `paginaLinkCurto()` monta o arquivo do link curto; `qrMatriz()` gera o QR code, sem dependência), `mapaCalor()` (abre a página num iframe da altura de uma tela, `?telemetria=off&mapa`, e manda `postMessage({telMapa: y})` ao rolar; o script do site, com `?mapa`, rola até `y`) |
+| `painel/index.html` | Painel em um arquivo (HTML + CSS + JS), em dois scripts. **Parte 1** (`<script id="puras">`): funções puras, sem página, rede nem armazenamento (idioma `escolherIdioma`/`usarIdioma`/`T`, formatação `num`/`pct`/`moeda`, datas, `apiDe`, `semProvaDoGasto`, planilha `lerCsv`/`lerValor`/`negociosDaPlanilha`, `qrMatriz`), testadas no Node pelo `teste-puras.mjs`. **Parte 2**: estado, cliente da API (`pedir`/`pedirRede`) e tela, em seções marcadas com `// ---- `. Modo demonstração com `?demo`. Relatório em abas (`ABAS`, link `#aba`), cada uma montada só quando aberta. | `h()`, `bloco()`, `tabela()` (ordena pelo cabeçalho com `ordenavel()`), `sv()` e `caixaGrafico()` (gráficos em SVG sem biblioteca, com a dica no mouse: `graficoVisitas()`, `graficoFontes()`), `carregar()` (monta `abas`, `pontosAtencao()` e `desenhar`), `abaCampanhas()`, `gerarDemo()`, listas `coleta` e `modos`, `linksCurtos()` (Links de divulgação; `paginaLinkCurto()` monta o arquivo do link curto; `qrMatriz()` gera o QR code, sem dependência), `mapaCalor()` (abre a página num iframe da altura de uma tela, `?telemetria=off&mapa`, e manda `postMessage({telMapa: y})` ao rolar; o script do site, com `?mapa`, rola até `y`) |
 | `painel/index.html`, bloco `Estudio` | Aba Meu painel (`#painel`): layouts de cartões por projeto no `localStorage`, editor, JSON de importação/exportação validado em `validarPasta`/`validarCartao` (só lista de cartões, nunca código). CSS da aba só com `body.e-ativo`. Guia em `docs/EDITOR.md`; modelos em `modelos/`. | `Estudio.abrir`, `Estudio.ativar`, `metricas()` (o que um cartão pode mostrar), `compativel()` (fórmulas permitidas) |
 | `painel/manifest.webmanifest`, ícones em `painel/` | Manifesto e ícones para instalar o painel pelo navegador (Chrome/Edge) como aplicativo, mantendo `painel/index.html` como arquivo único. | |
 | `app/` | Aplicativo de computador (Tauri 2) para Windows, Mac e Linux: só embrulha `painel/index.html`, sem build no painel. Gerado no GitHub Actions por `.github/workflows/app.yml`. | |
@@ -129,6 +129,7 @@ deno check --node-modules-dir=none supabase/functions/coletar/index.ts supabase/
 - `teste-regras.mjs`: `regras.ts` (Node 23.6+, lê TypeScript direto).
 - `teste-leitura.mjs` (CI, job "servidor"): grava um volume conhecido (páginas com audiência desigual, um ano de histórico, dois sites vizinhos, atribuição ligada) e mede o relatório inicial (`&mapa=0`), o mapa (`&mapa=1`), o completo, filtros seletivos e um ano; pedidos juntos (iguais e misturados), planos das consultas de base e custo de escrita por mil eventos. Mediana e p95, ainda sem limite: antes de criar índice, pré-agregação ou partição, compare com estes números. O mapa (`relatorio_mapa`) nunca entra no relatório inicial.
 
+- `teste-puras.mjs`: a parte 1 do painel (funções puras) direto no Node, e a garantia de que ela continua pura.
 - `teste-sql.mjs`: migrações e relatório num Postgres em memória (PGlite).
 - `teste-retencao.mjs`: retenção própria da atribuição (gatilho, entrada fora de ordem, faxina, desligar apaga) no mesmo PGlite.
 - `teste-instalar.mjs`: o `instalar.mjs` em modo simulação (SQL, comandos, validações), sem rede.
@@ -175,6 +176,12 @@ Só os passos 1, 3, 5 e 6 acima. Campo de velocidade ou de tempo também entra e
 2. `telemetria.js`: chave no objeto `cfg` e regra em `permitido()`.
 3. `coletar/index.ts`, se a opção mudar o que é gravado fora de `dados` (como `visitante_dia`).
 4. `painel/index.html`: linha na lista `coleta` (ou `modos`).
+
+### Função nova no painel
+
+Se ela só calcula ou formata (recebe valores, devolve valores), vai na parte 1 (`<script id="puras">`) com um caso no
+`teste-puras.mjs`; o teste recusa `document`, `window`, `fetch`, `localStorage`, `location`, `navigator`, `$(` e `h(` lá dentro.
+Se mexe na tela, na rede ou no armazenamento, vai na parte 2, na seção certa (`// ---- `).
 
 ## Ao terminar uma mudança
 

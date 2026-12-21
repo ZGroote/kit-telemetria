@@ -38,6 +38,8 @@ jobs:
         run: node teste-retencao.mjs
       - name: Script nos navegadores (Chromium, Firefox, WebKit, Android, iPhone) e desempenho
         run: node teste-sdk.mjs
+      - name: Funções puras do painel (sem navegador)
+        run: node teste-puras.mjs
       - name: Painel
         run: node teste-painel.mjs
       - name: Meu painel (editor)

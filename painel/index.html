@@ -493,7 +493,314 @@ b.e-valor{display:block;font-size:clamp(24px,12cqi,36px);line-height:1.1;font-we
   <a id="link-instalar" href="https://github.com/ZGroote/kit-telemetria#começo-rápido" target="_blank" rel="noopener">Ainda não instalou? Instalar no meu site</a>
 </form>
 <main id="main"></main>
+<script id="puras">
+// Painel, parte 1: funções puras (formatação, datas, idioma, endereço da API, planilha de negócios, gasto sem prova e
+// matriz do QR code). Nada aqui mexe na tela, na rede ou no armazenamento do navegador: o teste-puras.mjs roda este
+// bloco no Node e recusa referência à página, à rede ou ao armazenamento. A parte 2 (o script seguinte) usa tudo daqui.
+
+// idioma e moeda da tela: a parte 2 escolhe o idioma ao abrir (usarIdioma) e troca a moeda ao ler a do projeto
+let EN = false, LOC = 'pt-BR', MOEDA = 'BRL';
+const T = (pt, en) => EN ? en : pt;
+const usarIdioma = (i) => { EN = i === 'en'; LOC = EN ? 'en-US' : 'pt-BR'; };
+// ?idioma= no endereço, depois o escolhido antes, depois o do navegador (inglês só se ele pedir inglês antes de português)
+const escolherIdioma = (doEndereco, salvo, doNavegador) => doEndereco === 'en' || doEndereco === 'pt' ? doEndereco
+  : ['en', 'pt'].includes(salvo) ? salvo
+    : ((doNavegador || []).find((x) => /^(pt|en)(-|$)/i.test(x)) || '').toLowerCase().startsWith('en') ? 'en' : 'pt';
+// "abc123", "https://abc123.supabase.co" ou o endereço completo da função
+const apiDe = (v) => { v = v.trim().replace(/\/+$/, '');
+  return !v ? '' : !/^https?:\/\//.test(v) ? `https://${v}.supabase.co/functions/v1/relatorio`
+    : /\/relatorio$/.test(v) ? v : v + '/functions/v1/relatorio'; };
+
+const N = (v) => v == null || v === '' || !Number.isFinite(+v) ? null : +v;
+const num = (v, d = 1) => N(v) == null ? '—' : N(v).toLocaleString(LOC, { maximumFractionDigits: d });
+// Porcentagem sempre com o n ao lado; "~" = menos de 30 na base (amostra pequena: pista, não conclusão).
+const pctCurto = (a, b) => N(b) ? num(100 * N(a) / N(b)) + '%' : '—';
+const razao = (a, b) => N(b) ? (N(a) ?? 0) / N(b) : null;   // chave de ordenação das colunas com pct()
+const pct = (a, b) => N(b) ? `${N(b) < 30 ? '~' : ''}${pctCurto(a, b)} (${num(a, 0)} ${T('de', 'of')} ${num(b, 0)})` : '—';
+const seg = (v) => { v = N(v); return v == null ? '—' : v < 60 ? `${Math.round(v)} s` : `${Math.floor(v / 60)} min ${Math.round(v % 60)} s`; };
+const ms = (v) => { v = N(v); return v == null ? '—' : v >= 1000 ? num(v / 1000) + ' s' : Math.round(v) + ' ms'; };
+const diaBR = (d) => { if (EN) { const [a, m, dia] = String(d).split('-'); return `${m}/${dia}/${a}`; } return String(d).split('-').reverse().join('/'); };
+const dataIso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const moeda = (v) => N(v) == null ? '—' : new Intl.NumberFormat(LOC, { style: 'currency', currency: MOEDA }).format(N(v));
+const faixa = (v, bom, ruim) => { v = N(v); return v == null ? '' : v <= bom ? 'bom' : v <= ruim ? 'med' : 'ruim'; };
+
+function marcasEixo(max, n = 5) {
+  if (!(max > 0)) return [0, 1];
+  const bruto = max / n, pot = 10 ** Math.floor(Math.log10(bruto)), passo = [1, 2, 5, 10].map((m) => m * pot).find((p) => p >= bruto);
+  return Array.from({ length: Math.ceil(max / passo) + 1 }, (_, i) => i * passo);
+}
+
+const DIA_MS = 864e5;
+const diaLocal = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(t));
+const somarDias = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+
+// Servidor anterior à conferência do gasto (sem cobertura_investimento): ele calculava retorno e custos com o gasto
+// que houvesse, mesmo faltando dias. Sem a prova, ficam indisponíveis aqui também (aba, Essencial, CSV e editor);
+// investimento, receita e contatos observados continuam.
+function semProvaDoGasto(d) {
+  if (!d?.total || 'cobertura_investimento' in d.total) return d;
+  for (const x of [...(d.campanhas || []), d.total]) {
+    Object.assign(x, { retorno: null, custo_por_ganho: null, custo_por_contato: null, cobertura_investimento: { estado: 'desconhecida' } });
+  }
+  return d;
+
+}
+
+// QR code (ISO 18004): modo byte, correção M (aguenta ~15% do código sujo ou rasgado), melhor máscara. Devolve a matriz
+// de módulos (true = escuro), sem a margem. Segue o algoritmo de referência de Nayuki (MIT), enxugado.
+function qrMatriz(texto) {
+  const dados = [...new TextEncoder().encode(texto)];
+  const ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28];
+  const BLOCOS = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49];
+  const brutos = (v) => { let r = (16 * v + 128) * v + 64; if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; } return r; };
+  const cabe = (v) => Math.floor(brutos(v) / 8) - ECC[v] * BLOCOS[v];
+  let v = 1;
+  while (4 + (v < 10 ? 8 : 16) + dados.length * 8 > cabe(v) * 8) if (++v > 40) throw new Error('texto grande demais para um QR code');
+  const bits = [], por = (x, n) => { for (let i = n - 1; i >= 0; i--) bits.push((x >>> i) & 1); };
+  por(4, 4); por(dados.length, v < 10 ? 8 : 16); for (const b of dados) por(b, 8);
+  const cap = cabe(v) * 8;
+  por(0, Math.min(4, cap - bits.length)); por(0, (8 - bits.length % 8) % 8);
+  for (let p = 0xEC; bits.length < cap; p ^= 0xEC ^ 0x11) por(p, 8);
+  const cw = []; for (let i = 0; i < bits.length; i += 8) cw.push(bits.slice(i, i + 8).reduce((a, b) => a * 2 + b, 0));
+  // Reed-Solomon em GF(256)
+  const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z; };
+  const nb = BLOCOS[v], ne = ECC[v], total = Math.floor(brutos(v) / 8), curtos = nb - total % nb, tam = Math.floor(total / nb);
+  const div = Array(ne - 1).fill(0).concat(1);
+  for (let i = 0, raiz = 1; i < ne; i++, raiz = mul(raiz, 2)) for (let j = 0; j < div.length; j++) { div[j] = mul(div[j], raiz); if (j + 1 < div.length) div[j] ^= div[j + 1]; }
+  const resto = (d) => { const r = div.map(() => 0); for (const b of d) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => { r[i] ^= mul(c, f); }); } return r; };
+  const blocos = [];
+  for (let i = 0, k = 0; i < nb; i++) {
+    const d = cw.slice(k, k += tam - ne + (i < curtos ? 0 : 1));
+    const e = resto(d); if (i < curtos) d.push(0);
+    blocos.push(d.concat(e));
+  }
+  const final = [];
+  for (let i = 0; i < blocos[0].length; i++) blocos.forEach((b, j) => { if (i !== tam - ne || j >= curtos) final.push(b[i]); });
+  // desenho
+  const n = v * 4 + 17, m = Array.from({ length: n }, () => Array(n).fill(false)), fixo = m.map((l) => l.map(() => false));
+  const pos = (x, y, escuro) => { m[y][x] = escuro; fixo[y][x] = true; };
+  for (let i = 0; i < n; i++) { pos(6, i, i % 2 === 0); pos(i, 6, i % 2 === 0); }
+  for (const [cx, cy] of [[3, 3], [n - 4, 3], [3, n - 4]]) for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
+    const d = Math.max(Math.abs(dx), Math.abs(dy)), x = cx + dx, y = cy + dy;
+    if (x >= 0 && x < n && y >= 0 && y < n) pos(x, y, d !== 2 && d !== 4);
+  }
+  const al = [];
+  if (v > 1) {
+    const q = Math.floor(v / 7) + 2, passo = v === 32 ? 26 : Math.ceil((v * 4 + 4) / (q * 2 - 2)) * 2;
+    al.push(6); for (let p = n - 7; al.length < q; p -= passo) al.splice(1, 0, p);
+  }
+  al.forEach((ax, i) => al.forEach((ay, j) => {
+    if ((i === 0 && j === 0) || (i === 0 && j === al.length - 1) || (i === al.length - 1 && j === 0)) return;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) pos(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+  }));
+  const formato = (mascara) => {
+    let r = mascara; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);   // nível M = 00
+    const b = ((mascara << 10) | r) ^ 0x5412, bit = (i) => ((b >>> i) & 1) === 1;
+    for (let i = 0; i <= 5; i++) pos(8, i, bit(i));
+    pos(8, 7, bit(6)); pos(8, 8, bit(7)); pos(7, 8, bit(8));
+    for (let i = 9; i < 15; i++) pos(14 - i, 8, bit(i));
+    for (let i = 0; i < 8; i++) pos(n - 1 - i, 8, bit(i));
+    for (let i = 8; i < 15; i++) pos(8, n - 15 + i, bit(i));
+    pos(8, n - 8, true);
+  };
+  formato(0);
+  if (v >= 7) {
+    let r = v; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1F25);
+    const b = (v << 12) | r;
+    for (let i = 0; i < 18; i++) { const e = ((b >>> i) & 1) === 1, a = n - 11 + i % 3, c = Math.floor(i / 3); pos(a, c, e); pos(c, a, e); }
+  }
+  for (let dir = n - 1, i = 0; dir >= 1; dir -= 2) {
+    if (dir === 6) dir = 5;
+    for (let vert = 0; vert < n; vert++) for (let j = 0; j < 2; j++) {
+      const x = dir - j, y = ((dir + 1) & 2) === 0 ? n - 1 - vert : vert;
+      if (!fixo[y][x] && i < final.length * 8) { m[y][x] = ((final[i >>> 3] >>> (7 - (i & 7))) & 1) === 1; i++; }
+    }
+  }
+  const MASCARAS = [(x, y) => (x + y) % 2, (x, y) => y % 2, (x, y) => x % 3, (x, y) => (x + y) % 3, (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2,
+    (x, y) => x * y % 2 + x * y % 3, (x, y) => (x * y % 2 + x * y % 3) % 2, (x, y) => ((x + y) % 2 + x * y % 3) % 2];
+  const mascarar = (k) => { for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (!fixo[y][x] && MASCARAS[k](x, y) === 0) m[y][x] = !m[y][x]; };
+  // penalidade (aproximada): sequências de 5+, blocos 2x2, padrão parecido com o canto, equilíbrio claro/escuro
+  const penalidade = () => {
+    let p = 0, escuros = 0;
+    const linhas = [...m.map((l) => l.map(Number).join('')), ...m.map((_, x) => m.map((l) => +l[x]).join(''))];
+    for (const l of linhas) {
+      for (const s of l.match(/0{5,}|1{5,}/g) || []) p += s.length - 2;
+      p += 40 * [...l.matchAll(/(?=10111010000|00001011101)/g)].length;
+    }
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      escuros += m[y][x];
+      if (x < n - 1 && y < n - 1 && m[y][x] === m[y][x + 1] && m[y][x] === m[y + 1][x] && m[y][x] === m[y + 1][x + 1]) p += 3;
+    }
+    return p + 10 * (Math.ceil(Math.abs(escuros * 20 - n * n * 10) / (n * n)) - 1);
+  };
+  let melhor = 0, menor = Infinity;
+  for (let k = 0; k < 8; k++) { mascarar(k); formato(k); const p = penalidade(); if (p < menor) { menor = p; melhor = k; } mascarar(k); }
+  mascarar(melhor); formato(melhor);
+  return m;
+}
+
+// Planilha do CRM: separador "," ou ";" (o Excel em português usa ";"), aspas com "" dentro. Cada registro leva a linha
+// física do arquivo onde começa (célula com quebra de linha ocupa várias). Quatro estados por campo: início, sem aspas,
+// entre aspas, depois de fechar. Aspa só abre no início do campo e, fechada, só vem separador ou fim de linha: 1"2"3,
+// "a"b e aspas sem fechar recusam o arquivo inteiro (lidos de outro jeito, viravam 123).
+function lerCsv(txt) {
+  txt = txt.replace(/^\uFEFF/, '');
+  // separador pela 1ª linha, sem contar o que está entre aspas ("a;b;c" dentro de um nome não decide nada)
+  const prim = txt.split(/\r?\n/, 1)[0].replace(/"[^"]*"/g, '');
+  const sep = (prim.match(/;/g) || []).length > (prim.match(/,/g) || []).length ? ';' : ',';
+  const regs = []; let linha = [], campo = '', estado = 'inicio', fisica = 1, inicio = 1;
+  const fim = () => { linha.push(campo); campo = ''; estado = 'inicio'; };
+  const ruim = () => { throw new Error(T(`Aspas no meio de um campo na linha ${fisica}: confira o arquivo.`, `Quote in the middle of a field on line ${fisica}: check the file.`)); };
+  for (let i = 0; i < txt.length; i++) {
+    const c = txt[i], nl = c === '\n' || c === '\r';
+    if (nl) { if (c === '\r' && txt[i + 1] === '\n') i++; fisica++; }
+    if (estado === 'aspas') {
+      if (c !== '"') campo += nl ? '\n' : c;
+      else if (txt[i + 1] === '"') { campo += '"'; i++; } else estado = 'fechado';
+    } else if (c === sep) fim();
+    else if (nl) { fim(); regs.push({ c: linha, linha: inicio }); linha = []; inicio = fisica; }
+    else if (c === '"') { if (estado === 'inicio') estado = 'aspas'; else ruim(); }
+    else if (estado === 'fechado') ruim();
+    else { campo += c; estado = 'sem'; }
+  }
+  if (estado === 'aspas') throw new Error(T(`Aspas abertas e não fechadas a partir da linha ${inicio}: confira o arquivo.`, `Unclosed quotes starting on line ${inicio}: check the file.`));
+  if (campo || linha.length || estado === 'fechado') { fim(); regs.push({ c: linha, linha: inicio }); }
+  return regs;
+}
+// Nome de coluna em português, inglês ou espanhol (sem acento, maiúscula, espaço ou hífen) -> campo do contrato.
+const COLUNAS_NEGOCIO = {
+  id: ['id', 'deal_id', 'id_negocio', 'negocio', 'deal', 'id_crm'],
+  codigos: ['codigos', 'codes', 'visit_codes', 'codigos_visita', 'codigos_de_visita', 'codigo', 'code'],
+  estagio: ['estagio', 'stage', 'deal_stage', 'etapa', 'status', 'estado'],
+  data: ['data', 'date', 'close_date', 'closed_date', 'fecha', 'fecha_cierre', 'data_fechamento'],
+  receita: ['receita', 'revenue', 'amount', 'value', 'ingreso', 'ingresos', 'valor'],
+  referencia: ['referencia', 'reference', 'reference_value', 'deal_value', 'valor_referencia'],
+  motivo_perda: ['motivo_perda', 'loss_reason', 'lost_reason', 'motivo_perdida', 'motivo'],
+  origem_declarada: ['origem_declarada', 'declared_source', 'source', 'origen_declarado', 'origen', 'origem']
+};
+// os nomes de "ganho" que o servidor aceita (regras.ts, ESTAGIO_FIXO), na forma de nomeColuna
+const ESTAGIOS_GANHO = ['fechado', 'ganho', 'ganha', 'vendido', 'won', 'closed_won', 'closedwon', 'ganado', 'cerrado_ganado'];
+const nomeColuna = (c) => c.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s-]+/g, '_');
+// Canal declarado em qualquer das três línguas, seja qual for o idioma do painel.
+const CANAL_NOMES = { busca: ['busca', 'search', 'busqueda'], social: ['social', 'redes_sociais', 'social_media', 'redes_sociales'],
+  video: ['video'], offline: ['offline'], indicacao: ['indicacao', 'referral', 'referido', 'recomendacion'],
+  direto: ['direto', 'direct', 'directo'], outro: ['outro', 'other', 'otro'] };
+// Símbolos da moeda em português, inglês e espanhol (R$; US$; MX$…). Aceito só o que aponta para uma moeda só: "$" é
+// de USD, CAD, MXN, ARS, COP… e "£" de mais de uma, então valem o código (USD, GBP) ou o símbolo inequívoco (US$).
+let MAPA_SIMBOLOS = null;
+const simbolosDe = (m) => ['pt-BR', 'en-US', 'es'].flatMap((l) => ['symbol', 'narrowSymbol'].map((d) => {
+  try { return new Intl.NumberFormat(l, { style: 'currency', currency: m, currencyDisplay: d }).formatToParts(1).find((p) => p.type === 'currency').value; } catch (e) { return null; }
+})).filter(Boolean);
+const donosDoSimbolo = (simb) => {
+  if (!MAPA_SIMBOLOS) {
+    MAPA_SIMBOLOS = new Map();
+    for (const c of Intl.supportedValuesOf?.('currency') ?? []) for (const x of simbolosDe(c)) MAPA_SIMBOLOS.set(x, new Set([...(MAPA_SIMBOLOS.get(x) || []), c]));
+  }
+  return MAPA_SIMBOLOS.get(simb) || new Set();
+};
+// sem Intl.supportedValuesOf (navegador antigo) não dá para provar que um símbolo é de uma moeda só: vale só o código
+const simbolosMoeda = (m) => [...new Set([m, ...simbolosDe(m).filter((x) => donosDoSimbolo(x).size === 1)])];
+const simbolosAmbiguos = (m) => [...new Set(simbolosDe(m).filter((x) => donosDoSimbolo(x).size > 1))];
+// Número no formato escolhido (1.234,56 ou 1,234.56), inteiro, sem sinal e com no máximo 2 casas. Nada de limpar
+// caracteres antes de ler: espaço só nas pontas e entre a moeda e o número; "1 2", "1. 234,56", "1e3", "(1.500,00)",
+// "100abc200" e moeda de outro país são recusados, nunca reinterpretados.
+function lerValor(x, formato, moedaProj) {
+  let t = x.trim();
+  const up = t.toUpperCase();
+  const simb = simbolosMoeda(moedaProj).sort((a, b) => b.length - a.length).find((s) => up.startsWith(s.toUpperCase()) || up.endsWith(s.toUpperCase()));
+  if (simb) t = (up.startsWith(simb.toUpperCase()) ? t.slice(simb.length) : t.slice(0, -simb.length)).trim();
+  // sobra só antes ou só depois do número: símbolo da moeda do projeto usado por várias moedas, outra moeda, ou lixo
+  const m = t.match(/^([^\d.,\s]+)\s*([\d.,]+)$/) || t.match(/^([\d.,]+)\s*([^\d.,\s]+)$/);
+  const sobra = m ? (/^[\d.,]/.test(m[1]) ? m[2] : m[1]) : null;
+  if (sobra) {
+    const amb = simbolosAmbiguos(moedaProj).find((a) => a === sobra);
+    return { erro: amb ? T(`o símbolo "${amb}" vale para várias moedas: escreva ${simbolosMoeda(moedaProj).join(' ou ')}, ou só o número: "${x}"`,
+      `the "${amb}" symbol is used by several currencies: write ${simbolosMoeda(moedaProj).join(' or ')}, or just the number: "${x}"`)
+      : /^([A-Z]{2,3}\$?|[A-Z]{0,2}[$€£¥₹])$/i.test(sobra) ? T(`moeda diferente da do projeto (${moedaProj}): "${x}"`, `currency differs from the project's (${moedaProj}): "${x}"`)
+      : T(`número inválido: "${x}"`, `invalid number: "${x}"`) };
+  }
+  if (/\s/.test(t)) return { erro: T(`número inválido (espaço no meio): "${x}"`, `invalid number (space inside): "${x}"`) };
+  if (/[^\d.,]/.test(t)) return { erro: T(`número inválido: "${x}"`, `invalid number: "${x}"`) };
+  const [mil, dec] = formato === 'us' ? [',', '.'] : ['.', ','];
+  const e = (s) => s.replace(/[.,]/g, '\\$&');
+  if (!new RegExp(`^(\\d{1,3}(${e(mil)}\\d{3})+|\\d+)(${e(dec)}\\d{1,2})?$`).test(t))
+    return { erro: T(`número fora do formato ${formato === 'us' ? '1,234.56' : '1.234,56'}: "${x}"`, `number not in the ${formato === 'us' ? '1,234.56' : '1.234,56'} format: "${x}"`) };
+  const valor = Number(t.split(mil).join('').replace(dec, '.'));
+  // o mesmo limite do servidor (menos de 1e12 depois de arredondar): a prévia não mostra o que vai ser recusado
+  if (!Number.isFinite(valor) || valor >= 1e12) return { erro: T(`valor grande demais: "${x}"`, `value too large: "${x}"`) };
+  return { valor };
+}
+// Linha da planilha -> negócio do contrato. Data AAAA-MM-DD sempre, e DD/MM/AAAA ou MM/DD/AAAA conforme o formato
+// escolhido (11/05 não dá para adivinhar); número no formato escolhido. O que não der para ler é recusado aqui, com a
+// linha; o arquivo malformado (aspas, coluna repetida) é recusado inteiro, antes de enviar qualquer coisa.
+function negociosDaPlanilha(txt, campanhas, formatoData = 'dmy', formatoNum = 'br', moedaProj = 'BRL') {
+  let regs;
+  try { regs = lerCsv(txt); } catch (e) { return { erro: e.message }; }
+  const [cabReg, ...resto] = regs;
+  if (!cabReg) return { erro: T('A planilha está vazia.', 'The spreadsheet is empty.') };
+  const cab = cabReg.c, idx = {}, repetidas = {};
+  cab.forEach((c, i) => {
+    const k = Object.keys(COLUNAS_NEGOCIO).find((x) => COLUNAS_NEGOCIO[x].includes(nomeColuna(c)));
+    if (!k) return;
+    if (k in idx) (repetidas[k] ||= [cab[idx[k]].trim()]).push(c.trim()); else idx[k] = i;
+  });
+  // receita e amount na mesma planilha: qual vale? Recusa em vez de escolher uma em silêncio
+  const rep = Object.entries(repetidas);
+  if (rep.length) return { erro: T(`Colunas com o mesmo sentido: ${rep.map(([k, cs]) => `${k} (${cs.join(', ')})`).join('; ')}. Deixe uma só.`,
+    `Columns with the same meaning: ${rep.map(([k, cs]) => `${k} (${cs.join(', ')})`).join('; ')}. Keep only one.`) };
+  const faltam = ['id', 'codigos', 'estagio'].filter((c) => !(c in idx));
+  if (faltam.length) return { erro: T(`Falta a coluna ${faltam.join(', ')} no cabeçalho (primeira linha).`, `Missing column ${faltam.join(', ')} in the header (first row).`) };
+  const v = (l, c) => idx[c] == null ? '' : String(l[idx[c]] ?? '').trim();
+  const data = (x) => {
+    const m = x.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+    if (!m) return x;
+    const [dia, mes] = formatoData === 'mdy' ? [m[2], m[1]] : [m[1], m[2]];
+    return `${m[3]}-${mes.padStart(2, '0')}-${dia.padStart(2, '0')}`;   // mês 13 vira data inválida: o servidor recusa a linha
+  };
+  const chave = (s) => nomeColuna(s);
+  const lidos = [], locais = [];
+  for (const { c: l, linha } of resto) {
+    if (!l.some((x) => x.trim())) continue;
+    const recusar = (erro) => locais.push({ linha, id: v(l, 'id'), erro });
+    // coluna a mais ou a menos desloca tudo: a receita cairia na coluna do motivo
+    if (l.length !== cab.length) { recusar(T(`${l.length} colunas; o cabeçalho tem ${cab.length}`, `${l.length} columns; the header has ${cab.length}`)); continue; }
+    const partes = v(l, 'codigos').split(';').map((x) => x.trim()).filter(Boolean).map((x) => x.split('|'));
+    if (partes.some((p) => p.length !== 2)) { recusar(T('codigos: use codigo|AAAA-MM-DD separados por ;', 'codes: use code|YYYY-MM-DD separated by ;')); continue; }
+    const n = { id: v(l, 'id'), estagio: v(l, 'estagio'), codigos: partes.map(([codigo, d]) => ({ codigo: codigo.trim(), data: data(d.trim()) })) };
+    if (v(l, 'data')) n.data = data(v(l, 'data'));
+    let ruim = null;
+    for (const c of ['receita', 'referencia']) if (v(l, c)) { const r = lerValor(v(l, c), formatoNum, moedaProj); if (r.erro) ruim = `${c}: ${r.erro}`; else n[c] = r.valor; }
+    if (ruim) { recusar(ruim); continue; }
+    if (v(l, 'motivo_perda')) n.motivo_perda = v(l, 'motivo_perda');
+    const od = v(l, 'origem_declarada');
+    if (od) {
+      const camp = campanhas.find((c) => c.utm_campaign && String(c.utm_campaign).toLowerCase() === od.toLowerCase());
+      const canal = Object.keys(CANAL_NOMES).find((k) => CANAL_NOMES[k].includes(chave(od)));
+      if (camp) n.origem_declarada = { campanha: camp.id };
+      else if (canal) n.origem_declarada = { canal };
+      else { recusar(T(`origem_declarada "${od}" não é utm_campaign de campanha cadastrada nem canal`, `declared source "${od}" is not a registered utm_campaign or a channel`)); continue; }
+    }
+    lidos.push({ n, linha });
+  }
+  // o mesmo ID duas vezes: igual, vai uma vez; diferente, qual linha vale? Recusa todas as linhas dele
+  const porId = new Map();
+  for (const x of lidos) porId.set(x.n.id, [...(porId.get(x.n.id) || []), x]);
+  const negocios = [], linhas = [];
+  for (const [id, xs] of porId) {
+    if (xs.some((x) => JSON.stringify(x.n) !== JSON.stringify(xs[0].n))) {
+      for (const x of xs) locais.push({ linha: x.linha, id, erro: T(`ID repetido na planilha com conteúdo diferente (linhas ${xs.map((y) => y.linha).join(', ')})`, `ID repeated in the file with different content (lines ${xs.map((y) => y.linha).join(', ')})`) });
+    } else { negocios.push(xs[0].n); linhas.push(xs[0].linha); }
+  }
+  if (negocios.length > 1000) return { erro: T('Até 1000 negócios por envio: divida a planilha.', 'Up to 1000 deals per import: split the file.') };
+  // a prévia soma só os ganhos: receita de aberto ou perdido é descartada pelo servidor
+  const ganhos = negocios.filter((x) => typeof x.receita === 'number' && ESTAGIOS_GANHO.includes(chave(x.estagio)));
+  return { negocios, linhas, locais, receita: ganhos.reduce((s, x) => s + x.receita, 0) };
+}
+</script>
 <script>
+// Painel, parte 2: estado, cliente da API e tela. Seções em ordem (procure "// ---- "): endereço e chave, idioma,
+// montar elementos, gráficos, cliente da API, estado da consulta, relatório e abas, mapa de calor, links de divulgação,
+// demonstração, manual, configurações, campanhas e negócios, topo, início e Meu painel.
 // Opcional: troque SEU-PROJETO pelo ID do seu projeto para o painel não perguntar o endereço.
 const API_FIXA = 'https://SEU-PROJETO.supabase.co/functions/v1/relatorio';
 const PERGUNTAR = API_FIXA.includes('SEU-PROJETO');
@@ -501,10 +808,6 @@ const $ = (id) => document.getElementById(id);
 const DEMO = new URLSearchParams(location.search).has('demo');
 const ler = (k) => { try { return localStorage.getItem((DEMO?'demo:':'')+k); } catch (e) { return null; } };
 const gravar = (k, v) => { try { localStorage.setItem((DEMO?'demo:':'')+k, v); } catch (e) {} };
-// "abc123", "https://abc123.supabase.co" ou o endereço completo da função
-const apiDe = (v) => { v = v.trim().replace(/\/+$/, '');
-  return !v ? '' : !/^https?:\/\//.test(v) ? `https://${v}.supabase.co/functions/v1/relatorio`
-    : /\/relatorio$/.test(v) ? v : v + '/functions/v1/relatorio'; };
 let API = PERGUNTAR ? apiDe(ler('tel-servidor') || '') : API_FIXA;
 // "Lembrar neste dispositivo" desmarcado: a chave fica só nesta aba (sessionStorage) e some ao fechar
 const chaveDaAba = () => { try { return sessionStorage.getItem('tel-chave'); } catch (e) { return null; } };
@@ -522,13 +825,8 @@ if (DEMO && !prefs.idioma) {
   try { prefs.idioma = JSON.parse(localStorage.getItem('tel-prefs') || '{}')?.idioma; } catch {}
 }
 const qpIdioma = new URLSearchParams(location.search).get('idioma');
-const idioma = qpIdioma === 'en' || qpIdioma === 'pt' ? qpIdioma
-  : ['en', 'pt'].includes(prefs.idioma) ? prefs.idioma
-    : ((navigator.languages || [navigator.language || '']).find((x) => /^(pt|en)(-|$)/i.test(x)) || '').toLowerCase().startsWith('en') ? 'en' : 'pt';
-const EN = idioma === 'en';
-const T = (pt, en) => EN ? en : pt;
-const LOC = EN ? 'en-US' : 'pt-BR';
-let MOEDA = 'BRL';
+const idioma = escolherIdioma(qpIdioma, prefs.idioma, navigator.languages || [navigator.language || '']);
+usarIdioma(idioma);
 const meioNome = (v) => {
   if (v === 'busca') return T('busca', 'search');
   if (v === 'direto') return T('direto', 'direct');
@@ -549,6 +847,7 @@ seletorIdioma.onchange = () => { prefs.idioma = seletorIdioma.value; gravar('tel
   const u = new URL(location.href); u.searchParams.set('idioma', seletorIdioma.value); if (u.href === location.href) location.reload(); else location.href = u.href; };
 
 // Monta elementos sem innerHTML: dado vindo do site nunca vira HTML.
+// ---- Montar elementos (h, tabelas, blocos, exportar CSV) ----
 function h(tag, props, ...filhos) {
   const el = document.createElement(tag);
   // aria-*, data-* e role são atributos: como propriedade (el['aria-label'] = …) não chegariam ao leitor de tela
@@ -559,18 +858,6 @@ function h(tag, props, ...filhos) {
   return el;
 }
 // Número do Postgres pode vir como string; null/lixo vira null.
-const N = (v) => v == null || v === '' || !Number.isFinite(+v) ? null : +v;
-const num = (v, d = 1) => N(v) == null ? '—' : N(v).toLocaleString(LOC, { maximumFractionDigits: d });
-// Porcentagem sempre com o n ao lado; "~" = menos de 30 na base (amostra pequena: pista, não conclusão).
-const pctCurto = (a, b) => N(b) ? num(100 * N(a) / N(b)) + '%' : '—';
-const razao = (a, b) => N(b) ? (N(a) ?? 0) / N(b) : null;   // chave de ordenação das colunas com pct()
-const pct = (a, b) => N(b) ? `${N(b) < 30 ? '~' : ''}${pctCurto(a, b)} (${num(a, 0)} ${T('de', 'of')} ${num(b, 0)})` : '—';
-const seg = (v) => { v = N(v); return v == null ? '—' : v < 60 ? `${Math.round(v)} s` : `${Math.floor(v / 60)} min ${Math.round(v % 60)} s`; };
-const ms = (v) => { v = N(v); return v == null ? '—' : v >= 1000 ? num(v / 1000) + ' s' : Math.round(v) + ' ms'; };
-const diaBR = (d) => { if (EN) { const [a, m, dia] = String(d).split('-'); return `${m}/${dia}/${a}`; } return String(d).split('-').reverse().join('/'); };
-const dataIso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const moeda = (v) => N(v) == null ? '—' : new Intl.NumberFormat(LOC, { style: 'currency', currency: MOEDA }).format(N(v));
-const faixa = (v, bom, ruim) => { v = N(v); return v == null ? '' : v <= bom ? 'bom' : v <= ruim ? 'med' : 'ruim'; };
 // Faixa com forma além da cor (✓ bom, ◐ precisa melhorar, ✕ ruim): não depende só de enxergar cores.
 const FAIXA_TXT = { bom: T('bom', 'good'), med: T('precisa melhorar', 'needs improvement'), ruim: T('ruim', 'poor') };
 const FAIXA_ICONE = { bom: '✓', med: '◐', ruim: '✕' };
@@ -691,6 +978,7 @@ function variacao(atual, antes, inv, fmt = (x) => num(x, 0), pp = false) {
 const card = (titulo, valor, ...extra) => h('div', { className: 'card' }, h('b', null, valor), h('span', null, titulo), extra);
 
 // SVG montado como o h(): atributos por setAttribute, texto sempre como nó de texto.
+// ---- Gráficos (SVG sem biblioteca) ----
 const SVGNS = 'http://www.w3.org/2000/svg';
 function sv(tag, attrs, ...filhos) {
   const el = document.createElementNS(SVGNS, tag);
@@ -713,11 +1001,6 @@ function caixaGrafico(rotulo, svg) {
   return caixa;
 }
 // Escala "bonita" para o eixo: até n marcas em passos de 1, 2 ou 5 × 10^k.
-function marcasEixo(max, n = 5) {
-  if (!(max > 0)) return [0, 1];
-  const bruto = max / n, pot = 10 ** Math.floor(Math.log10(bruto)), passo = [1, 2, 5, 10].map((m) => m * pot).find((p) => p >= bruto);
-  return Array.from({ length: Math.ceil(max / passo) + 1 }, (_, i) => i * passo);
-}
 // Volume × conversão das fontes: cada ponto é uma fonte (só com BASE ou mais visitas: taxa de 2 visitas não diz nada).
 // Linha tracejada = taxa do site inteiro. Acima dela converte melhor que a média; mais à direita, traz mais visitas.
 function graficoFontes(fontes, taxaSite, base) {
@@ -776,9 +1059,6 @@ function graficoFontes(fontes, taxaSite, base) {
 // período (1º dia com 1º dia). Dia sem visita não vem do banco: vira 0, mas só depois do 1º dia com dado de cada série;
 // antes dele a coleta pode nem ter começado, então fica sem linha (null), e não zero. Série anterior vazia = sem linha.
 // O dia de hoje fica de fora (ainda incompleto, pareceria uma queda). Menos de 3 dias não dá curva: nada.
-const DIA_MS = 864e5;
-const diaLocal = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(t));
-const somarDias = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 function graficoVisitas(r) {
   const desde = Date.parse(r.desde), ate = Date.parse(r.ate);
   if (!(ate > desde)) return '';
@@ -835,6 +1115,7 @@ function graficoVisitas(r) {
     (i0 > 0 || (temAnt && pts[0].va == null)) && h('span', null, T('Sem linha = sem dado ainda, não zero', 'No line = no data yet, not zero'))), caixa];
 }
 
+// ---- Cliente da API (demonstração, cache das campanhas, rede e erros) ----
 async function pedir(qs, opcoes = {}) {
   if (DEMO) {
     if (qs.includes('atribuicao=1')) { const d = structuredClone(REL.atribuicao); MOEDA = d.atribuicao?.receita?.moeda || 'BRL'; return d; }
@@ -848,17 +1129,6 @@ async function pedir(qs, opcoes = {}) {
     return cacheCampanhas.get(qs).then((d) => { MOEDA = d?.moeda || 'BRL'; return semProvaDoGasto(structuredClone(d)); });
   }
   return pedirRede(qs, opcoes);
-}
-// Servidor anterior à conferência do gasto (sem cobertura_investimento): ele calculava retorno e custos com o gasto
-// que houvesse, mesmo faltando dias. Sem a prova, ficam indisponíveis aqui também (aba, Essencial, CSV e editor);
-// investimento, receita e contatos observados continuam.
-function semProvaDoGasto(d) {
-  if (!d?.total || 'cobertura_investimento' in d.total) return d;
-  for (const x of [...(d.campanhas || []), d.total]) {
-    Object.assign(x, { retorno: null, custo_por_ganho: null, custo_por_contato: null, cobertura_investimento: { estado: 'desconhecida' } });
-  }
-  return d;
-
 }
 const cacheCampanhas = new Map();
 // Mesmo endereço que a aba Campanhas pede: período personalizado em datas puras (dias de São Paulo).
@@ -947,6 +1217,7 @@ if (EN) { const link = document.querySelector('.e-demo'); link.textContent='Try 
 const erroTela = (e) => e.message !== 'chave' && relatorio.replaceChildren(h('p', { className: 'ruim' }, T('Erro: ', 'Error: ') + e.message));
 
 // Opções dos filtros só crescem (a selecionada nunca some); zeram ao trocar de projeto.
+// ---- Estado da consulta (filtros, período, projetos e abas) ----
 const FILTROS = ['caminho', 'fonte', 'disp'];
 function addOpcao(id, v) {
   const s = $(id);
@@ -1090,6 +1361,7 @@ addEventListener('hashchange', () => {
 });
 
 
+// ---- Relatório: busca e desenha a aba atual ----
 let seq = 0;
 async function carregar() {
   const projeto = $('projeto').value, per = periodo(), n = ++seq;
@@ -1728,6 +2000,7 @@ const dicaCredencial = (id, r) => !r.credencial ? '' : T(` · o acesso venceu, f
   ` · access expired, was revoked, or lacks permission: create a new token and replace the ${id === 'meta' ? 'META_ANUNCIOS' : 'GOOGLE_ADS_REFRESH_TOKEN'} secret (spend already entered stays).`);
 const anuncioParado = (em) => !!em && Date.now() - Date.parse(em) > 864e5;
 // Mapa de calor: escolhe página × aparelho; fundo = a página de hoje do site (se o endereço for conhecido).
+// ---- Mapa de calor ----
 const LARGURA = { celular: 390, tablet: 820, computador: 1280 }, ALTURA = { celular: 844, tablet: 1180, computador: 800 };   // tela típica de cada aparelho
 function mapaCalor(r) {
   const alts = [...(r.alturas || [])].sort((a, b) => N(b.cliques) - N(a.cliques)), celulas = r.mapa_calor || [];
@@ -1817,7 +2090,7 @@ function mapaCalor(r) {
   return [controles, nota, rolagem, lista];
 }
 
-// ---- Modo demonstração (?demo): relatório inventado, gerado uma vez ----
+// ---- Links de divulgação (link completo, link curto e QR code) ----
 // Links de divulgação: o link completo (com utm) funciona na hora; o curto (seusite.com.br/ig) é uma página que vai na
 // pasta do site e leva a esse link completo, com a prévia (WhatsApp, Instagram) copiada da página de destino.
 const ONDE = [['Bio do Instagram', 'ig', 'instagram', 'social', 'bio'], ['Stories do Instagram', 'stories', 'instagram', 'social', 'stories'],
@@ -1885,98 +2158,6 @@ SOFTWARE.
 </body>`, '</html>', ''].join('\n');
 }
 
-// QR code (ISO 18004): modo byte, correção M (aguenta ~15% do código sujo ou rasgado), melhor máscara. Devolve a matriz
-// de módulos (true = escuro), sem a margem. Segue o algoritmo de referência de Nayuki (MIT), enxugado.
-function qrMatriz(texto) {
-  const dados = [...new TextEncoder().encode(texto)];
-  const ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26, 26, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28];
-  const BLOCOS = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49];
-  const brutos = (v) => { let r = (16 * v + 128) * v + 64; if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; } return r; };
-  const cabe = (v) => Math.floor(brutos(v) / 8) - ECC[v] * BLOCOS[v];
-  let v = 1;
-  while (4 + (v < 10 ? 8 : 16) + dados.length * 8 > cabe(v) * 8) if (++v > 40) throw new Error('texto grande demais para um QR code');
-  const bits = [], por = (x, n) => { for (let i = n - 1; i >= 0; i--) bits.push((x >>> i) & 1); };
-  por(4, 4); por(dados.length, v < 10 ? 8 : 16); for (const b of dados) por(b, 8);
-  const cap = cabe(v) * 8;
-  por(0, Math.min(4, cap - bits.length)); por(0, (8 - bits.length % 8) % 8);
-  for (let p = 0xEC; bits.length < cap; p ^= 0xEC ^ 0x11) por(p, 8);
-  const cw = []; for (let i = 0; i < bits.length; i += 8) cw.push(bits.slice(i, i + 8).reduce((a, b) => a * 2 + b, 0));
-  // Reed-Solomon em GF(256)
-  const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z; };
-  const nb = BLOCOS[v], ne = ECC[v], total = Math.floor(brutos(v) / 8), curtos = nb - total % nb, tam = Math.floor(total / nb);
-  const div = Array(ne - 1).fill(0).concat(1);
-  for (let i = 0, raiz = 1; i < ne; i++, raiz = mul(raiz, 2)) for (let j = 0; j < div.length; j++) { div[j] = mul(div[j], raiz); if (j + 1 < div.length) div[j] ^= div[j + 1]; }
-  const resto = (d) => { const r = div.map(() => 0); for (const b of d) { const f = b ^ r.shift(); r.push(0); div.forEach((c, i) => { r[i] ^= mul(c, f); }); } return r; };
-  const blocos = [];
-  for (let i = 0, k = 0; i < nb; i++) {
-    const d = cw.slice(k, k += tam - ne + (i < curtos ? 0 : 1));
-    const e = resto(d); if (i < curtos) d.push(0);
-    blocos.push(d.concat(e));
-  }
-  const final = [];
-  for (let i = 0; i < blocos[0].length; i++) blocos.forEach((b, j) => { if (i !== tam - ne || j >= curtos) final.push(b[i]); });
-  // desenho
-  const n = v * 4 + 17, m = Array.from({ length: n }, () => Array(n).fill(false)), fixo = m.map((l) => l.map(() => false));
-  const pos = (x, y, escuro) => { m[y][x] = escuro; fixo[y][x] = true; };
-  for (let i = 0; i < n; i++) { pos(6, i, i % 2 === 0); pos(i, 6, i % 2 === 0); }
-  for (const [cx, cy] of [[3, 3], [n - 4, 3], [3, n - 4]]) for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) {
-    const d = Math.max(Math.abs(dx), Math.abs(dy)), x = cx + dx, y = cy + dy;
-    if (x >= 0 && x < n && y >= 0 && y < n) pos(x, y, d !== 2 && d !== 4);
-  }
-  const al = [];
-  if (v > 1) {
-    const q = Math.floor(v / 7) + 2, passo = v === 32 ? 26 : Math.ceil((v * 4 + 4) / (q * 2 - 2)) * 2;
-    al.push(6); for (let p = n - 7; al.length < q; p -= passo) al.splice(1, 0, p);
-  }
-  al.forEach((ax, i) => al.forEach((ay, j) => {
-    if ((i === 0 && j === 0) || (i === 0 && j === al.length - 1) || (i === al.length - 1 && j === 0)) return;
-    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) pos(ax + dx, ay + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
-  }));
-  const formato = (mascara) => {
-    let r = mascara; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);   // nível M = 00
-    const b = ((mascara << 10) | r) ^ 0x5412, bit = (i) => ((b >>> i) & 1) === 1;
-    for (let i = 0; i <= 5; i++) pos(8, i, bit(i));
-    pos(8, 7, bit(6)); pos(8, 8, bit(7)); pos(7, 8, bit(8));
-    for (let i = 9; i < 15; i++) pos(14 - i, 8, bit(i));
-    for (let i = 0; i < 8; i++) pos(n - 1 - i, 8, bit(i));
-    for (let i = 8; i < 15; i++) pos(8, n - 15 + i, bit(i));
-    pos(8, n - 8, true);
-  };
-  formato(0);
-  if (v >= 7) {
-    let r = v; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1F25);
-    const b = (v << 12) | r;
-    for (let i = 0; i < 18; i++) { const e = ((b >>> i) & 1) === 1, a = n - 11 + i % 3, c = Math.floor(i / 3); pos(a, c, e); pos(c, a, e); }
-  }
-  for (let dir = n - 1, i = 0; dir >= 1; dir -= 2) {
-    if (dir === 6) dir = 5;
-    for (let vert = 0; vert < n; vert++) for (let j = 0; j < 2; j++) {
-      const x = dir - j, y = ((dir + 1) & 2) === 0 ? n - 1 - vert : vert;
-      if (!fixo[y][x] && i < final.length * 8) { m[y][x] = ((final[i >>> 3] >>> (7 - (i & 7))) & 1) === 1; i++; }
-    }
-  }
-  const MASCARAS = [(x, y) => (x + y) % 2, (x, y) => y % 2, (x, y) => x % 3, (x, y) => (x + y) % 3, (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2,
-    (x, y) => x * y % 2 + x * y % 3, (x, y) => (x * y % 2 + x * y % 3) % 2, (x, y) => ((x + y) % 2 + x * y % 3) % 2];
-  const mascarar = (k) => { for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (!fixo[y][x] && MASCARAS[k](x, y) === 0) m[y][x] = !m[y][x]; };
-  // penalidade (aproximada): sequências de 5+, blocos 2x2, padrão parecido com o canto, equilíbrio claro/escuro
-  const penalidade = () => {
-    let p = 0, escuros = 0;
-    const linhas = [...m.map((l) => l.map(Number).join('')), ...m.map((_, x) => m.map((l) => +l[x]).join(''))];
-    for (const l of linhas) {
-      for (const s of l.match(/0{5,}|1{5,}/g) || []) p += s.length - 2;
-      p += 40 * [...l.matchAll(/(?=10111010000|00001011101)/g)].length;
-    }
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      escuros += m[y][x];
-      if (x < n - 1 && y < n - 1 && m[y][x] === m[y][x + 1] && m[y][x] === m[y + 1][x] && m[y][x] === m[y + 1][x + 1]) p += 3;
-    }
-    return p + 10 * (Math.ceil(Math.abs(escuros * 20 - n * n * 10) / (n * n)) - 1);
-  };
-  let melhor = 0, menor = Infinity;
-  for (let k = 0; k < 8; k++) { mascarar(k); formato(k); const p = penalidade(); if (p < menor) { menor = p; melhor = k; } mascarar(k); }
-  mascarar(melhor); formato(melhor);
-  return m;
-}
 // SVG do QR (com a margem de 4 módulos que a norma pede), bom para gráfica: não perde nitidez em nenhum tamanho.
 const qrSvg = (m) => {
   const t = m.length + 8, d = m.flatMap((l, y) => l.map((e, x) => e ? `M${x + 4} ${y + 4}h1v1h-1z` : '')).join('');
@@ -2073,6 +2254,7 @@ function linksCurtos(site, paginas) {
     form, resultado);
 }
 
+// ---- Modo demonstração (?demo): relatório inventado, gerado uma vez ----
 function gerarDemo() {
   let x = 7; const rnd = () => (x = x * 16807 % 2147483647) / 2147483647;
   const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
@@ -2474,6 +2656,7 @@ const avisoManual = h('p', { className: 'aviso-manual', role: 'note' }, T('Prime
   h('button', { type: 'button', className: 'link', onclick: () => abrirManual() }, T('Veja como o painel funciona', 'See how the dashboard works')), ' · ',
   h('button', { type: 'button', className: 'link', onclick: () => { avisoManual.remove(); gravar('tel-manual', '1'); } }, T('Dispensar', 'Dismiss')));
 if (!ler('tel-manual')) $('main').prepend(avisoManual);
+// ---- Configurações ----
 let seqConfig = 0;
 // origem: onde a pessoa estava (rolagem e foco) ao abrir; ao sair, volta para lá (aba e filtros não mudam)
 let origemConfig = null;
@@ -2610,6 +2793,7 @@ function montarConfig(caixa, dados, qs, n, mensagem = '') {
   caixa.replaceChildren(form);
 }
 
+// ---- Campanhas, investimento, atribuição e negócios ----
 const CANAIS_ATRIB = [['busca', T('Busca', 'Search')], ['social', 'Social'], ['video', T('Vídeo', 'Video')], ['offline', 'Offline'],
   ['indicacao', T('Indicação', 'Referral')], ['direto', T('Direto', 'Direct')], ['outro', T('Outro', 'Other')]];
 const canalNome = (k) => CANAIS_ATRIB.find(([v]) => v === k)?.[1] || k || '—';
@@ -2955,167 +3139,10 @@ function abaCampanhas(projeto, per, n, feitas) {
   return sec;
 }
 
-// Planilha do CRM: separador "," ou ";" (o Excel em português usa ";"), aspas com "" dentro. Cada registro leva a linha
-// física do arquivo onde começa (célula com quebra de linha ocupa várias). Quatro estados por campo: início, sem aspas,
-// entre aspas, depois de fechar. Aspa só abre no início do campo e, fechada, só vem separador ou fim de linha: 1"2"3,
-// "a"b e aspas sem fechar recusam o arquivo inteiro (lidos de outro jeito, viravam 123).
-function lerCsv(txt) {
-  txt = txt.replace(/^\uFEFF/, '');
-  // separador pela 1ª linha, sem contar o que está entre aspas ("a;b;c" dentro de um nome não decide nada)
-  const prim = txt.split(/\r?\n/, 1)[0].replace(/"[^"]*"/g, '');
-  const sep = (prim.match(/;/g) || []).length > (prim.match(/,/g) || []).length ? ';' : ',';
-  const regs = []; let linha = [], campo = '', estado = 'inicio', fisica = 1, inicio = 1;
-  const fim = () => { linha.push(campo); campo = ''; estado = 'inicio'; };
-  const ruim = () => { throw new Error(T(`Aspas no meio de um campo na linha ${fisica}: confira o arquivo.`, `Quote in the middle of a field on line ${fisica}: check the file.`)); };
-  for (let i = 0; i < txt.length; i++) {
-    const c = txt[i], nl = c === '\n' || c === '\r';
-    if (nl) { if (c === '\r' && txt[i + 1] === '\n') i++; fisica++; }
-    if (estado === 'aspas') {
-      if (c !== '"') campo += nl ? '\n' : c;
-      else if (txt[i + 1] === '"') { campo += '"'; i++; } else estado = 'fechado';
-    } else if (c === sep) fim();
-    else if (nl) { fim(); regs.push({ c: linha, linha: inicio }); linha = []; inicio = fisica; }
-    else if (c === '"') { if (estado === 'inicio') estado = 'aspas'; else ruim(); }
-    else if (estado === 'fechado') ruim();
-    else { campo += c; estado = 'sem'; }
-  }
-  if (estado === 'aspas') throw new Error(T(`Aspas abertas e não fechadas a partir da linha ${inicio}: confira o arquivo.`, `Unclosed quotes starting on line ${inicio}: check the file.`));
-  if (campo || linha.length || estado === 'fechado') { fim(); regs.push({ c: linha, linha: inicio }); }
-  return regs;
-}
-// Nome de coluna em português, inglês ou espanhol (sem acento, maiúscula, espaço ou hífen) -> campo do contrato.
-const COLUNAS_NEGOCIO = {
-  id: ['id', 'deal_id', 'id_negocio', 'negocio', 'deal', 'id_crm'],
-  codigos: ['codigos', 'codes', 'visit_codes', 'codigos_visita', 'codigos_de_visita', 'codigo', 'code'],
-  estagio: ['estagio', 'stage', 'deal_stage', 'etapa', 'status', 'estado'],
-  data: ['data', 'date', 'close_date', 'closed_date', 'fecha', 'fecha_cierre', 'data_fechamento'],
-  receita: ['receita', 'revenue', 'amount', 'value', 'ingreso', 'ingresos', 'valor'],
-  referencia: ['referencia', 'reference', 'reference_value', 'deal_value', 'valor_referencia'],
-  motivo_perda: ['motivo_perda', 'loss_reason', 'lost_reason', 'motivo_perdida', 'motivo'],
-  origem_declarada: ['origem_declarada', 'declared_source', 'source', 'origen_declarado', 'origen', 'origem']
-};
-// os nomes de "ganho" que o servidor aceita (regras.ts, ESTAGIO_FIXO), na forma de nomeColuna
-const ESTAGIOS_GANHO = ['fechado', 'ganho', 'ganha', 'vendido', 'won', 'closed_won', 'closedwon', 'ganado', 'cerrado_ganado'];
-const nomeColuna = (c) => c.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s-]+/g, '_');
-// Canal declarado em qualquer das três línguas, seja qual for o idioma do painel.
-const CANAL_NOMES = { busca: ['busca', 'search', 'busqueda'], social: ['social', 'redes_sociais', 'social_media', 'redes_sociales'],
-  video: ['video'], offline: ['offline'], indicacao: ['indicacao', 'referral', 'referido', 'recomendacion'],
-  direto: ['direto', 'direct', 'directo'], outro: ['outro', 'other', 'otro'] };
 // Planilha do Excel salva fora do UTF-8 (Windows-1252, comum no Windows em português e inglês): relê nessa codificação.
 async function textoDoArquivo(arquivo) {
   const b = await arquivo.arrayBuffer();
   try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { return new TextDecoder('windows-1252').decode(b); }
-}
-// Símbolos da moeda em português, inglês e espanhol (R$; US$; MX$…). Aceito só o que aponta para uma moeda só: "$" é
-// de USD, CAD, MXN, ARS, COP… e "£" de mais de uma, então valem o código (USD, GBP) ou o símbolo inequívoco (US$).
-let MAPA_SIMBOLOS = null;
-const simbolosDe = (m) => ['pt-BR', 'en-US', 'es'].flatMap((l) => ['symbol', 'narrowSymbol'].map((d) => {
-  try { return new Intl.NumberFormat(l, { style: 'currency', currency: m, currencyDisplay: d }).formatToParts(1).find((p) => p.type === 'currency').value; } catch (e) { return null; }
-})).filter(Boolean);
-const donosDoSimbolo = (simb) => {
-  if (!MAPA_SIMBOLOS) {
-    MAPA_SIMBOLOS = new Map();
-    for (const c of Intl.supportedValuesOf?.('currency') ?? []) for (const x of simbolosDe(c)) MAPA_SIMBOLOS.set(x, new Set([...(MAPA_SIMBOLOS.get(x) || []), c]));
-  }
-  return MAPA_SIMBOLOS.get(simb) || new Set();
-};
-// sem Intl.supportedValuesOf (navegador antigo) não dá para provar que um símbolo é de uma moeda só: vale só o código
-const simbolosMoeda = (m) => [...new Set([m, ...simbolosDe(m).filter((x) => donosDoSimbolo(x).size === 1)])];
-const simbolosAmbiguos = (m) => [...new Set(simbolosDe(m).filter((x) => donosDoSimbolo(x).size > 1))];
-// Número no formato escolhido (1.234,56 ou 1,234.56), inteiro, sem sinal e com no máximo 2 casas. Nada de limpar
-// caracteres antes de ler: espaço só nas pontas e entre a moeda e o número; "1 2", "1. 234,56", "1e3", "(1.500,00)",
-// "100abc200" e moeda de outro país são recusados, nunca reinterpretados.
-function lerValor(x, formato, moedaProj) {
-  let t = x.trim();
-  const up = t.toUpperCase();
-  const simb = simbolosMoeda(moedaProj).sort((a, b) => b.length - a.length).find((s) => up.startsWith(s.toUpperCase()) || up.endsWith(s.toUpperCase()));
-  if (simb) t = (up.startsWith(simb.toUpperCase()) ? t.slice(simb.length) : t.slice(0, -simb.length)).trim();
-  // sobra só antes ou só depois do número: símbolo da moeda do projeto usado por várias moedas, outra moeda, ou lixo
-  const m = t.match(/^([^\d.,\s]+)\s*([\d.,]+)$/) || t.match(/^([\d.,]+)\s*([^\d.,\s]+)$/);
-  const sobra = m ? (/^[\d.,]/.test(m[1]) ? m[2] : m[1]) : null;
-  if (sobra) {
-    const amb = simbolosAmbiguos(moedaProj).find((a) => a === sobra);
-    return { erro: amb ? T(`o símbolo "${amb}" vale para várias moedas: escreva ${simbolosMoeda(moedaProj).join(' ou ')}, ou só o número: "${x}"`,
-      `the "${amb}" symbol is used by several currencies: write ${simbolosMoeda(moedaProj).join(' or ')}, or just the number: "${x}"`)
-      : /^([A-Z]{2,3}\$?|[A-Z]{0,2}[$€£¥₹])$/i.test(sobra) ? T(`moeda diferente da do projeto (${moedaProj}): "${x}"`, `currency differs from the project's (${moedaProj}): "${x}"`)
-      : T(`número inválido: "${x}"`, `invalid number: "${x}"`) };
-  }
-  if (/\s/.test(t)) return { erro: T(`número inválido (espaço no meio): "${x}"`, `invalid number (space inside): "${x}"`) };
-  if (/[^\d.,]/.test(t)) return { erro: T(`número inválido: "${x}"`, `invalid number: "${x}"`) };
-  const [mil, dec] = formato === 'us' ? [',', '.'] : ['.', ','];
-  const e = (s) => s.replace(/[.,]/g, '\\$&');
-  if (!new RegExp(`^(\\d{1,3}(${e(mil)}\\d{3})+|\\d+)(${e(dec)}\\d{1,2})?$`).test(t))
-    return { erro: T(`número fora do formato ${formato === 'us' ? '1,234.56' : '1.234,56'}: "${x}"`, `number not in the ${formato === 'us' ? '1,234.56' : '1.234,56'} format: "${x}"`) };
-  const valor = Number(t.split(mil).join('').replace(dec, '.'));
-  // o mesmo limite do servidor (menos de 1e12 depois de arredondar): a prévia não mostra o que vai ser recusado
-  if (!Number.isFinite(valor) || valor >= 1e12) return { erro: T(`valor grande demais: "${x}"`, `value too large: "${x}"`) };
-  return { valor };
-}
-// Linha da planilha -> negócio do contrato. Data AAAA-MM-DD sempre, e DD/MM/AAAA ou MM/DD/AAAA conforme o formato
-// escolhido (11/05 não dá para adivinhar); número no formato escolhido. O que não der para ler é recusado aqui, com a
-// linha; o arquivo malformado (aspas, coluna repetida) é recusado inteiro, antes de enviar qualquer coisa.
-function negociosDaPlanilha(txt, campanhas, formatoData = 'dmy', formatoNum = 'br', moedaProj = 'BRL') {
-  let regs;
-  try { regs = lerCsv(txt); } catch (e) { return { erro: e.message }; }
-  const [cabReg, ...resto] = regs;
-  if (!cabReg) return { erro: T('A planilha está vazia.', 'The spreadsheet is empty.') };
-  const cab = cabReg.c, idx = {}, repetidas = {};
-  cab.forEach((c, i) => {
-    const k = Object.keys(COLUNAS_NEGOCIO).find((x) => COLUNAS_NEGOCIO[x].includes(nomeColuna(c)));
-    if (!k) return;
-    if (k in idx) (repetidas[k] ||= [cab[idx[k]].trim()]).push(c.trim()); else idx[k] = i;
-  });
-  // receita e amount na mesma planilha: qual vale? Recusa em vez de escolher uma em silêncio
-  const rep = Object.entries(repetidas);
-  if (rep.length) return { erro: T(`Colunas com o mesmo sentido: ${rep.map(([k, cs]) => `${k} (${cs.join(', ')})`).join('; ')}. Deixe uma só.`,
-    `Columns with the same meaning: ${rep.map(([k, cs]) => `${k} (${cs.join(', ')})`).join('; ')}. Keep only one.`) };
-  const faltam = ['id', 'codigos', 'estagio'].filter((c) => !(c in idx));
-  if (faltam.length) return { erro: T(`Falta a coluna ${faltam.join(', ')} no cabeçalho (primeira linha).`, `Missing column ${faltam.join(', ')} in the header (first row).`) };
-  const v = (l, c) => idx[c] == null ? '' : String(l[idx[c]] ?? '').trim();
-  const data = (x) => {
-    const m = x.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
-    if (!m) return x;
-    const [dia, mes] = formatoData === 'mdy' ? [m[2], m[1]] : [m[1], m[2]];
-    return `${m[3]}-${mes.padStart(2, '0')}-${dia.padStart(2, '0')}`;   // mês 13 vira data inválida: o servidor recusa a linha
-  };
-  const chave = (s) => nomeColuna(s);
-  const lidos = [], locais = [];
-  for (const { c: l, linha } of resto) {
-    if (!l.some((x) => x.trim())) continue;
-    const recusar = (erro) => locais.push({ linha, id: v(l, 'id'), erro });
-    // coluna a mais ou a menos desloca tudo: a receita cairia na coluna do motivo
-    if (l.length !== cab.length) { recusar(T(`${l.length} colunas; o cabeçalho tem ${cab.length}`, `${l.length} columns; the header has ${cab.length}`)); continue; }
-    const partes = v(l, 'codigos').split(';').map((x) => x.trim()).filter(Boolean).map((x) => x.split('|'));
-    if (partes.some((p) => p.length !== 2)) { recusar(T('codigos: use codigo|AAAA-MM-DD separados por ;', 'codes: use code|YYYY-MM-DD separated by ;')); continue; }
-    const n = { id: v(l, 'id'), estagio: v(l, 'estagio'), codigos: partes.map(([codigo, d]) => ({ codigo: codigo.trim(), data: data(d.trim()) })) };
-    if (v(l, 'data')) n.data = data(v(l, 'data'));
-    let ruim = null;
-    for (const c of ['receita', 'referencia']) if (v(l, c)) { const r = lerValor(v(l, c), formatoNum, moedaProj); if (r.erro) ruim = `${c}: ${r.erro}`; else n[c] = r.valor; }
-    if (ruim) { recusar(ruim); continue; }
-    if (v(l, 'motivo_perda')) n.motivo_perda = v(l, 'motivo_perda');
-    const od = v(l, 'origem_declarada');
-    if (od) {
-      const camp = campanhas.find((c) => c.utm_campaign && String(c.utm_campaign).toLowerCase() === od.toLowerCase());
-      const canal = Object.keys(CANAL_NOMES).find((k) => CANAL_NOMES[k].includes(chave(od)));
-      if (camp) n.origem_declarada = { campanha: camp.id };
-      else if (canal) n.origem_declarada = { canal };
-      else { recusar(T(`origem_declarada "${od}" não é utm_campaign de campanha cadastrada nem canal`, `declared source "${od}" is not a registered utm_campaign or a channel`)); continue; }
-    }
-    lidos.push({ n, linha });
-  }
-  // o mesmo ID duas vezes: igual, vai uma vez; diferente, qual linha vale? Recusa todas as linhas dele
-  const porId = new Map();
-  for (const x of lidos) porId.set(x.n.id, [...(porId.get(x.n.id) || []), x]);
-  const negocios = [], linhas = [];
-  for (const [id, xs] of porId) {
-    if (xs.some((x) => JSON.stringify(x.n) !== JSON.stringify(xs[0].n))) {
-      for (const x of xs) locais.push({ linha: x.linha, id, erro: T(`ID repetido na planilha com conteúdo diferente (linhas ${xs.map((y) => y.linha).join(', ')})`, `ID repeated in the file with different content (lines ${xs.map((y) => y.linha).join(', ')})`) });
-    } else { negocios.push(xs[0].n); linhas.push(xs[0].linha); }
-  }
-  if (negocios.length > 1000) return { erro: T('Até 1000 negócios por envio: divida a planilha.', 'Up to 1000 deals per import: split the file.') };
-  // a prévia soma só os ganhos: receita de aberto ou perdido é descartada pelo servidor
-  const ganhos = negocios.filter((x) => typeof x.receita === 'number' && ESTAGIOS_GANHO.includes(chave(x.estagio)));
-  return { negocios, linhas, locais, receita: ganhos.reduce((s, x) => s + x.receita, 0) };
 }
 
 function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
@@ -3709,6 +3736,7 @@ $('sair').onclick = () => {
  guardarChave('', false); chave = ''; $('chave').value = ''; $('menu').open = false; mostrarEntrar(T('Chave esquecida neste navegador.', 'Key forgotten on this browser.')); };
 
 // Meu painel: editor de layouts sobre o mesmo relatório. Um layout é uma lista de cartões validada, nunca código.
+// ---- Meu painel (Estudio) ----
 const Estudio = (() => {
 const icones = {"LayoutDashboard":[["rect",{"width":"7","height":"9","x":"3","y":"3","rx":"1"}],["rect",{"width":"7","height":"5","x":"14","y":"3","rx":"1"}],["rect",{"width":"7","height":"9","x":"14","y":"12","rx":"1"}],["rect",{"width":"7","height":"5","x":"3","y":"16","rx":"1"}]],"Filter":[["path",{"d":"M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"}]],"Funnel":[["path",{"d":"M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"}]],"UsersRound":[["path",{"d":"M18 21a8 8 0 0 0-16 0"}],["circle",{"cx":"10","cy":"8","r":"5"}],["path",{"d":"M22 20c0-3.37-2-6.5-4-8a5 5 0 0 0-.45-8.3"}]],"Activity":[["path",{"d":"M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"}]],"FileUp":[["path",{"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],["path",{"d":"M14 2v5a1 1 0 0 0 1 1h5"}],["path",{"d":"M12 12v6"}],["path",{"d":"m15 15-3-3-3 3"}]],"Settings":[["path",{"d":"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"}],["circle",{"cx":"12","cy":"12","r":"3"}]],"CircleHelp":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"}],["path",{"d":"M12 17h.01"}]],"ChevronDown":[["path",{"d":"m6 9 6 6 6-6"}]],"ChevronRight":[["path",{"d":"m9 18 6-6-6-6"}]],"ChevronLeft":[["path",{"d":"m15 18-6-6 6-6"}]],"ChevronUp":[["path",{"d":"m18 15-6-6-6 6"}]],"Bell":[["path",{"d":"M10.268 21a2 2 0 0 0 3.464 0"}],["path",{"d":"M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"}]],"CalendarDays":[["path",{"d":"M8 2v4"}],["path",{"d":"M16 2v4"}],["rect",{"width":"18","height":"18","x":"3","y":"4","rx":"2"}],["path",{"d":"M3 10h18"}],["path",{"d":"M8 14h.01"}],["path",{"d":"M12 14h.01"}],["path",{"d":"M16 14h.01"}],["path",{"d":"M8 18h.01"}],["path",{"d":"M12 18h.01"}],["path",{"d":"M16 18h.01"}]],"SlidersHorizontal":[["path",{"d":"M10 5H3"}],["path",{"d":"M12 19H3"}],["path",{"d":"M14 3v4"}],["path",{"d":"M16 17v4"}],["path",{"d":"M21 12h-9"}],["path",{"d":"M21 19h-5"}],["path",{"d":"M21 5h-7"}],["path",{"d":"M8 10v4"}],["path",{"d":"M8 12H3"}]],"Download":[["path",{"d":"M12 15V3"}],["path",{"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}],["path",{"d":"m7 10 5 5 5-5"}]],"Eye":[["path",{"d":"M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"}],["circle",{"cx":"12","cy":"12","r":"3"}]],"MousePointerClick":[["path",{"d":"M14 4.1 12 6"}],["path",{"d":"m5.1 8-2.9-.8"}],["path",{"d":"m6 12-1.9 2"}],["path",{"d":"M7.2 2.2 8 5.1"}],["path",{"d":"M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z"}]],"Timer":[["line",{"x1":"10","x2":"14","y1":"2","y2":"2"}],["line",{"x1":"12","x2":"15","y1":"14","y2":"11"}],["circle",{"cx":"12","cy":"14","r":"8"}]],"Target":[["circle",{"cx":"12","cy":"12","r":"10"}],["circle",{"cx":"12","cy":"12","r":"6"}],["circle",{"cx":"12","cy":"12","r":"2"}]],"Percent":[["line",{"x1":"19","x2":"5","y1":"5","y2":"19"}],["circle",{"cx":"6.5","cy":"6.5","r":"2.5"}],["circle",{"cx":"17.5","cy":"17.5","r":"2.5"}]],"TrendingUp":[["path",{"d":"M16 7h6v6"}],["path",{"d":"m22 7-8.5 8.5-5-5L2 17"}]],"TrendingDown":[["path",{"d":"M16 17h6v-6"}],["path",{"d":"m22 17-8.5-8.5-5 5L2 7"}]],"TriangleAlert":[["path",{"d":"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"}],["path",{"d":"M12 9v4"}],["path",{"d":"M12 17h.01"}]],"CircleAlert":[["circle",{"cx":"12","cy":"12","r":"10"}],["line",{"x1":"12","x2":"12","y1":"8","y2":"12"}],["line",{"x1":"12","x2":"12.01","y1":"16","y2":"16"}]],"Smartphone":[["rect",{"width":"14","height":"20","x":"5","y":"2","rx":"2","ry":"2"}],["path",{"d":"M12 18h.01"}]],"Monitor":[["rect",{"width":"20","height":"14","x":"2","y":"3","rx":"2"}],["line",{"x1":"8","x2":"16","y1":"21","y2":"21"}],["line",{"x1":"12","x2":"12","y1":"17","y2":"21"}]],"Tablet":[["rect",{"width":"16","height":"20","x":"4","y":"2","rx":"2","ry":"2"}],["line",{"x1":"12","x2":"12.01","y1":"18","y2":"18"}]],"Globe":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"}],["path",{"d":"M2 12h20"}]],"Search":[["path",{"d":"m21 21-4.34-4.34"}],["circle",{"cx":"11","cy":"11","r":"8"}]],"X":[["path",{"d":"M18 6 6 18"}],["path",{"d":"m6 6 12 12"}]],"Check":[["path",{"d":"M20 6 9 17l-5-5"}]],"ShieldCheck":[["path",{"d":"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"}],["path",{"d":"m9 12 2 2 4-4"}]],"CircleCheck":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"m9 12 2 2 4-4"}]],"RefreshCw":[["path",{"d":"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"}],["path",{"d":"M21 3v5h-5"}],["path",{"d":"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"}],["path",{"d":"M8 16H3v5"}]],"Ellipsis":[["circle",{"cx":"12","cy":"12","r":"1"}],["circle",{"cx":"19","cy":"12","r":"1"}],["circle",{"cx":"5","cy":"12","r":"1"}]],"Sun":[["circle",{"cx":"12","cy":"12","r":"4"}],["path",{"d":"M12 2v2"}],["path",{"d":"M12 20v2"}],["path",{"d":"m4.93 4.93 1.41 1.41"}],["path",{"d":"m17.66 17.66 1.41 1.41"}],["path",{"d":"M2 12h2"}],["path",{"d":"M20 12h2"}],["path",{"d":"m6.34 17.66-1.41 1.41"}],["path",{"d":"m19.07 4.93-1.41 1.41"}]],"Moon":[["path",{"d":"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"}]],"Zap":[["path",{"d":"M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"}]],"Copy":[["rect",{"width":"14","height":"14","x":"8","y":"8","rx":"2","ry":"2"}],["path",{"d":"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"}]],"Plus":[["path",{"d":"M5 12h14"}],["path",{"d":"M12 5v14"}]],"Pencil":[["path",{"d":"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"}],["path",{"d":"m15 5 4 4"}]],"FileText":[["path",{"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],["path",{"d":"M14 2v5a1 1 0 0 0 1 1h5"}],["path",{"d":"M10 9H8"}],["path",{"d":"M16 13H8"}],["path",{"d":"M16 17H8"}]],"UploadCloud":[["path",{"d":"M12 13v8"}],["path",{"d":"M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"}],["path",{"d":"m8 17 4-4 4 4"}]],"ArrowUpDown":[["path",{"d":"m21 16-4 4-4-4"}],["path",{"d":"M17 20V4"}],["path",{"d":"m3 8 4-4 4 4"}],["path",{"d":"M7 4v16"}]],"Info":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 16v-4"}],["path",{"d":"M12 8h.01"}]],"LayoutGrid":[["rect",{"width":"7","height":"7","x":"3","y":"3","rx":"1"}],["rect",{"width":"7","height":"7","x":"14","y":"3","rx":"1"}],["rect",{"width":"7","height":"7","x":"14","y":"14","rx":"1"}],["rect",{"width":"7","height":"7","x":"3","y":"14","rx":"1"}]],"ShoppingBag":[["path",{"d":"M16 10a4 4 0 0 1-8 0"}],["path",{"d":"M3.103 6.034h17.794"}],["path",{"d":"M3.4 5.467a2 2 0 0 0-.4 1.2V20a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.667a2 2 0 0 0-.4-1.2l-2-2.667A2 2 0 0 0 17 2H7a2 2 0 0 0-1.6.8z"}]],"Wallet":[["path",{"d":"M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"}],["path",{"d":"M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"}]],"ChartColumn":[["path",{"d":"M3 3v16a2 2 0 0 0 2 2h16"}],["path",{"d":"M18 17V9"}],["path",{"d":"M13 17V5"}],["path",{"d":"M8 17v-3"}]],"ChartSpline":[["path",{"d":"M3 3v16a2 2 0 0 0 2 2h16"}],["path",{"d":"M7 16c.5-2 1.5-7 4-7 2 0 2 3 4 3 2.5 0 4.5-5 5-7"}]],"ChartLine":[["path",{"d":"M3 3v16a2 2 0 0 0 2 2h16"}],["path",{"d":"m19 9-5 5-4-4-3 3"}]],"ChartBar":[["path",{"d":"M3 3v16a2 2 0 0 0 2 2h16"}],["path",{"d":"M7 16h8"}],["path",{"d":"M7 11h12"}],["path",{"d":"M7 6h3"}]],"ChartPie":[["path",{"d":"M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z"}],["path",{"d":"M21.21 15.89A10 10 0 1 1 8 2.83"}]],"Trash2":[["path",{"d":"M10 11v6"}],["path",{"d":"M14 11v6"}],["path",{"d":"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"}],["path",{"d":"M3 6h18"}],["path",{"d":"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"}]],"ExternalLink":[["path",{"d":"M15 3h6v6"}],["path",{"d":"M10 14 21 3"}],["path",{"d":"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"}]],"Menu":[["path",{"d":"M4 5h16"}],["path",{"d":"M4 12h16"}],["path",{"d":"M4 19h16"}]],"Printer":[["path",{"d":"M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"}],["path",{"d":"M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"}],["rect",{"x":"6","y":"14","width":"12","height":"8","rx":"1"}]],"Gauge":[["path",{"d":"m12 14 4-4"}],["path",{"d":"M3.34 19a10 10 0 1 1 17.32 0"}]],"MessageCircle":[["path",{"d":"M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"}]],"Clock":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M12 6v6l4 2"}]],"Database":[["ellipse",{"cx":"12","cy":"5","rx":"9","ry":"3"}],["path",{"d":"M3 5V19A9 3 0 0 0 21 19V5"}],["path",{"d":"M3 12A9 3 0 0 0 21 12"}]],"FolderOpen":[["path",{"d":"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"}]],"Building2":[["path",{"d":"M10 12h4"}],["path",{"d":"M10 8h4"}],["path",{"d":"M14 21v-3a2 2 0 0 0-4 0v3"}],["path",{"d":"M6 10H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-2"}],["path",{"d":"M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"}]],"Workflow":[["rect",{"width":"8","height":"8","x":"3","y":"3","rx":"2"}],["path",{"d":"M7 11v4a2 2 0 0 0 2 2h4"}],["rect",{"width":"8","height":"8","x":"13","y":"13","rx":"2"}]],"BookOpen":[["path",{"d":"M12 7v14"}],["path",{"d":"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"}]],"Palette":[["path",{"d":"M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"}],["circle",{"cx":"13.5","cy":"6.5","r":".5","fill":"currentColor"}],["circle",{"cx":"17.5","cy":"10.5","r":".5","fill":"currentColor"}],["circle",{"cx":"6.5","cy":"12.5","r":".5","fill":"currentColor"}],["circle",{"cx":"8.5","cy":"7.5","r":".5","fill":"currentColor"}]],"HeartPulse":[["path",{"d":"M2 9.5a5.5 5.5 0 0 1 9.591-3.676.56.56 0 0 0 .818 0A5.49 5.49 0 0 1 22 9.5c0 2.29-1.5 4-3 5.5l-5.492 5.313a2 2 0 0 1-3 .019L5 15c-1.5-1.5-3-3.2-3-5.5"}],["path",{"d":"M3.22 13H9.5l.5-1 2 4.5 2-7 1.5 3.5h5.27"}]],"BadgeDollarSign":[["path",{"d":"M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"}],["path",{"d":"M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"}],["path",{"d":"M12 18V6"}]],"CircleGauge":[["path",{"d":"M15.6 2.7a10 10 0 1 0 5.7 5.7"}],["circle",{"cx":"12","cy":"12","r":"2"}],["path",{"d":"M13.4 10.6 19 5"}]],"Layers3":[["path",{"d":"M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"}],["path",{"d":"M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"}],["path",{"d":"M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"}]],"KeyRound":[["path",{"d":"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"}],["circle",{"cx":"16.5","cy":"7.5","r":".5","fill":"currentColor"}]],"CirclePlus":[["circle",{"cx":"12","cy":"12","r":"10"}],["path",{"d":"M8 12h8"}],["path",{"d":"M12 8v8"}]],"Radio":[["path",{"d":"M16.247 7.761a6 6 0 0 1 0 8.478"}],["path",{"d":"M19.075 4.933a10 10 0 0 1 0 14.134"}],["path",{"d":"M4.925 19.067a10 10 0 0 1 0-14.134"}],["path",{"d":"M7.753 16.239a6 6 0 0 1 0-8.478"}],["circle",{"cx":"12","cy":"12","r":"2"}]],"BriefcaseBusiness":[["path",{"d":"M12 12h.01"}],["path",{"d":"M16 6V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"}],["path",{"d":"M22 13a18.15 18.15 0 0 1-20 0"}],["rect",{"width":"20","height":"14","x":"2","y":"6","rx":"2"}]],"UserRound":[["circle",{"cx":"12","cy":"8","r":"5"}],["path",{"d":"M20 21a8 8 0 0 0-16 0"}]],"ArrowDownUp":[["path",{"d":"m3 16 4 4 4-4"}],["path",{"d":"M7 20V4"}],["path",{"d":"m21 8-4-4-4 4"}],["path",{"d":"M17 4v16"}]]};
 

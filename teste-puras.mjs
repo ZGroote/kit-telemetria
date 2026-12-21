@@ -1,0 +1,127 @@
+// Funções puras do painel (parte 1 do painel/index.html, <script id="puras">), testadas direto no Node, sem navegador:
+// idioma, formatação, datas, endereço da API, gasto sem prova, planilha de negócios. Também garante que o bloco continua
+// puro: nada de página, rede ou armazenamento lá dentro (DEV-01).
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const html = readFileSync(new URL('./painel/index.html', import.meta.url), 'utf8');
+const codigo = html.match(/<script id="puras">([\s\S]*?)<\/script>/)?.[1];
+assert.ok(codigo, 'painel/index.html sem o bloco <script id="puras">');
+const sem = codigo.replace(/\/\/.*$/gm, '');
+for (const proibido of [/\bdocument\b/, /\bwindow\b/, /\blocalStorage\b/, /\bsessionStorage\b/, /\bfetch\s*\(/, /\blocation\b/, /\bnavigator\b/, /\$\(/, /\bh\(/, /\bsv\(/])
+  assert.ok(!proibido.test(sem), `a parte 1 do painel tem que ser pura, mas usa ${proibido}`);
+
+const nomes = ['usarIdioma', 'escolherIdioma', 'T', 'apiDe', 'N', 'num', 'pct', 'pctCurto', 'razao', 'seg', 'ms', 'diaBR', 'dataIso', 'moeda',
+  'faixa', 'marcasEixo', 'diaLocal', 'somarDias', 'semProvaDoGasto', 'qrMatriz', 'lerCsv', 'lerValor', 'negociosDaPlanilha'];
+// o que vem do vm tem outro Array/Object: compara pelo conteúdo
+const igual = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b, m);
+const ctx = vm.createContext({ TextEncoder });
+const P = vm.runInContext(`${codigo}\n;({ ${nomes.join(', ')}, moedaAtual: (m) => { if (m) MOEDA = m; return MOEDA; } })`, ctx);
+
+// idioma: endereço > escolhido antes > navegador (inglês só se vier antes do português)
+assert.equal(P.escolherIdioma('en', 'pt', ['pt-BR']), 'en');
+assert.equal(P.escolherIdioma('xx', 'en', ['pt-BR']), 'en');
+assert.equal(P.escolherIdioma(null, null, ['fr-FR', 'en-US', 'pt-BR']), 'en');
+assert.equal(P.escolherIdioma(null, null, ['pt-PT', 'en-US']), 'pt');
+assert.equal(P.escolherIdioma(null, undefined, ['fr-FR']), 'pt');
+assert.equal(P.escolherIdioma(null, null, undefined), 'pt');
+
+// formatação em português
+P.usarIdioma('pt');
+assert.equal(P.num(1234.56), '1.234,6');
+assert.equal(P.num(null), '—');
+assert.equal(P.num('abc'), '—');
+assert.equal(P.pct(5, 20), '~25% (5 de 20)', 'base abaixo de 30: "~" (pista, não conclusão)');
+assert.equal(P.pct(30, 120), '25% (30 de 120)');
+assert.equal(P.pct(1, 0), '—');
+assert.equal(P.razao(1, 0), null);
+assert.equal(P.seg(59.6), '60 s');
+assert.equal(P.seg(125), '2 min 5 s');
+assert.equal(P.ms(1500), '1,5 s');
+assert.equal(P.diaBR('2026-12-01'), '01/12/2026');
+assert.equal(P.moeda(1234.5).replace(/\s/g, ' '), 'R$ 1.234,50');
+assert.equal(P.faixa(2500, 2500, 4000), 'bom');
+assert.equal(P.faixa(4001, 2500, 4000), 'ruim');
+assert.equal(P.faixa(null, 1, 2), '');
+// e em inglês
+P.usarIdioma('en');
+assert.equal(P.num(1234.56), '1,234.6');
+assert.equal(P.pct(5, 20), '~25% (5 of 20)');
+assert.equal(P.diaBR('2026-12-01'), '12/01/2026');
+assert.equal(P.T('a', 'b'), 'b');
+P.moedaAtual('USD');
+assert.equal(P.moeda(10), '$10.00');
+P.moedaAtual('BRL');
+P.usarIdioma('pt');
+
+// datas: dia de São Paulo (02h UTC ainda é o dia anterior lá) e soma que vira mês e ano
+assert.equal(P.diaLocal('2026-12-21T02:00:00Z'), '2026-12-20');
+assert.equal(P.somarDias('2026-12-31', 1), '2027-01-01');
+assert.equal(P.somarDias('2026-03-01', -1), '2026-02-28');
+assert.equal(P.dataIso(new Date(2026, 0, 5)), '2026-01-05');
+igual(P.marcasEixo(0), [0, 1]);
+igual(P.marcasEixo(87), [0, 20, 40, 60, 80, 100]);
+
+// endereço da API a partir do que a pessoa cola
+assert.equal(P.apiDe(' abc123 '), 'https://abc123.supabase.co/functions/v1/relatorio');
+assert.equal(P.apiDe('https://telemetria.exemplo.com.br/'), 'https://telemetria.exemplo.com.br/functions/v1/relatorio');
+assert.equal(P.apiDe('https://x.supabase.co/functions/v1/relatorio'), 'https://x.supabase.co/functions/v1/relatorio');
+assert.equal(P.apiDe(''), '');
+
+// servidor anterior à conferência do gasto: retorno e custos ficam indisponíveis; servidor novo passa igual
+const antigo = P.semProvaDoGasto({ campanhas: [{ retorno: 3, custo_por_ganho: 10, investimento: 100 }], total: { retorno: 3 } });
+assert.equal(antigo.campanhas[0].retorno, null);
+assert.equal(antigo.campanhas[0].investimento, 100, 'o investimento continua');
+assert.equal(antigo.total.cobertura_investimento.estado, 'desconhecida');
+const novo = { campanhas: [{ retorno: 3 }], total: { retorno: 3, cobertura_investimento: { estado: 'completa' } } };
+assert.equal(P.semProvaDoGasto(novo).campanhas[0].retorno, 3);
+
+// planilha: separador pela 1ª linha (o que está entre aspas não decide), aspas com "" e quebra de linha dentro
+igual(P.lerCsv('\uFEFFa;b\n1;2').map((r) => r.c), [['a', 'b'], ['1', '2']]);
+igual(P.lerCsv('"x;y",b\n"1\n2","diz ""oi"""').map((r) => [r.c, r.linha]), [[['x;y', 'b'], 1], [['1\n2', 'diz "oi"'], 2]]);
+assert.throws(() => P.lerCsv('a\n1"2"3'), /Aspas no meio de um campo na linha 2/);
+assert.throws(() => P.lerCsv('a\n"aberta'), /Aspas abertas e não fechadas a partir da linha 2/);
+
+// valores: formato escolhido, moeda do projeto ou nenhuma; nada é reinterpretado
+igual(P.lerValor('R$ 1.234,56', 'br', 'BRL'), { valor: 1234.56 });
+igual(P.lerValor('1,234.56', 'us', 'BRL'), { valor: 1234.56 });
+igual(P.lerValor('BRL 10', 'br', 'BRL'), { valor: 10 });
+assert.match(P.lerValor('$ 10', 'br', 'BRL').erro ?? '', /moeda diferente|várias moedas/);
+assert.match(P.lerValor('US$ 10', 'br', 'BRL').erro, /moeda diferente da do projeto \(BRL\)/);
+assert.match(P.lerValor('1 2', 'br', 'BRL').erro, /espaço no meio/);
+assert.match(P.lerValor('1e3', 'br', 'BRL').erro, /número inválido/);
+assert.match(P.lerValor('1.234,56', 'us', 'BRL').erro, /fora do formato 1,234\.56/);
+assert.match(P.lerValor('1000000000000', 'br', 'BRL').erro, /grande demais/);
+
+// negócios da planilha: cabeçalho em outra língua, datas no formato escolhido, origem por campanha ou canal,
+// linha torta recusada com o número, ID repetido igual vai uma vez, diferente recusa as duas
+const camps = [{ id: 'c1', utm_campaign: 'Natal26' }];
+const ok = P.negociosDaPlanilha(['Deal ID;Codes;Stage;Close date;Revenue;Source',
+  'N1;ab12cd|05/11/2026;Won;06/11/2026;R$ 1.500,00;natal26',
+  'N2;ef34gh|2026-11-07;aberto;;;Search',
+  'N2;ef34gh|2026-11-07;aberto;;;Search',
+  'N3;ij56kl|2026-11-08;perdido;;;tiktok',
+  'N4;mn78op;ganho;;;',
+  'N5;qr90st|2026-11-09;ganho;;10',
+  'N6;uv12wx|2026-11-09;ganho;;20;',
+  'N6;uv12wx|2026-11-09;ganho;;30;'].join('\n'), camps, 'dmy', 'br', 'BRL');
+igual(ok.negocios.map((n) => n.id), ['N1', 'N2']);
+igual(ok.negocios[0], { id: 'N1', estagio: 'Won', codigos: [{ codigo: 'ab12cd', data: '2026-11-05' }], data: '2026-11-06', receita: 1500, origem_declarada: { campanha: 'c1' } });
+igual(ok.negocios[1].origem_declarada, { canal: 'busca' });
+assert.equal(ok.receita, 1500, 'só ganhos somam');
+igual(ok.locais.map((x) => [x.linha, x.id]), [[5, 'N3'], [6, 'N4'], [7, 'N5'], [8, 'N6'], [9, 'N6']]);
+assert.match(ok.locais[0].erro, /não é utm_campaign/);
+assert.match(ok.locais[1].erro, /codigo\|AAAA-MM-DD/);
+assert.match(ok.locais[2].erro, /5 colunas; o cabeçalho tem 6/);
+assert.match(ok.locais[3].erro, /ID repetido/);
+assert.equal(P.negociosDaPlanilha('id;codigos;estagio\nN1;ab|05/11/2026;ganho', [], 'mdy').negocios[0].codigos[0].data, '2026-05-11', 'mês/dia');
+assert.match(P.negociosDaPlanilha('id;estagio\nN1;ganho', []).erro, /Falta a coluna codigos/);
+assert.match(P.negociosDaPlanilha('id;codigos;estagio;receita;amount\n', []).erro, /Colunas com o mesmo sentido: receita \(receita, amount\)/);
+assert.match(P.negociosDaPlanilha('', []).erro, /vazia/);
+
+// QR code: versão cresce com o texto e a matriz é quadrada (a leitura é conferida no teste-painel, com o jsqr)
+const q1 = P.qrMatriz('https://exemplo.com.br/'), q2 = P.qrMatriz('https://exemplo.com.br/?' + 'x'.repeat(300));
+assert.ok(q1.length >= 21 && q1.every((l) => l.length === q1.length) && q2.length > q1.length);
+
+console.log('ok — funções puras do painel (idioma, formatação, datas, endereço, gasto sem prova, planilha e QR)');
