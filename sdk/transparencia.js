@@ -26,6 +26,10 @@
       semConfig: 'Não foi possível consultar agora a configuração da medição. Em qualquer configuração:',
       semIp: 'Não guardamos seu endereço IP.',
       semDigitado: 'Não lemos nada que você digita nos formulários.',
+      semDigitadoConv: 'Não lemos o que você digita nos formulários. A exceção é o e-mail e o telefone que o próprio site nos entrega quando você envia um contato ou uma compra: eles viram um código, como explicado abaixo, e o texto não é guardado.',
+      semGuardarDigitado: 'Não guardamos o que você digita nos formulários.',
+      conversoesTitulo: 'Aviso aos anúncios',
+      conversoes: 'Quando você envia um contato ou uma compra, o e-mail e o telefone que você informou viram um código (hash SHA-256) e esse código é enviado à Meta (Facebook e Instagram) ou ao Google, com o valor da compra, para os anúncios saberem que aquele contato ou compra aconteceu. À Meta vão também o endereço IP e o navegador usados nessa hora. Nós não guardamos o e-mail, o telefone, nem o código. Para isso não acontecer neste navegador, use "Não medir minhas visitas" abaixo. Se fecharmos um negócio com você, a compra pode ser informada do mesmo jeito; para não participar, fale com o contato no fim desta página.',
       paginas: 'Quais páginas são abertas e o título delas. O endereço é gravado sem os parâmetros, exceto as etiquetas de campanha (utm_*).',
       origem: 'De onde a visita veio: busca, rede social, anúncio, outro site ou link etiquetado.',
       aparelho: 'Tipo de aparelho, sistema, navegador, largura da tela, fuso horário e idioma do navegador e qualidade estimada da rede.',
@@ -69,6 +73,10 @@
       semConfig: 'We could not check the measurement settings right now. Under any settings:',
       semIp: 'We do not store your IP address.',
       semDigitado: 'We do not read anything you type into forms.',
+      semDigitadoConv: 'We do not read what you type into forms. The exception is the email and phone the site itself hands us when you send a contact or a purchase: they become a code, as explained below, and the text is not stored.',
+      semGuardarDigitado: 'We do not store what you type into forms.',
+      conversoesTitulo: 'Telling the ad platforms',
+      conversoes: 'When you send a contact or a purchase, the email and phone you gave become a code (SHA-256 hash), and that code is sent to Meta (Facebook and Instagram) or Google, with the purchase value, so the ads know that contact or purchase happened. Meta also receives the IP address and browser used at that moment. We do not store the email, the phone or the code. To stop this in this browser, use "Do not measure my visits" below. If we close a deal with you, the purchase may be reported the same way; to opt out, use the contact at the end of this page.',
       paginas: 'Which pages are opened and their titles. The address is stored without its parameters, except campaign tags (utm_*).',
       origem: 'Where the visit came from: search, social network, ad, another site or a tagged link.',
       aparelho: 'Device type, operating system, browser, screen width, the browser\'s time zone and language, and estimated network quality.',
@@ -168,7 +176,7 @@
   function montar(c) {
     var titulo = h('h2', T.titulo);
     if (!c) {   // sem configuração: só o que vale em qualquer configuração
-      alvo.replaceChildren(titulo, h('p', T.semConfig), lista([T.semIp, T.semDigitado]), escolhaMedir());
+      alvo.replaceChildren(titulo, h('p', T.semConfig), lista([T.semIp, T.semGuardarDigitado]), escolhaMedir());
       var ct = blocoContato();
       if (ct) alvo.append(ct);
       return;
@@ -183,7 +191,7 @@
 
     var naoFazemos = [
       T.semCookie + (c.estrito ? '.' : c.identificar === 'id' ? T.semCookieId : c.identificar === 'impressao' ? T.semCookieImpressao : '.'),
-      T.semIp, T.semDigitado
+      T.semIp, c.conversoes ? T.semDigitadoConv : T.semDigitado
     ];
     var modo = c.estrito ? T.modoEstrito : c.identificar === 'id' ? T.modoId : c.identificar === 'impressao' ? T.modoImpressao : T.modoOff;
 
@@ -192,6 +200,7 @@
     if (c.guardar_dias > 0) partes.push(h('h3', T.quantoTempo), h('p', T.guardamos(c.guardar_dias)));
     var da = Number(c.guardar_atribuicao_dias);   // número estranho vindo da coleta: não aparece
     if (Number.isInteger(da) && da > 0) partes.push(h('p', T.guardamosOrigem(da)));
+    if (c.conversoes) partes.push(h('h3', T.conversoesTitulo), h('p', T.conversoes));
     partes.push(h('p', T.codigoVisita));   // vale mesmo sem a retenção: o código vai no WhatsApp de qualquer jeito
     partes.push(h('h3', T.modoAtual), h('p', modo), h('h3', T.escolhas), escolhaMedir());
     if (!c.estrito && (c.identificar === 'id' || c.identificar === 'impressao')) partes.push(escolhaReconhecer());

@@ -1079,6 +1079,18 @@ for (const t of tabelas) for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4
   const meta = (await um(`select relatorio_periodo('reenvio', now() - interval '1 day', now()) r`)).r.goals[0];
   assert.deepEqual([meta.vezes, +meta.valor], [4, 500], 'abc 1 vez + def + 2 sem código');
 }
+// RM-02: recibo das conversões: a mesma conversão só é reservada uma vez por plataforma; o painel lê o resumo
+{
+  const res = async (chave, plataforma) => (await um(`select conversao_reservar('reenvio', $1, $2) r`, [chave, plataforma])).r;
+  assert.deepEqual([await res('meta:a', 'meta'), await res('meta:a', 'meta'), await res('meta:a', 'google'), await res('negocio:1', 'meta')], [true, false, true, true]);
+  await db.query(`select conversao_resultado('reenvio', 'negocio:1', 'meta', $1)`, ['Meta: 400 ' + 'x'.repeat(400)]);
+  const est = (await um(`select conversoes_estado('reenvio') r`)).r;
+  assert.deepEqual([await res('negocio:1', 'meta'), await res('negocio:1', 'meta')], [true, false], 'recusada: o reenvio do CRM tenta mais uma vez');
+  await db.query(`update conversoes_enviadas set em = now() - interval '101 days' where chave = 'meta:a'`);
+  await res('negocio:2', 'meta');
+  assert.equal((await um(`select count(*)::int n from conversoes_enviadas where chave = 'meta:a'`)).n, 0, 'recibo velho sai');
+  assert.deepEqual([est.meta.enviadas, est.meta.recusadas, est.meta.ultimo_erro.length, est.google.enviadas, est.google.recusadas], [2, 1, 300, 1, 0]);
+}
 console.log('ok — banco v2 confere');
 
 // OPS-02: atualizar por cima da 2.2 não perde dado. Banco só com as migrações da 2.2, dados de uso real,

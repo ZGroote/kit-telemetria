@@ -35,6 +35,18 @@ async function abrir(config, { status = 200, contato = 'mailto:dpo@site.teste', 
   assert.ok(!t.includes('reconhecido.'), 'modo anônimo não fala em aceitar ser reconhecido');
   await c.close();
 }
+// 1b. RM-02: conversões ligadas: a página diz o que vai à Meta e ao Google (código, IP e navegador), que nada fica
+//     guardado, e não promete mais que o script nunca lê o que se digita. Desligadas: nenhuma menção.
+{
+  const { c, texto } = await abrir({ ...TUDO, conversoes: true });
+  const t = await texto();
+  for (const trecho of ['Aviso aos anúncios', 'hash SHA-256', 'endereço IP e o navegador', 'não guardamos o e-mail, o telefone, nem o código', 'Não medir minhas visitas', 'fecharmos um negócio']) assert.ok(t.includes(trecho), trecho);
+  assert.ok(!t.includes('Não lemos nada que você digita'), 'a frase antiga não vale com conversões ligadas');
+  await c.close();
+  const off = await abrir(TUDO);
+  assert.ok(!(await off.texto()).includes('Meta (Facebook'), 'desligado: sem menção');
+  await off.c.close();
+}
 // 2. Coletas desligadas somem do texto; retenção de 1 dia no singular.
 {
   const { c, texto } = await abrir({ ...TUDO, cliques: false, metas: false, erros: false, visitante_dia: false, guardar_dias: 1 });

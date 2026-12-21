@@ -110,6 +110,7 @@ body.sem-conexao :is(#projeto,#dias,#custom,#filtros){display:none!important}
 .config-campo{display:grid;gap:4px}
 .config-campo textarea{width:100%;resize:vertical}
 .config-campo input{width:110px}
+.config-conv{margin:8px 0 0;padding-inline-start:18px;font-size:13px}.config-conv small{display:block}
 .config-aviso{padding:8px 12px;margin:10px 0 0;border-inline-start:3px solid var(--med);background:var(--bg)}
 .config-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .config-acoes button[type=submit]{background:var(--cor);color:var(--bg);font-weight:600}
@@ -2740,7 +2741,17 @@ function montarConfig(caixa, dados, qs, n, mensagem = '') {
   const modo = dados.config.estrito ? 'off' : dados.config.identificar || 'off';
   explicar(modo);
   // Privacidade máxima: trava "Reconhecer quem volta" em Desligado (o servidor também obriga).
-  const travar = (sim) => { for (const r of form.querySelectorAll('input[name=identificar]')) { r.disabled = sim; if (sim) r.checked = r.value === 'off'; } if (sim) explicar('off'); };
+  const travar = (sim) => { for (const r of form.querySelectorAll('input[name=identificar]')) { r.disabled = sim; if (sim) r.checked = r.value === 'off'; } if (sim) explicar('off');
+    if (conv) { conv.disabled = sim; if (sim) conv.checked = false; } };
+  // RM-02 (servidor que devolve "conversoes"): repassar à Meta e ao Google as conversões com contato, em hash
+  const cv = dados.conversoes, conv = cv && h('input', { type: 'checkbox', name: 'conversoes', checked: !!dados.config.conversoes });
+  const linhaConv = (nome, chave) => {
+    const e = cv.envios?.[chave];
+    return h('li', null, h('strong', null, nome), cv[chave]
+      ? T(': ligado nos segredos do servidor', ': connected in the server secrets') + (e ? T(` · ${num(e.enviadas, 0)} enviadas em 30 dias, ${num(e.recusadas, 0)} recusadas`, ` · ${num(e.enviadas, 0)} sent in 30 days, ${num(e.recusadas, 0)} refused`) : '')
+      : T(': sem as chaves nos segredos do servidor (README, "Conversões para a Meta e o Google")', ': no keys in the server secrets (README, "Conversions to Meta and Google")'),
+      e?.ultimo_erro ? h('small', { className: 'ruim' }, T(' Último erro: ', ' Last error: ') + e.ultimo_erro) : null);
+  };
   const estrito = h('input', { type: 'checkbox', name: 'estrito', checked: !!dados.config.estrito, onchange: () => travar(estrito.checked) });
   const opcao = (campo, titulo, dica, nivel) => h('label', null, campo, h('span', null, titulo, risco(nivel), h('small', null, dica)));
   const grupo = (titulo, controles, extra) => h('fieldset', null, h('legend', null, titulo),
@@ -2774,6 +2785,10 @@ function montarConfig(caixa, dados, qs, n, mensagem = '') {
       T('Não envia fuso horário nem qualidade da rede e guarda só a língua do navegador (pt, não pt-BR). Deixa "Reconhecer quem volta" desligado. Página, origem, conversão e velocidade continuam.', 'Does not send time zone or network quality, and stores only the browser language (such as en, not en-US). "Recognize returning visitors" is disabled. Page, source, conversion, and performance data are still collected.'), T('mais privado', 'more private'))]),
     grupo(T('Reconhecer quem volta', 'Recognize returning visitors'), modos.map(([id, titulo, dica, nivel]) =>
       opcao(h('input', { type: 'radio', name: 'identificar', value: id, checked: modo === id, onchange: () => explicar(id) }), titulo, dica, nivel)), aviso),
+    conv && grupo(T('Conversões para os anúncios', 'Conversions to the ad platforms'), [opcao(conv, T('Repassar contatos e compras à Meta e ao Google', 'Send contacts and purchases to Meta and Google'),
+      T('Quando o site ou o CRM manda o e-mail ou o telefone de quem entrou em contato ou comprou, eles viram um código (hash) e vão para a plataforma, sem ficar guardados. Passe só o contato de quem aceitou o aviso de privacidade, e avise nele: a página de transparência já explica.',
+        'When the site or the CRM sends the email or phone of someone who got in touch or bought, they become a code (hash) and go to the platform, and are not stored. Only pass contacts of people who accepted the privacy notice, and say so in it: the transparency page already explains it.'))],
+      h('ul', { className: 'config-conv' }, linhaConv('Meta Ads', 'meta'), linhaConv('Google Ads', 'google'))),
     // opções técnicas recolhidas; abertas quando ainda não há domínio (instalação nova)
     h('details', { className: 'config-tecnico', open: tecnicoAberto || !dados.origens.length, ontoggle: (e) => { tecnicoAberto = e.target.open; } }, h('summary', null, T('Opções técnicas: domínios, retenção, funil e alertas', 'Technical options: domains, retention, funnel and alerts')),
     h('label', { className: 'config-campo' }, T('Domínios permitidos', 'Allowed domains'), origens,
@@ -2799,7 +2814,8 @@ function montarConfig(caixa, dados, qs, n, mensagem = '') {
       origens: origens.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean),
       guardar_dias: dias.valueAsNumber,
       config: { ...Object.fromEntries(coleta.map(([id]) => [id, valores.has(id)])), estrito: estrito.checked,
-        identificar: estrito.checked ? 'off' : valores.get('identificar') },
+        identificar: estrito.checked ? 'off' : valores.get('identificar'),
+        ...(conv ? { conversoes: conv.checked && !estrito.checked } : {}) },
       // o endereço deste painel vai junto, para o link de cada alerta (aberto do computador, file://, não há link)
       alertas: { webhook: webhook.value.trim(),
         painel: /^https?:$/.test(location.protocol) ? location.origin + location.pathname : dados.alertas?.painel || '' },

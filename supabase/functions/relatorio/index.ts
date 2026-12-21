@@ -15,6 +15,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import { contasDoProjeto, importarAnuncios } from '../_shared/anuncios.ts';
 import { tabelaCampanhas } from '../_shared/campanhas.ts';
+import { contasConversao, hashes, repassar } from '../_shared/conversoes.ts';
 import { ORIGEM_VALIDA, cortarHoje, datasPeriodoCampanhas, enviarAlertas, erroEmIngles, lerConfig, lerNegocio, lerUtmCampanha, lerVisita, texto, urlValida, validarAtribuicao } from '../_shared/regras.ts';
 const ambiente = (k: string) => Deno.env.get(k);
 // O painel vê só se cada plataforma está ligada e o resumo da última vez: a conta e o token ficam nos segredos.
@@ -139,7 +140,7 @@ Deno.serve(async (req) => {
     if (req.method !== 'POST') return json({ erro: 'use GET ou POST' }, 405);
     let body: any;
     try { body = await lerJson(); } catch (e) { return json({ erro: (e as Error).message === 'grande' ? 'corpo maior que 1 MB' : 'JSON inválido' }, 400); }
-    const { data: projetoDb, error: projetoErro } = await db.from('projetos').select('atribuicao, moeda').eq('id', projeto).maybeSingle();
+    const { data: projetoDb, error: projetoErro } = await db.from('projetos').select('atribuicao, moeda, config').eq('id', projeto).maybeSingle();
     if (projetoErro) return json({ erro: 'falha ao consultar projeto' }, 500);
     if (!projetoDb) return json({ erro: 'projeto não existe' }, 404);
     const validacao = validarAtribuicao(projetoDb.atribuicao);
@@ -153,6 +154,15 @@ Deno.serve(async (req) => {
         : DESLIGADA.test(error.message) ? json({ erro: MSG_DESLIGADA }, 409)
         : /conflito de versao|configuracao mudou/i.test(error.message) ? json({ erro: erroNegocio(error.message) }, 409)
         : erroNegocio(error.message) ? json({ erro: erroNegocio(error.message) }, 400) : json({ erro: 'falha ao gravar negócio' }, 500);
+      // RM-02: negócio fechado com e-mail/telefone e conversões ligadas: a compra vai à Meta/Google (uma vez por
+      // negócio). O contato só vira hash e segue; não entra no negócio gravado nem no log. Falha não derruba a resposta.
+      const n = lido.negocio, contas = lerConfig(projetoDb.config).conversoes ? contasConversao(projeto, ambiente) : {};
+      if (n.estagio === 'fechado' && n.receita != null && !data?.ignorado && (contas.meta || contas.google)) {
+        const ids = await hashes(body.email ?? body.e_mail, body.telefone ?? body.phone ?? body.celular);
+        const quando = Math.min(Date.parse(`${n.data}T12:00:00-03:00`), Date.now());
+        if (Object.keys(ids).length) await repassar(db, projeto, [{ chave: 'negocio:' + n.id, tipo: 'compra', quando, valor: n.receita, moeda: projetoDb.moeda ?? 'BRL', ids }], contas, ambiente)
+          .catch((e) => console.error('conversões:', (e as Error).message));
+      }
       return json(restrita ? { id: data.id, mudou: data.mudou, ...(data.ignorado ? { ignorado: data.ignorado } : {}) } : data);
     }
     // ponytail: um RPC por negócio; 200 por lote cabe no tempo da função. Importação maior: o painel manda em partes
@@ -423,7 +433,11 @@ Deno.serve(async (req) => {
     const { data, error } = await db.from('projetos').select('origens, guardar_dias, config, alertas, funil').eq('id', id).maybeSingle();
     if (error) { console.error('config:', error.message); return json({ erro: 'falha ao consultar' }, 500); }
     if (!data) return json({ erro: 'projeto não existe' }, 404);
-    return json({ origens: data.origens, guardar_dias: data.guardar_dias, config: lerConfig(data.config), alertas: data.alertas ?? {}, funil: data.funil ?? [] });
+    // RM-02: quais plataformas têm as chaves nos segredos (nunca as chaves) e como foram os envios dos últimos 30 dias
+    const cc = contasConversao(id, ambiente), { data: estado, error: ee } = await db.rpc('conversoes_estado', { p_projeto: id });
+    if (ee) console.error('conversoes_estado:', ee.message);
+    return json({ origens: data.origens, guardar_dias: data.guardar_dias, config: lerConfig(data.config), alertas: data.alertas ?? {}, funil: data.funil ?? [],
+      conversoes: { meta: !!cc.meta, google: !!cc.google, envios: ee ? null : estado ?? {} } });
   }
   const dias = Math.min(Math.max(parseInt(q('dias') ?? '30', 10) || 30, 1), 400);
   const ate = q('ate') ? new Date(q('ate')!) : new Date();

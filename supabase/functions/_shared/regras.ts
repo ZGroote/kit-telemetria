@@ -205,19 +205,22 @@ export type Config = {
   visitante_dia: boolean; identificar: 'off' | 'id' | 'impressao';
   // Privacidade máxima: sem fuso, sem qualidade da rede e só a língua do navegador (pt, não pt-BR); nunca reconhece quem volta.
   estrito: boolean;
+  // RM-02: repassar à Meta e ao Google as conversões com contato (hash) que o site ou o CRM mandarem (conversoes.ts)
+  conversoes: boolean;
 };
 export const CONFIG_PADRAO: Config = {
   tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off', estrito: false,
+  conversoes: false,
 };
 // Junta o que veio (banco ou painel) com o padrão, aceitando só chaves e valores conhecidos.
 export function lerConfig(bruto: unknown): Config {
   const c = { ...CONFIG_PADRAO };
   const b = (bruto && typeof bruto === 'object' && !Array.isArray(bruto) ? bruto : {}) as Record<string, unknown>;
-  for (const k of ['tempo', 'cliques', 'erros', 'velocidade', 'metas', 'visitante_dia', 'estrito'] as const) {
+  for (const k of ['tempo', 'cliques', 'erros', 'velocidade', 'metas', 'visitante_dia', 'estrito', 'conversoes'] as const) {
     if (typeof b[k] === 'boolean') c[k] = b[k] as boolean;
   }
   if (b.identificar === 'off' || b.identificar === 'id' || b.identificar === 'impressao') c.identificar = b.identificar;
-  if (c.estrito) c.identificar = 'off';
+  if (c.estrito) { c.identificar = 'off'; c.conversoes = false; }   // privacidade máxima: nada sai para terceiros
   return c;
 }
 

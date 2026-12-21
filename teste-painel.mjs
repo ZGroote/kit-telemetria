@@ -33,10 +33,10 @@ const diaSP = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_P
 
 // leituraAntiga: chave de leitura num servidor anterior ao &mapa (recusa o parâmetro); chaveTipo: o x-chave-tipo do servidor
 let ULTIMO_MOCK;   // OPS-01: undefined = servidor anterior (não manda "ultimo")
-async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt-BR', leituraAntiga = false, chaveTipo = null, funil = undefined } = {}) {
+async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt-BR', leituraAntiga = false, chaveTipo = null, funil = undefined, conversoes = undefined } = {}) {
   const c = await navegador.newContext({ locale, acceptDownloads: true });
   const pedidos = [];
-  let config = { origens: ['https://exemplo.com.br'], guardar_dias: 400, config: { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off' }, ...(funil && { funil }) };
+  let config = { origens: ['https://exemplo.com.br'], guardar_dias: 400, config: { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off' }, ...(funil && { funil }), ...(conversoes && { conversoes }) };
   let atrib = { atribuicao: {}, guardar_atribuicao_dias: null, campanhas: [], investimentos: [], negocios: { recebido_em: null, completo_desde: null, completo_ate: null }, moedaTravada: false, anuncios: null, identidade: null };
   let campanhasRoi = {
     cobertura: { estado: 'completa', desde: '2026-01-01', metas: true },
@@ -293,6 +293,8 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.equal(corpo.config.cliques, false); assert.equal(corpo.config.tempo, true); assert.equal(corpo.config.identificar, 'id');
   assert.equal(corpo.funil, undefined, 'servidor que não guarda passos do funil: o campo nem aparece nem vai');
   assert.equal(await t.pg.locator('textarea[name=funil]').count(), 0);
+  assert.equal(await t.pg.locator('input[name=conversoes]').count(), 0, 'servidor sem conversões: a opção não aparece');
+  assert.ok(!('conversoes' in corpo.config), 'nem vai no salvar');
   assert.match(await t.pg.textContent('#configuracoes'), /Salvo/);
   await t.c.close();
 }
@@ -744,6 +746,20 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   const tdd = await abrir(); await entrar(tdd.pg); await aba(tdd.pg, 'Conversão');
   assert.equal(await tdd.pg.locator('section', { has: tdd.pg.locator('h2', { hasText: /^Funil$/ }) }).locator('p[role=note]').count(), 0, 'declarado: sem aviso');
   REL.funil_sequencia = salvoTrans[1]; await tdd.c.close();
+
+  // RM-02: conversões para os anúncios: desligado por padrão, mostra a plataforma ligada, o envio recusado e trava no modo estrito
+  const tc = await abrir({ conversoes: { meta: true, google: false, envios: { meta: { enviadas: 12, recusadas: 2, ultimo_erro: 'Meta: 400 <b>pixel</b> errado', ultimo_erro_em: '2026-12-20' } } } });
+  await entrar(tc.pg); await tc.pg.click('text=Configurações'); await tc.pg.waitForTimeout(300);
+  const conv = tc.pg.locator('input[name=conversoes]'), listaConv = tc.pg.locator('.config-conv');
+  assert.equal(await conv.isChecked(), false);
+  assert.match(await listaConv.textContent(), /Meta Ads: ligado nos segredos do servidor · 12 enviadas em 30 dias, 2 recusadas Último erro: Meta: 400 <b>pixel<\/b> errado/);
+  assert.match(await listaConv.textContent(), /Google Ads: sem as chaves/);
+  assert.equal(await listaConv.locator('b').count(), 0, 'o erro da plataforma entra como texto');
+  await conv.check(); await tc.pg.click('button:text-is("Salvar coleta e privacidade")'); await tc.pg.waitForTimeout(300);
+  assert.equal(tc.ultimo().corpo.config.conversoes, true);
+  await tc.pg.check('input[name=estrito]');
+  assert.equal(await conv.isDisabled(), true); assert.equal(await conv.isChecked(), false);
+  await tc.c.close();
 
   // 8 campos de 1 visita e 100% não escondem o campo com base (achado 07)
   const salvoCampos = REL.campos;

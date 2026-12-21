@@ -48,7 +48,7 @@ export function janelaAnuncios(hoje: string, pendente?: { ja: boolean; desde: st
 }
 
 type Buscar = typeof fetch;
-async function json(r: Response, quem: string) {
+export async function json(r: Response, quem: string) {
   const corpo = await r.json().catch(() => null);
   // a mensagem da plataforma ajuda a achar o erro (token vencido, conta errada); nunca ecoa o token
   if (!r.ok) {
@@ -75,10 +75,14 @@ export async function gastoMeta(conta: string, token: string, desde: string, ate
   return saida;
 }
 
-export async function gastoGoogle(cliente: string, env: (k: string) => string | undefined, desde: string, ate: string, buscar: Buscar = fetch): Promise<Gasto[]> {
+// login no Google pelo refresh token; também usado no envio de conversões (conversoes.ts)
+export async function tokenGoogle(env: (k: string) => string | undefined, buscar: Buscar = fetch): Promise<string> {
   const tk = await json(await buscar('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ grant_type: 'refresh_token', client_id: env('GOOGLE_ADS_CLIENT_ID')!, client_secret: env('GOOGLE_ADS_CLIENT_SECRET')!, refresh_token: env('GOOGLE_ADS_REFRESH_TOKEN')! }) }), 'Google (login)');
-  const headers: Record<string, string> = { 'content-type': 'application/json', authorization: `Bearer ${tk.access_token}`, 'developer-token': env('GOOGLE_ADS_DEV_TOKEN')! };
+  return tk.access_token;
+}
+export async function gastoGoogle(cliente: string, env: (k: string) => string | undefined, desde: string, ate: string, buscar: Buscar = fetch): Promise<Gasto[]> {
+  const headers: Record<string, string> = { 'content-type': 'application/json', authorization: `Bearer ${await tokenGoogle(env, buscar)}`, 'developer-token': env('GOOGLE_ADS_DEV_TOKEN')! };
   const mcc = env('GOOGLE_ADS_LOGIN_CUSTOMER_ID')?.replace(/-/g, '');
   if (mcc) headers['login-customer-id'] = mcc;
   // datas já validadas (AAAA-MM-DD), entram na consulta sem risco

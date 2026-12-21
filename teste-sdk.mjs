@@ -85,6 +85,37 @@ async function cenarios() {
   assert.ok(t.eventos().some((e) => e.tipo === 'tempo' && e.pv === views[1].pv && e.sessao === views[1].sessao), 'a página anterior fecha na visita dela');
   await t.c.close();
 }
+// 3b) RM-02: contato da meta. Desligado (padrão): nada do contato sai. Ligado: só os hashes, iguais aos do servidor
+//     (conversoes.ts). revogar() para de mandar; consentir() volta. O texto do e-mail e do telefone nunca sai.
+{
+  const C = await import(new URL('./supabase/functions/_shared/conversoes.ts', import.meta.url));
+  const contato = { email: ' Fu.La.No@GMail.com ', telefone: '(11) 98888-7777' };
+  const t = await abrir();
+  await t.pg.evaluate((c) => Telemetria.goal('lead', null, c), contato); await t.pg.waitForTimeout(300);
+  assert.equal(t.eventos().find((e) => e.tipo === 'goal').dados.ids, undefined, 'desligado: sem hash');
+  await t.c.close();
+  const u = await abrir({ config: { ...TUDO, conversoes: true } });
+  await u.pg.evaluate((c) => Telemetria.goal('lead', null, c), contato); await u.pg.waitForTimeout(300);
+  assert.deepEqual(u.eventos().find((e) => e.tipo === 'goal').dados.ids, await C.hashes(contato.email, contato.telefone), 'o mesmo hash do servidor');
+  const pares = [['a@b.co', '+1 415 555 2671'], ['x.y@googlemail.com', '0044 20 7946 0958'], ['sem-arroba', '123'], ['', '21 3333-4444'], ['Z@Site.com.br', 11987654321], ['Fu.La+x.y@gmail.com', '0 11 3333-4444'], ['a.b+c@loja.com', '+0 55 11 98888-7777']];
+  await u.pg.evaluate((ps) => ps.forEach(([email, telefone], i) => Telemetria.goal('par' + i, null, { email, telefone })), pares); await u.pg.waitForTimeout(400);
+  for (const [i, [email, tel]] of pares.entries()) {
+    const h = await C.hashes(email, tel);
+    assert.deepEqual(u.eventos().find((e) => e.dados.nome === 'par' + i).dados.ids, Object.keys(h).length ? h : undefined, `normalização igual: ${email} ${tel}`);
+  }
+  await u.pg.evaluate(() => { Telemetria.revogar(); Telemetria.goal('depois', null, { email: 'a@b.co' }); }); await u.pg.waitForTimeout(300);
+  assert.equal(u.eventos().find((e) => e.dados.nome === 'depois').dados.ids, undefined, 'revogou: sem hash');
+  await u.pg.evaluate(() => { Telemetria.consentir(); Telemetria.goal('voltou', null, { email: 'a@b.co' }); }); await u.pg.waitForTimeout(300);
+  assert.ok(u.eventos().find((e) => e.dados.nome === 'voltou').dados.ids?.em, 'consentiu de novo');
+  // página fechada antes de o hash ficar pronto: a meta sai mesmo assim (só a conversão se perde), na página certa
+  await u.pg.evaluate(() => { Telemetria.goal('fechou', null, { email: 'a@b.co' }); dispatchEvent(new Event('pagehide')); }); await u.pg.waitForTimeout(300);
+  const fechou = u.eventos().filter((e) => e.dados.nome === 'fechou');
+  assert.deepEqual([fechou.length, fechou[0].dados.ids], [1, undefined]);
+  await u.fechar();
+  const tudo = JSON.stringify(u.lotes);
+  for (const x of ['fu.la.no', 'fulano', 'gmail', '98888', '988887777', 'a@b.co']) assert.ok(!tudo.toLowerCase().includes(x), `o texto não sai: ${x}`);
+  await u.c.close();
+}
 // 3) meta sai na hora (sem esperar os 5 s)
 {
   const t = await abrir();
@@ -413,7 +444,8 @@ for (const caso of [{ url: 'https://site.teste/?telemetria=off' }, { ua: 'Mozill
 }
 
 const kb = gzipSync(SDK).length / 1024;
-assert.ok(kb < 10, `telemetria.js tem ${kb.toFixed(1)} KB compactado (limite 10 KB)`);   // selo do README
+// limite de peso do script; 11 KB desde as conversões (RM-02: hash e normalização do contato, ~0,6 KB)
+assert.ok(kb < 11, `telemetria.js tem ${kb.toFixed(1)} KB compactado (limite 11 KB)`);
 assert.ok(!/\bimport\b|\brequire\s*\(/.test(SDK), 'telemetria.js sem dependências (selo do README)');
 for (const nome of (process.env.NAVEGADORES || Object.keys(PERFIS).join(',')).split(',')) {
   const [tipo, p] = PERFIS[nome];

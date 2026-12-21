@@ -693,4 +693,83 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   assert.deepEqual(a.m, b.m, 'o mesmo resultado pelos dois caminhos');
   assert.equal(a.m.campanhas[0].cobertura_investimento.estado, 'completa');
 }
+// RM-02: conversões para a Meta e o Google. Chaves, normalização, formato do evento, envio uma vez, prazo, falha
+// do Google e o token fora da mensagem de erro guardada.
+{
+  const C = await import(new URL('./supabase/functions/_shared/conversoes.ts', import.meta.url));
+  const G = { GOOGLE_ADS_CLIENT_ID: 'i', GOOGLE_ADS_CLIENT_SECRET: 's', GOOGLE_ADS_REFRESH_TOKEN: 'rtoken' };
+  const env = (o) => (k) => o[k];
+  assert.deepEqual(C.contasConversao('loja', env({ META_CONVERSOES: 'outra:111111:x, loja:123456:TK', GOOGLE_CONVERSOES: 'loja:123-456-7890:11:-', ...G })),
+    { meta: { pixel: '123456', token: 'TK' }, google: { cliente: '1234567890', contato: '11', compra: null } });
+  assert.deepEqual(C.contasConversao('loja', env({ META_CONVERSOES: 'loja:123456', META_ANUNCIOS: 'loja:act_9:TA' })).meta, { pixel: '123456', token: 'TA' }, 'token dos anúncios');
+  assert.deepEqual(C.contasConversao('loja', env({ META_CONVERSOES: 'loja:123456', GOOGLE_CONVERSOES: 'loja:1234567890:-:-', ...G })), {}, 'sem token, sem ação: nada');
+  assert.deepEqual(C.contasConversao('loja', env({ GOOGLE_CONVERSOES: 'loja:1234567890:1:2' })), {}, 'sem o login do Google Ads');
+  assert.deepEqual(C.normalizar(' Fu.La.No+Loja.x@GMail.com ', '(11) 98888-7777'),
+    { em: 'fu.la.no+loja.x@gmail.com', eg: 'fulano@gmail.com', ph: '5511988887777', pg: '+5511988887777' });
+  assert.deepEqual(C.normalizar('x', '+1 (415) 555-2671'), { ph: '14155552671', pg: '+14155552671' }, 'com "+", sem 55');
+  assert.deepEqual(C.normalizar(null, '0044 20 7946 0958'), { ph: '442079460958', pg: '+442079460958' });
+  assert.deepEqual(C.normalizar('A.b+c@Loja.com', '0 11 3333-4444'), { em: 'a.b+c@loja.com', eg: 'a.b+c@loja.com', ph: '551133334444', pg: '+551133334444' }, 'fora do Gmail, inteiro; zero da operadora sai');
+  assert.deepEqual(C.normalizar('a@b', '1234'), {});
+  const { createHash } = await import('node:crypto');
+  assert.deepEqual(await C.hashes(' A@B.co', '+5511988887777'), Object.fromEntries(Object.entries({ em: 'a@b.co', eg: 'a@b.co', ph: '5511988887777', pg: '+5511988887777' })
+    .map(([k, v]) => [k, createHash('sha256').update(v).digest('hex')])), 'SHA-256 do texto normalizado');
+  assert.deepEqual(C.idsValidos({ em: 'a'.repeat(64), ph: 'fulano@x.com', zz: 'b'.repeat(64) }), { em: 'a'.repeat(64) }, 'só hash, só as 4 chaves');
+  assert.equal(C.idsValidos({ em: 'A'.repeat(64) }), null);
+
+  const ids = await C.hashes('a@b.co', '11988887777'), agora = Date.now();
+  const site = { chave: 'meta:e1', tipo: 'contato', quando: agora, ids, site: { url: 'https://loja.com/contato', ip: '1.2.3.4', ua: 'UA' } };
+  const crm = { chave: 'negocio:N1', tipo: 'compra', quando: agora - 3 * 864e5, valor: 1500, moeda: 'BRL', ids };
+  const velha = { ...crm, chave: 'negocio:N0', quando: agora - 10 * 864e5 };
+  const ev = C.eventoMeta(site);
+  assert.deepEqual([ev.event_name, ev.action_source, ev.event_id, ev.event_source_url, ev.user_data.em, ev.user_data.client_user_agent, ev.custom_data],
+    ['Lead', 'website', 'meta:e1', 'https://loja.com/contato', [ids.em], 'UA', undefined]);
+  assert.deepEqual([C.eventoMeta(crm).event_name, C.eventoMeta(crm).action_source, C.eventoMeta(crm).custom_data], ['Purchase', 'system_generated', { value: 1500, currency: 'BRL' }]);
+  assert.deepEqual(C.eventoGoogle(crm), { transactionId: 'negocio:N1', eventTimestamp: new Date(crm.quando).toISOString(), eventSource: 'OTHER',
+    userData: { userIdentifiers: [{ emailAddress: ids.eg }, { phoneNumber: ids.pg }] }, conversionValue: 1500, currency: 'BRL' });
+  assert.equal(C.eventoGoogle(site).eventSource, 'WEB');
+
+  // banco de mentira com o recibo (conversoes_enviadas) e plataformas de mentira
+  const recibo = new Map();
+  const db = { rpc: async (f, a) => {
+    const k = `${a.p_chave}|${a.p_plataforma}`;
+    if (f === 'conversao_reservar') { if (recibo.has(k)) return { data: false, error: null }; recibo.set(k, { erro: null }); return { data: true, error: null }; }
+    if (f === 'conversao_resultado') { recibo.get(k).erro = a.p_erro; return { data: null, error: null }; }
+  } };
+  const chamadas = [];
+  let metaFalha = false;
+  const buscar = async (url, op) => {
+    chamadas.push({ url, corpo: op?.body && typeof op.body === 'string' ? JSON.parse(op.body) : null });
+    if (url.includes('oauth2')) return new Response(JSON.stringify({ access_token: 'at' }), { status: 200 });
+    if (url.includes('graph.facebook')) return metaFalha
+      ? new Response(JSON.stringify({ error: { message: 'Invalid OAuth access token TK-SEGREDO' } }), { status: 400 })
+      : new Response(JSON.stringify({ events_received: 1 }), { status: 200 });
+    return new Response(JSON.stringify({ error: { code: 403, status: 'PERMISSION_DENIED', message: 'conversion action not enabled' } }), { status: 403 });
+  };
+  const contas = { meta: { pixel: '123456', token: 'TK-SEGREDO' }, google: { cliente: '1234567890', contato: '11', compra: null } };
+  await C.repassar(db, 'loja', [site, crm, velha], contas, env(G), buscar);
+  const meta = chamadas.find((c) => c.url.includes('graph.facebook'));
+  assert.deepEqual(meta.corpo.data.map((e) => e.event_id), ['meta:e1', 'negocio:N1'], 'a de 10 dias não vai à Meta');
+  const doGoogle = () => chamadas.filter((c) => c.url === 'https://datamanager.googleapis.com/v1/events:ingest').map((c) => c.corpo);
+  const conta = (accountId) => ({ accountType: 'GOOGLE_ADS', accountId });
+  assert.deepEqual(doGoogle().map((c) => [c.destinations, c.encoding, c.consent, c.events.map((e) => e.transactionId)]),
+    [[[{ operatingAccount: conta('1234567890'), loginAccount: conta('1234567890'), productDestinationId: '11' }], 'HEX', { adUserData: 'CONSENT_GRANTED' }, ['meta:e1']]],
+    'Google: compra sem ação configurada fica de fora');
+  assert.deepEqual([recibo.get('meta:e1|meta').erro, recibo.get('meta:e1|google').erro], [null, 'Google: 403 conversion action not enabled'], 'recusa anotada');
+  chamadas.length = 0;
+  await C.repassar(db, 'loja', [site, crm], contas, env(G), buscar);
+  assert.equal(chamadas.length, 0, 'a mesma conversão não vai duas vezes');
+  await C.repassar(db, 'loja', [{ ...site, chave: 'meta:e4' }, { ...crm, chave: 'negocio:N4' }], { google: { cliente: '1234567890', contato: '11', compra: '22' } },
+    env({ ...G, GOOGLE_ADS_LOGIN_CUSTOMER_ID: '999-888-7777' }), buscar);
+  assert.deepEqual(doGoogle().map((c) => [c.destinations[0].loginAccount.accountId, c.destinations[0].productDestinationId, c.events.length]),
+    [['9998887777', '11', 1], ['9998887777', '22', 1]], 'uma chamada por ação, com o login da conta de administrador');
+  metaFalha = true;
+  await C.repassar(db, 'loja', [{ ...site, chave: 'meta:e2' }], { meta: contas.meta }, env(G), buscar);
+  assert.equal(recibo.get('meta:e2|meta').erro, 'Meta: 400 Invalid OAuth access token ***', 'o token nunca fica no recibo');
+  await C.repassar(db, 'loja', [{ ...site, chave: 'meta:e3', ids: {} }], contas, env(G), buscar);
+  assert.ok(!recibo.has('meta:e3|meta') && !recibo.has('meta:e3|google'), 'sem contato: nada');
+  assert.deepEqual(R.limpar(R.TIPOS.goal, { nome: 'lead', eid: 'e1', ids, email: 'a@b.co' }), { nome: 'lead', eid: 'e1' }, 'a coleta nunca grava o hash nem o contato');
+  assert.equal(R.lerConfig({ conversoes: true }).conversoes, true);
+  assert.equal(R.lerConfig({ conversoes: true, estrito: true }).conversoes, false, 'privacidade máxima: nada sai para terceiros');
+  assert.equal(R.lerConfig({}).conversoes, false, 'desligado por padrão');
+}
 console.log('ok — regras conferem');

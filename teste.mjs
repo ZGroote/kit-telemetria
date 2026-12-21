@@ -124,6 +124,15 @@ const pedir = async (qs) => (await fetch(`${BASE}/relatorio?projeto=teste&${qs}`
   assert.deepEqual([anuncios.meta, anuncios.google], [false, false], 'anúncios desligados sem segredo');
   assert.equal((await fetch(atribuicaoUrl, { method: 'POST', headers: { 'x-chave': CHAVE, 'content-type': 'application/json' }, body: JSON.stringify({ anuncios_puxar: true }) })).status, 409);
   resp = await postNegocio(negocio); assert.equal(resp.status, 200); assert.equal((await resp.json()).mudou, false, 'reenvio idêntico não muda');
+  // RM-02: contato junto do negócio e da meta (hash): nada dele volta nem fica gravado, com as conversões desligadas ou não
+  const contato = { email: `pessoa-${run}@exemplo.com`, telefone: '11987650001' }, hash = 'c'.repeat(64);
+  resp = await postNegocio({ ...negocio, id: `contato-${run}`, ...contato });
+  assert.equal(resp.status, 200); assert.ok(!/pessoa-|98765/.test(await resp.text()), 'o contato não volta na resposta');
+  assert.equal(await coletar(id('conv'), [view(id('pvconv'), c('/conv')), { tipo: 'goal', pv: id('pvconv'), caminho: c('/conv'), dados: { nome: `lead${run}`, eid: id('eid'), ids: { em: hash } } }]), 204);
+  const guardado = await (await fetch(`${BASE}/relatorio?projeto=teste&negocios=1`, { headers: { 'x-chave': CHAVE } })).text() +
+    await (await fetch(`${BASE}/relatorio?projeto=teste&dias=1`, { headers: { 'x-chave': CHAVE } })).text();
+  assert.ok(guardado.includes(`contato-${run}`) && guardado.includes(`lead${run}`), 'o negócio e a meta foram gravados');
+  assert.ok(!guardado.includes(contato.email) && !guardado.includes('11987650001') && !guardado.includes(hash), 'sem o contato nem o hash (gravação: limpar descarta ids, teste-regras)');
   assert.equal((await postNegocio({ ...negocio, id: 'cliente@exemplo.com' })).status, 400);
   // CRM em inglês: nomes de campo e estágio "won" são aceitos
   const ingles = await postNegocio({ id: `en-${run}`, stage: 'Closed Won', close_date: negocio.data, amount: 10, codes: [] });
@@ -336,6 +345,10 @@ assert.deepEqual(original.funil, [], 'sem passos declarados');
 for (const ruim of [['a', 'a'], [''], 'a', Array.from({ length: 21 }, (_, i) => `p${i}`)]) assert.equal((await cfgReq({ funil: ruim })).status, 400, `funil ${JSON.stringify(ruim).slice(0, 30)}`);
 assert.deepEqual((await (await cfgReq({ funil: [' tour ', 'planta'] })).json()).funil, ['tour', 'planta']);
 assert.deepEqual((await (await cfgReq({ funil: [] })).json()).funil, []);
+// RM-02: sem chaves nos segredos, a configuração diz que nenhuma plataforma está ligada; a opção salva e volta
+assert.deepEqual([original.conversoes.meta, original.conversoes.google, original.config.conversoes], [false, false, false]);
+assert.equal((await (await cfgReq({ config: { ...original.config, conversoes: true } })).json()).config.conversoes, true);
+assert.equal((await (await cfgReq({ config: original.config })).json()).config.conversoes, false);
 assert.equal(JSON.stringify(await (await fetch(`${BASE}/coletar?projeto=teste`)).json()).includes('webhook'), false, 'webhook nunca vai para a coleta pública');
 // webhook de mentira nesta máquina: guarda o que chegar
 const recebidos = [];

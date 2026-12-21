@@ -9,6 +9,7 @@ import {
 } from '../_shared/regras.ts';
 import { contasDoProjeto, importarAnuncios } from '../_shared/anuncios.ts';
 import { alertasDeCampanha } from '../_shared/campanhas.ts';
+import { contasConversao, idsValidos, repassar, type Conversao } from '../_shared/conversoes.ts';
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, {
   auth: { persistSession: false },
@@ -23,14 +24,15 @@ const ANUNCIOS_HORAS = Number(Deno.env.get('ANUNCIOS_HORAS') ?? 6);
 const ID = /^[a-z0-9]{8,40}$/;
 
 // origens e configurações de cada projeto, relidas do banco no máximo 1x por minuto
-let cache = { t: 0, projetos: new Map<string, { origens: string[]; config: Config; guardar_dias: number; guardar_atribuicao_dias: number | null; alertas: boolean }>() };
+let cache = { t: 0, projetos: new Map<string, { origens: string[]; config: Config; guardar_dias: number; guardar_atribuicao_dias: number | null; alertas: boolean; crm: boolean; moeda: string }>() };
 async function projetoDe(projeto: string) {
   if (Date.now() - cache.t > 60_000) {
-    const { data, error } = await db.from('projetos').select('id, origens, config, guardar_dias, guardar_atribuicao_dias, alertas');
+    const { data, error } = await db.from('projetos').select('id, origens, config, guardar_dias, guardar_atribuicao_dias, alertas, atribuicao, moeda');
     if (error) throw error;
     cache = { t: Date.now(), projetos: new Map(data.map((p) => [p.id, {
       origens: p.origens, config: lerConfig(p.config), guardar_dias: p.guardar_dias,
       guardar_atribuicao_dias: p.guardar_atribuicao_dias ?? null, alertas: !!p.alertas?.webhook,
+      crm: !!p.atribuicao?.estagios?.length, moeda: p.moeda ?? 'BRL',
     }])) };
   }
   return cache.projetos.get(projeto);
@@ -124,13 +126,25 @@ Deno.serve(async (req) => {
     const { visitante, liberado } = data[0];
     if (!liberado) return resp(429);
 
+    // RM-02: meta com contato em hash (ids) e conversões ligadas: vai à Meta/Google depois da resposta. Os hashes
+    // saem do evento aqui (limpar também os descartaria) e nunca são gravados.
+    const conversoes: Conversao[] = [];
+    const contasConv = cfg.conversoes ? contasConversao(projeto, ambiente) : {};
     const linhas = validos.flatMap((ev) => {
       const spec = de(TIPOS, ev.tipo)!;
-      const bruto = { ...(ev.dados ?? {}) };
+      const { ids: idsBrutos, ...bruto } = { ...(ev.dados ?? {}) };
       if (typeof bruto.utm === 'string') bruto.utm = { source: bruto.utm };   // script da v1 ainda em cache
       const dados = permitidoPelaConfig(cfg, ev.tipo, limpar(spec, bruto));
       if (!dados) return [];   // desligado nas configurações
       if (ev.tipo === 'view') Object.assign(dados, origemDaVisita(dados, ua));
+      const ids = ev.tipo === 'goal' && (contasConv.meta || contasConv.google) && typeof dados.eid === 'string' ? idsValidos(idsBrutos) : null;
+      if (ids) {
+        // com CRM ligado, a compra vem do negócio fechado: a meta do site vai como contato, para não contar duas vezes
+        const valor = (dados.props as Record<string, unknown> | undefined)?.valor;
+        const compra = typeof valor === 'number' && valor >= 0 && !proj.crm;
+        conversoes.push({ chave: 'meta:' + dados.eid, tipo: compra ? 'compra' : 'contato', quando: Date.now(), ids,
+          valor: compra ? valor as number : null, moeda: proj.moeda, site: { url: origem + texto(ev.caminho), ip, ua } });
+      }
       return [{
         projeto, sessao,
         visitante: cfg.visitante_dia ? visitante : null,
@@ -145,6 +159,7 @@ Deno.serve(async (req) => {
       const { error: erroInsert } = await db.from('eventos').insert(linhas);
       if (erroInsert) throw erroInsert;
     }
+    if (conversoes.length) depois(repassar(db, projeto, conversoes, contasConv, ambiente), 'conversões');
     if (proj.alertas) depois(verificarAlertas(projeto));
     const contas = contasDoProjeto(projeto, ambiente);
     if (contas.meta || contas.google) depois(puxarAnuncios(projeto), 'anúncios');

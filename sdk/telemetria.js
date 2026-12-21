@@ -91,7 +91,7 @@
   // ---- configurações do projeto (aba Configurações do painel) ----
   // Até a resposta chegar, nada sai além da abertura de página no modo mais restrito (ESTRITO): os eventos esperam
   // (até 10 s) e saem filtrados pela configuração de verdade. Sem resposta, vale o ESTRITO. O servidor filtra de novo.
-  var cfg = { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, identificar: 'off', estrito: false };
+  var cfg = { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, identificar: 'off', estrito: false, conversoes: false };
   var ESTRITO = { tempo: false, cliques: false, erros: false, velocidade: false, metas: false, estrito: true };
   var cfgChegou = false, cfgFalhou = false, cfgDesde = +new Date(), consentiuAntes = false;
   function semConfig() { cfgFalhou = true; for (var k in ESTRITO) cfg[k] = ESTRITO[k]; }
@@ -117,6 +117,7 @@
     if ((t === 'clique' || t === 'inventario' || t === 'campo') && !c.cliques) return false;
     if (t === 'erro' && !c.erros) return false;
     if ((t === 'goal' || t === 'etapa' || t === 'evento') && !c.metas) return false;
+    if (t === 'goal' && !c.conversoes) delete d.ids;   // contato em hash só sai com as conversões ligadas no painel
     if (t === 'tempo') {
       if (!c.tempo && !c.velocidade) return false;
       if (!c.tempo) { delete d.ativo_s; delete d.rolagem; delete d.secoes; }
@@ -132,9 +133,10 @@
   });
 
   // ---- envio em lote ----
-  var fila = [], timer = 0, pag;
+  var fila = [], timer = 0, pag, contando = 0;   // contando: metas à espera do hash do contato (RM-02)
   function enviar(saindo) {
     clearTimeout(timer); timer = 0;
+    if (contando && !saindo) { timer = setTimeout(enviar, 1000); return; }
     if (!cfgChegou && !cfgFalhou && +new Date() - cfgDesde > 1e4) semConfig();
     // sair sem a configuração (ainda não veio, ou a busca foi cortada pela própria saída): o mesmo caminho
     if (!cfgChegou && (saindo || !cfgFalhou)) {
@@ -144,6 +146,7 @@
       fila = fila.filter(function (ev) { return ev.tipo !== 'view'; });
       // o resto fica na aba: se a pessoa abrir outra página da mesma visita, sai lá, filtrado pela configuração
       // (fechou a aba: não sai). Antes, a meta de quem saía antes da configuração se perdia (auditoria S09).
+      fila.forEach(function (ev) { delete ev.dados.ids; });   // o hash do contato não fica guardado nem na aba
       if (fila.length) guardar('pendente', JSON.stringify({ s: sessao, e: fila }));
       return mandar(ja.filter(function (ev) { return permitido(ev, ESTRITO); }));
     }
@@ -397,6 +400,23 @@
     por('campo', { campo: f.getAttribute('data-tel') || f.getAttribute('name') || f.id || 'formulario', form: f.getAttribute('data-tel') || f.getAttribute('name') || f.id || '', acao: 'envio' });
   }, true);
 
+  // ---- conversões (RM-02): a mesma normalização e o mesmo hash do servidor (conversoes.ts) ----
+  function sha(s) {
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)).then(function (b) {
+      return [].map.call(new Uint8Array(b), function (x) { return (x + 256).toString(16).slice(1); }).join('');
+    });
+  }
+  function idsDe(c) {
+    var r = {}, e = String(c.email || '').trim().toLowerCase(), t = String(c.telefone || '').trim(), n = t.replace(/\D/g, ''), br = t[0] != '+' && n.slice(0, 2) != '00', p;
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) { p = e.split('@'); r.em = e; r.eg = /^(gmail|googlemail)\.com$/.test(p[1]) ? p[0].replace(/\+.*|\./g, '') + '@' + p[1] : e; }
+    n = n.replace(/^0+/, ''); if (br && (n.length == 10 || n.length == 11)) n = '55' + n;
+    if (n.length > 7 && n.length < 16) { r.ph = n; r.pg = '+' + n; }
+    var ks = Object.keys(r);
+    return Promise.all(ks.map(function (k) { return sha(r[k]); })).then(function (h) {
+      var o = {}; ks.forEach(function (k, i) { o[k] = h[i]; }); return ks.length ? o : null;
+    });
+  }
+
   // ---- erros ----
   var erros = 0;
   addEventListener('error', function (e) {
@@ -418,9 +438,17 @@
     etapa: function (nome, ordem) { por('etapa', { nome: String(nome), ordem: ordem || 0, seg: Math.round((Date.now() - inicio) / 1000) }); },
     evento: function (nome, props) { por('evento', { nome: String(nome), props: props }); },
     // eid: a mesma meta reenviada (rede caiu depois de o servidor gravar) conta uma vez (auditoria D01)
-    goal: function (nome, props) { por('goal', { nome: String(nome), props: props, eid: novoId() }); enviar(); },
+    // contato ({ email, telefone }, opcional): só de quem aceitou o aviso do site. Vira hash aqui; o texto nunca sai
+    goal: function (nome, props, contato) {
+      var d = { nome: String(nome), props: props, eid: novoId() };
+      function vai() { contando--; enviar(); }
+      por('goal', d); contando++;   // na fila já: se a página fechar antes do hash, a meta sai sem ele
+      if (!contato || local('semconversao') || !window.crypto || !crypto.subtle) return vai();
+      idsDe(contato).then(function (ids) { if (ids) d.ids = ids; }).then(vai, vai);
+    },
     // consentir/revogar: só com a identificação ligada (README "Reconhecer quem volta")
     consentir: function () {
+      try { localStorage.removeItem('tel-semconversao' + ESCOPO); } catch (e) {}
       if (!cfgChegou) { consentiuAntes = true; return; }   // aplica quando a configuração chegar
       if (modoId) gravarConsentimento();   // identificação desligada: nada a consentir
     },
@@ -429,6 +457,7 @@
     revogar: function () {
       try { ['consentimento', 'id'].forEach(function (k) { localStorage.removeItem('tel-' + k + ESCOPO); localStorage.removeItem('tel-' + k); }); } catch (e) {}
       pessoa = ''; consentiuAntes = false;
+      try { localStorage.setItem('tel-semconversao' + ESCOPO, '1'); } catch (e) {}   // nem contato em hash (RM-02)
     }
   };
 })();

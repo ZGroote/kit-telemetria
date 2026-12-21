@@ -420,7 +420,8 @@ window.Telemetria?.evento('cupom invalido', { codigo: 'BLACK10' });
 ```
 
 As propriedades (`{ ... }`) aceitam até 10 campos de texto curto, número ou sim/não.
-**Nunca mande e-mail, nome, telefone, CPF ou qualquer coisa que identifique a pessoa.**
+**Nunca mande e-mail, nome, telefone, CPF ou qualquer coisa que identifique a pessoa.** (A única exceção é o terceiro
+argumento do `goal`, das [conversões para os anúncios](#conversões-para-a-meta-e-o-google-opcional-desligado-por-padrão).)
 
 Use sempre o `?.`. Se um bloqueador de anúncios impedir o script de carregar, o site continua funcionando normalmente.
 
@@ -788,12 +789,65 @@ As chaves ficam nos segredos das funções, nunca no banco nem no painel (`npx s
 | `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET`, `GOOGLE_ADS_REFRESH_TOKEN` | Cliente OAuth do Google Cloud e o refresh token de quem tem acesso às contas (escopo `https://www.googleapis.com/auth/adwords`). |
 | `GOOGLE_ADS_LOGIN_CUSTOMER_ID` | Opcional: o ID da conta de administrador (MCC), quando o acesso às contas vem por ela. |
 
+### Conversões para a Meta e o Google (opcional, desligado por padrão)
+
+O kit avisa a Meta (Conversions API) e o Google Ads (Data Manager API) quando alguém entra em contato ou compra, para os
+anúncios aprenderem com quem virou cliente. O e-mail e o telefone viram hash SHA-256 e seguem na mesma hora: nem eles
+nem o hash ficam no banco, nos logs ou em fila. Fica só um recibo (`conversoes_enviadas`: código da meta ou do negócio,
+plataforma, data e erro), que impede o envio repetido.
+
+**Antes de ligar:** hash de e-mail continua sendo dado pessoal. Você precisa de base legal (aviso de privacidade e, em
+geral, consentimento) e só deve passar o contato de quem aceitou; o kit não confere isso. A
+[página de transparência](#página-de-transparência) passa a explicar o envio sozinha. Vendas feitas pelo WhatsApp não são
+lidas nem enviadas.
+
+**1. Chaves**, nos segredos das funções (`npx supabase secrets set ...` ou o `.env` da VPS):
+
+| Segredo | O que é |
+|---|---|
+| `META_CONVERSOES` | `projeto:ID_DO_PIXEL:TOKEN`, vários separados por vírgula. O token sai no Gerenciador de Eventos → o pixel → Configurações → API de Conversões → Gerar token de acesso. Sem o `:TOKEN`, usa o do `META_ANUNCIOS` do projeto (que precisa de acesso ao pixel). |
+| `GOOGLE_CONVERSOES` | `projeto:ID_DA_CONTA:AÇÃO_DE_CONTATO:AÇÃO_DE_COMPRA`, com o número de cada ação de conversão e `-` na que não existir. As ações são do tipo "Site (importação de cliques)", com as conversões otimizadas para leads ligadas e os termos de dados do cliente aceitos no Google Ads. |
+
+O Google usa também `GOOGLE_ADS_CLIENT_ID`, `GOOGLE_ADS_CLIENT_SECRET`, `GOOGLE_ADS_REFRESH_TOKEN` e, com conta de
+administrador, `GOOGLE_ADS_LOGIN_CUSTOMER_ID` (tabela acima). Ative a **Data Manager API** no projeto do Google Cloud e
+gere o refresh token com o escopo `https://www.googleapis.com/auth/datamanager` (junto do `.../auth/adwords`, se o mesmo
+login lê o gasto): um token gerado só para o gasto não serve. O token de desenvolvedor não é usado aqui.
+
+**2. Ligue** em Configurações → Conversões para os anúncios, que mostra a plataforma ligada, quantas foram, quantas
+foram recusadas e o último erro. O modo estrito desliga.
+
+**3. Mande o contato** por um dos caminhos, ou pelos dois:
+
+- **Do site**, no terceiro argumento do `goal`, só quando a pessoa aceitou:
+  ```js
+  window.Telemetria?.goal('contato', null, { email: form.email.value, telefone: form.telefone.value });
+  ```
+  O hash é feito no navegador. Vai como contato (`Lead`); com `{ valor: 199.9 }` no segundo argumento e sem o CRM
+  configurado (estágios da Atribuição), vai como compra (`Purchase`). Com o CRM, a compra vem só dele. À Meta vão também o
+  IP e o navegador daquele envio, que ela exige para eventos de site.
+- **Do CRM**, com `email` e `telefone` no `POST ?negocio=1`: ao fechar com receita, vai como compra. A importação de
+  planilha não envia conversões.
+
+`Telemetria.revogar()` faz o navegador parar de mandar o contato, e `Telemetria.consentir()` volta. O negócio fechado no
+CRM não passa pelo navegador: para quem pediu para sair, não mande `email` nem `telefone`.
+
+Bom saber:
+
+- **Pixel da Meta no site:** se ele já dispara `Lead` ou `Purchase` para a mesma ação, ela conta duas vezes (os códigos
+  dos eventos são diferentes). Deixe um dos dois.
+- **Telefone** sem `+` e com 10 ou 11 dígitos é tratado como do Brasil; de outro país, mande com `+` e o código.
+- **Prazo:** negócio fechado há mais de 7 dias não vai à Meta, e há mais de 90 não vai ao Google.
+- **Falha:** o kit não tenta de novo sozinho, porque não guarda o contato. Se o CRM reenviar o negócio, ele tenta de novo.
+- **"Enviada" é recebida pela plataforma.** O Google ainda confere depois; o resultado final aparece no Google Ads, no
+  diagnóstico da ação de conversão.
+
 ### Negócios do CRM (receita)
 
 O CRM pode enviar negócios por `POST ?projeto=loja&negocio=1`. Em `x-chave`, use a `RESULTADO_CHAVE` (a que fica no
 CRM, n8n ou Zapier: só grava negócios e resultados, não lê relatório nem muda configuração) ou a chave do relatório.
 O `id` deve ser um identificador opaco do CRM (letras, números, `. _ : / -`). O formato não impede um CPF ou telefone
-só com números: nunca use nome, e-mail, CPF, telefone ou outro dado pessoal. A origem da atribuição precisa estar
+só com números: nunca use nome, e-mail, CPF, telefone ou outro dado pessoal. (`email` e `telefone` em campos próprios só
+servem às [conversões](#conversões-para-a-meta-e-o-google-opcional-desligado-por-padrão) e nunca são gravados.) A origem da atribuição precisa estar
 ligada ("Guardar a origem das visitas"); desligada, o envio é recusado (`409`) e desligar apaga os negócios (o painel
 pede confirmação). Ganho ou perdido com data mais velha que esse prazo é recusado: a faxina o apagaria (o aberto
 conta pela última vez que o CRM o mandou, mesmo sem mudança, não pela previsão). Com a `RESULTADO_CHAVE`, a resposta traz só `id`, `mudou` e o motivo
@@ -1044,6 +1098,8 @@ fuso horário e idioma do navegador, qualidade estimada da rede (no modo estrito
 o código do visitante do dia, tempo, rolagem, texto dos botões clicados e vistos, metas, etapas e acontecimentos
 (com as propriedades que você mandar), mensagens de erro e tempos de carregamento. Com "Reconhecer quem volta"
 ligado, também o código de quem consentiu.
+Nada disso vai para terceiros. A exceção, desligada por padrão, são as
+[conversões para a Meta e o Google](#conversões-para-a-meta-e-o-google-opcional-desligado-por-padrão).
 O Supabase, como qualquer servidor, registra o IP nos próprios logs técnicos por um tempo; esse dado não vai
 para as suas tabelas.
 

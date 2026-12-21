@@ -13,7 +13,7 @@ Estes ficam de fora de propósito. Pedido para incluir será recusado, mesmo com
 - **Dado pessoal no banco**: nome, e-mail, telefone ou CPF, nem vindo do CRM. Negócios entram só com identificador opaco.
 - **Seguir a pessoa entre sites diferentes**: cada projeto conta os seus visitantes, sem cruzar com outro.
 - **Vender ou repassar dados a terceiros por conta própria.** Os dados ficam no seu Supabase ou na sua VPS; só saem
-  para a Meta ou o Google se o dono do site ligar as conversões (veja Planejado).
+  para a Meta ou o Google se o dono do site ligar as conversões (README, "Conversões para a Meta e o Google").
 - **Contas com login e permissões por pessoa.** O acesso é por chave: a do relatório (tudo), a de leitura
   (`LEITURA_CHAVE`, só consulta; de todos os projetos ou de um só, com `projeto:chave`) e a de resultados
   (`RESULTADO_CHAVE`, só o CRM grava).
@@ -23,10 +23,6 @@ Estes ficam de fora de propósito. Pedido para incluir será recusado, mesmo com
 
 - **Levar os dados do Supabase para a VPS (e de volta)**, com passo a passo testado no CI. Hoje cada instalação
   começa vazia: o backup da VPS (README, seção 3D) restaura só na própria VPS.
-- **Conversões para a Meta e o Google (opcional, desligado por padrão)**: quando a pessoa preenche os dados de uma
-  compra ou de um contato e o site tem base legal para isso (aviso de privacidade e consentimento), o kit repassa o
-  evento à Conversions API da Meta e às conversões otimizadas do Google, com e-mail e telefone em hash. Serve para os
-  anúncios aprenderem com quem comprou e montar público parecido. O dado pessoal só passa: não fica no banco do kit.
 - **Guia de instalação em vídeo** (e com prints no manual), do script no site ao primeiro link de campanha.
 - **Segmentos salvos e comparação de períodos lado a lado** (um filtro com nome, que volta com um clique).
 - **Comparar vários sites lado a lado** (visitas, contatos e custo por contato por projeto), para agências.
