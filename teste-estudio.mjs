@@ -148,6 +148,76 @@ try{
   assert.equal(await real.locator('.e-recorte').count(),0);
   assert.deepEqual(erros,[]);
   console.log('ok — conexão com API simulada, coleta desligada, filtros, escopo das campanhas e isolamento entre projetos');
+  // ED-08: recorte por cartão: segue o topo no que não escolheu, uma consulta por recorte, escrito no cartão, nunca em campanhas
+  {
+    const r=await pagina(),vistos=[];let falhar=false;
+    await r.route('https://teste.supabase.co/**',async route=>{
+      const q=Object.fromEntries(new URL(route.request().url()).searchParams);
+      if(q.projeto&&!q.campanhas)vistos.push(q);
+      if(falhar&&q.fonte==='instagram')return route.fulfill({status:500,headers:{'access-control-allow-origin':'*'},json:{erro:'banco fora'}});
+      const n=q.fonte==='instagram'?(q.dias==='7'?71:300):q.dias==='7'?700:3000;
+      const dados=!q.projeto?[{id:'cliente',nome:'Projeto A',sessoes:13}]:q.campanhas?rel.campanhas_roi:{...rel,resumo:{...rel.resumo,sessoes:n},goals:[{nome:'Clicou no WhatsApp',sessoes:n/10,vezes:n/10}]};
+      await route.fulfill({headers:{'access-control-allow-origin':'*'},json:dados});
+    });
+    await r.goto(arquivo('painel/index.html?idioma=pt#painel').href);await r.locator('#servidor').fill('teste');await r.locator('#chave').fill('exemplo');await r.locator('#entrar button').click();
+    await r.waitForSelector('.e-plot');
+    const dlg=r.locator('.e-modal'),cartoes=r.locator('article.e-card'),valorDe=i=>cartoes.nth(i).locator('b.e-valor').innerText(),selo=i=>cartoes.nth(i).locator('.e-proprio').innerText();
+    vistos.length=0;
+    await bot('Personalizar painel',r).click();await bot('Editar Visitas',r).click();
+    assert.ok(!(await dlg.getByLabel('Período do cartão').isVisible()),'sem marcar, nada muda');
+    await dlg.getByLabel('Usar período ou filtros próprios neste cartão').check();
+    await dlg.getByLabel('Indicador',{exact:true}).selectOption({label:'Clicou no WhatsApp'});
+    await dlg.getByLabel('Período do cartão').selectOption({label:'últimos 7 dias'});await dlg.getByLabel('Fonte',{exact:true}).selectOption('v:instagram');
+    assert.match(await dlg.locator('.e-prev').innerText(),/Neste recorte: instagram · últimos 7 dias/,'a prévia não mostra o número do recorte errado');
+    await bot('Aplicar',r).click();await r.waitForFunction(()=>document.querySelector('article b.e-valor')?.innerText==='7');
+    assert.equal(await selo(0),'instagram · últimos 7 dias');assert.equal(await valorDe(2)!=='',true);
+    // fórmula e cópia no mesmo recorte: a mesma consulta
+    await bot('Duplicar cartão',cartoes.nth(0)).click();
+    await bot('Adicionar cartão',r).click();await r.getByText('Fórmula',{exact:true}).click();
+    await dlg.getByLabel('Primeiro indicador').selectOption({label:'Clicou no WhatsApp'});await dlg.getByLabel('Usar período ou filtros próprios neste cartão').check();
+    await dlg.getByLabel('Período do cartão').selectOption({label:'últimos 7 dias'});await dlg.getByLabel('Fonte',{exact:true}).selectOption('v:instagram');
+    await bot('Adicionar ao painel',r).click();
+    assert.match(await cartoes.last().innerText(),/10%|10,0/,'os dois indicadores do mesmo recorte: 7,1 de 71');
+    assert.equal(vistos.length,1,'três cartões iguais, uma consulta');
+    assert.deepEqual([vistos[0].dias,vistos[0].fonte,vistos[0].mapa],['7','instagram','0']);
+    // campanhas não aceitam: a opção some e o recorte não é salvo
+    await bot('Editar Clicou no WhatsApp',cartoes.nth(1)).click();await dlg.getByLabel('Indicador',{exact:true}).selectOption('receita');
+    assert.ok(!(await dlg.getByLabel('Usar período ou filtros próprios neste cartão').isVisible()));
+    assert.match(await dlg.innerText(),/Cartões de campanhas usam o período do painel/);
+    await bot('Aplicar',r).click();assert.equal(await cartoes.nth(1).locator('.e-proprio').count(),0);
+    await bot('Salvar painel',r).click();
+    const salvo=()=>r.evaluate(()=>JSON.parse(Object.entries(localStorage).find(([k])=>k.startsWith('tel-layout-v1:'))[1]).paineis[0]);
+    assert.equal((await salvo()).versao,2);assert.deepEqual((await salvo()).cartoes[0].recorte,{dias:7,fonte:'instagram'});
+    // o topo muda: o que o cartão não escolheu acompanha; igual ao topo não consulta de novo
+    await bot('Filtros',r).click();await dlg.locator('select').nth(3).selectOption('celular');await bot('Aplicar',r).click();
+    await r.waitForFunction(()=>document.querySelector('.e-proprio')?.innerText==='instagram · celular · últimos 7 dias');
+    await r.waitForFunction(()=>document.querySelector('article b.e-valor')?.innerText==='7');
+    assert.ok(vistos.some(x=>x.fonte==='instagram'&&x.disp==='celular'&&x.dias==='7'));
+    // erro só no cartão, com o motivo; o resto do painel continua
+    falhar=true;await bot('Atualizar',r.locator('.e-dados')).click();
+    await r.getByText('Não consegui consultar este recorte: banco fora').first().waitFor();
+    await r.setViewportSize({width:320,height:700});
+    assert.ok(await r.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'320 px sem rolagem lateral');
+    // JSON: recorte em campanha, período desconhecido, série de 1 dia e mais de 6 recortes são recusados
+    await r.setViewportSize({width:1440,height:900});
+    const base=await salvo(),card=x=>({tipo:'valor',metrica:'visitas',largura:3,...x});
+    for(const [cartoesRuins,msg] of [[[card({metrica:'receita',recorte:{dias:7}})],/campanhas e notas não aceitam/],[[card({recorte:{dias:8}})],/Opção desconhecida/],[[card({recorte:[7]})],/Recorte inválido/],
+      [[{tipo:'serie',metrica:'visitas',grafico:'linha',largura:8,recorte:{dias:1}}],/mais de um dia/],[Array.from({length:7},(_,i)=>card({recorte:{caminho:'/p'+i}})),/até 6 recortes/]]){
+      await bot('Meus painéis',r).click();await bot('Importar',r).click();
+      await dlg.locator('input[type=file]').setInputFiles({name:'x.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...base,cartoes:cartoesRuins}))});
+      await dlg.locator('.e-erro').filter({hasText:msg}).waitFor();await r.keyboard.press('Escape');
+    }
+    await bot('Meus painéis',r).click();await bot('Importar',r).click();
+    await dlg.locator('input[type=file]').setInputFiles({name:'x.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(base))});
+    await dlg.getByText(/Com período ou filtros próprios: Clicou no WhatsApp \(instagram/).waitFor();
+    assert.deepEqual(erros,[]);await r.close();
+    // na demonstração (dados fixos) o recorte não finge um número
+    const demo=await pagina();await demo.goto(arquivo('painel/index.html?demo&idioma=pt#painel').href);await demo.waitForSelector('.e-plot');
+    await bot('Meus painéis',demo).click();await bot('Importar',demo).click();
+    await demo.locator('.e-modal input[type=file]').setInputFiles({name:'x.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...base,nome:'Recorte'}))});await bot('Criar cópia',demo).click();
+    const c0=demo.locator('article.e-card').first();assert.match(await c0.innerText(),/dados fixos/);assert.equal(await c0.locator('b.e-valor').count(),0);await demo.close();
+    console.log('ok — recorte por cartão: segue o topo, consulta dividida, escrito no cartão, fora das campanhas e validado no JSON');
+  }
   // ROAS só com o gasto conferido em todos os dias: 7 de 30 dias lançados davam 4,29× no lugar de 1,00×
   const roas=await pagina();let cobGasto='parcial';
   await roas.route('https://teste.supabase.co/**',async route=>{

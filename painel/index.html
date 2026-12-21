@@ -322,6 +322,7 @@ b.e-valor{display:block;font-size:clamp(24px,12cqi,36px);line-height:1.1;font-we
 .e-nota{font-size:12px;color:var(--mut);line-height:1.45;display:block;font-weight:440;overflow-wrap:anywhere}
 .e-tag.positiva{background:#def7ed;color:#10644d}.e-tag.negativa{background:#ffebe7;color:#a4342a}
 .e-bloco{display:flex;flex-direction:column;gap:12px}
+.e-card:has(>.e-proprio){display:flex;flex-direction:column}.e-proprio{display:flex;align-items:center;gap:6px;margin:auto 0 0;padding:8px var(--pad);border-top:1px solid var(--linha);font-size:12px;font-weight:560;color:var(--tx)}.e-proprio svg{flex:none}
 .e-bloco>.e-linha+.e-nota{margin-top:-9px}
 .e-trans.e-ib{width:27px;height:27px;min-height:27px}
 .e-plot{position:relative;height:195px;touch-action:pan-y}
@@ -565,6 +566,20 @@ function ladoComparar(rel, desde, ate, hoje) {
     tempo: { v: mede('tempo', s.tempo_medio_sessao_s), n: visitas }, saida: { v: taxa(s.sairam_na_primeira_pagina), n: visitas },
     lcp: { v: N(v.lcp_p75_ms), n: am('lcp') }, inp: { v: N(v.inp_p75_ms), n: am('inp') }, cls: { v: N(v.cls_p75), n: am('cls') },
     erros: { v: mede('erros', (rel.erros || []).reduce((t, e) => t + (N(e.vezes) || 0), 0)) } } };
+}
+// Recorte próprio de um cartão (ED-08): { dias?, caminho?, fonte?, disp? }. Campo ausente segue o topo; '' tira o filtro
+// do topo. A ordem dos parâmetros é a de carregar(): recorte igual ao do topo dá o mesmo endereço, sem consulta a mais.
+function qsRecorte(rec, per, topo) {
+  let qs = rec?.dias ? `dias=${rec.dias}` : per;
+  for (const f of ['caminho', 'fonte', 'disp']) { const v = rec?.[f] ?? topo[f]; if (v) qs += `&${f}=${encodeURIComponent(v)}`; }
+  return qs;
+}
+// O recorte que vale no cartão, por extenso: filtros (os dele e os do topo que ele segue) e sempre o período.
+function nomeRecorte(rec, perTopo, topo, nome = (f, v) => v) {
+  const sem = { caminho: T('todas as páginas', 'all pages'), fonte: T('todas as fontes', 'all sources'), disp: T('todos os aparelhos', 'all devices') };
+  const dias = { 1: T('últimas 24 h', 'last 24 hours'), 365: T('último ano', 'last year') };
+  return [...['caminho', 'fonte', 'disp'].map((f) => { const v = rec[f] ?? topo[f]; return v ? nome(f, v) : rec[f] === '' && topo[f] ? sem[f] : ''; }),
+    rec.dias ? dias[rec.dias] || T(`últimos ${rec.dias} dias`, `last ${rec.dias} days`) : perTopo].filter(Boolean).join(' · ');
 }
 // Menu do site (ED-07): { inicial, ordem, ocultas } do que estiver salvo. Tela que não existe mais sai; tela nova entra
 // ao lado da vizinha do padrão. A inicial nunca fica escondida, então o menu nunca fica vazio.
@@ -2898,6 +2913,7 @@ $('main').append(painelConfig, relatorio);
 const MANUAL = [
   ['painel',['Meu painel','My dashboard'],[
     ['Abra o menu junto ao título para criar, importar ou duplicar painéis. Em Personalizar painel, edite, reorganize e adicione cartões. Salve no navegador ou exporte um arquivo JSON.','Open the title menu to create or copy a dashboard. Use Personalizar painel to edit. Layouts stay in this browser and can be exported as JSON.'],
+    ['Um cartão pode ter período e filtros próprios (ao editar o cartão), por exemplo WhatsApp, só do Instagram, nos últimos 7 dias. O que você não escolher segue o topo, e o recorte que vale fica escrito no cartão. Não vale para cartões de campanhas.','A card can have its own period and filters (when editing the card), for example WhatsApp, only from Instagram, over the last 7 days. Whatever you leave alone follows the top, and the scope in use is written on the card. This does not apply to campaign cards.'],
     ['Os filtros de página, fonte e dispositivo não se aplicam às campanhas, que usam o último toque por data da visita. O funil mostra alcance, sem inferir a sequência.','Campaigns ignore page, source and device filters and use last touch by visit date. Steps show reach, not a verified sequence.']]],
 
   ['comecar', ['Primeiros passos', 'Getting started'], [
@@ -4169,7 +4185,8 @@ const icones = {"LayoutDashboard":[["rect",{"width":"7","height":"9","x":"3","y"
 
 // — modelo —
 // Um arquivo de layout é uma lista de cartões, nunca um programa.
-const versao = 1, maxPaineis = 12, maxCartoes = 36;
+// versao 2: algum cartão tem recorte próprio. Painel anterior recusa o arquivo em vez de mostrar outro recorte calado.
+const versao = 1, versaoRecorte = 2, maxPaineis = 12, maxCartoes = 36, maxRecortes = 6, diasRecorte = [1,7,30,90,365];
 const temas = {
   horizonte:[T('Observatório','Observatory'),'#ff7849'], mata:[T('Verde','Green'),'#b1e86f'], tinta:[T('Essencial','Essentials'),'#81adff'], noite:[T('Meia-noite','Midnight'),'#ba9cff']
 };
@@ -4225,6 +4242,19 @@ function imagem(v) {
   exigir(typeof v==='string' && (v==='' || (v.length<=610000 && /^data:image\/(jpeg|png|webp);base64,[a-zA-Z0-9+/]+=*$/.test(v))),T('Imagem inválida.','Invalid image.'));
   return v;
 }
+// Campanhas valem para o projeto inteiro e só pelo período do topo; nota não tem número
+const aceitaRecorte = c => ['valor','calculo','serie','lista','alcance','aparelhos'].includes(c.tipo) && !projetoInteiro.includes(c.metrica) && !projetoInteiro.includes(c.b) && c.lista!=='campanhas';
+function validarRecorte(x,c) {
+  if(x==null) return null;
+  exigir(typeof x==='object' && !Array.isArray(x),T('Recorte inválido.','Invalid scope.'));
+  const r={};
+  if(x.dias!=null) r.dias=opcao(x.dias,diasRecorte);
+  for(const f of FILTROS) if(x[f]!=null) r[f]=texto(x[f],500);
+  if(!Object.keys(r).length) return null;
+  exigir(aceitaRecorte(c),T('Cartões de campanhas e notas não aceitam período ou filtro próprio.','Campaign cards and notes cannot have their own period or filters.'));
+  exigir(c.tipo!=='serie' || r.dias!==1,T('A evolução diária precisa de mais de um dia.','The daily trend needs more than one day.'));
+  return r;
+}
 function validarCartao(x) {
   exigir(x && Object.hasOwn(tipos,x.tipo) && typeof x.tipo==='string',T('Tipo de cartão desconhecido.','Unknown card type.'));
   const c = {tipo:x.tipo,titulo:texto(x.titulo??'',90),largura:opcao(x.largura,[3,4,6,8,9,12]),cor:opcao(x.cor??'auto',Object.keys(cores))};
@@ -4249,16 +4279,19 @@ function validarCartao(x) {
     c.etapas=[...x.etapas];
   }
   if(c.tipo==='texto') c.texto=texto(x.texto??'',900);
+  const r=validarRecorte(x.recorte,c); if(r) c.recorte=r;
   return c;
 }
 function validar(x) {
-  exigir(x && x.versao===versao,T('Versão de layout incompatível.','Incompatible layout version.'));
+  exigir(x && [versao,versaoRecorte].includes(x.versao),T('Versão de layout incompatível.','Incompatible layout version.'));
   exigir(Array.isArray(x.cartoes) && x.cartoes.length<=maxCartoes,T('Use até 36 cartões por painel.','Use up to 36 cards per dashboard.'));
   const nome=texto(x.nome,48),marca=texto(x.marca??'Telemetria',30);
   exigir(nome && marca,T('Preencha o nome e a marca.','Enter name and brand.'));
   const cor=x.cor??'';
   exigir(typeof cor==='string' && (cor===''||/^#[0-9a-f]{6}$/i.test(cor)),T('Cor inválida.','Invalid color.'));
-  return {versao,nome,marca,tema:opcao(x.tema,Object.keys(temas)),cartoes:x.cartoes.map(validarCartao),cor,
+  const cartoes=x.cartoes.map(validarCartao),recortes=new Set(cartoes.filter(c=>c.recorte).map(c=>JSON.stringify(c.recorte)));
+  exigir(recortes.size<=maxRecortes,T('Use até 6 recortes diferentes por painel: cada um é uma consulta a mais.','Use up to 6 different scopes per dashboard: each one is an extra query.'));
+  return {versao:recortes.size?versaoRecorte:versao,nome,marca,tema:opcao(x.tema,Object.keys(temas)),cartoes,cor,
     compacto:bool(x.compacto),escuro:bool(x.escuro),semCapa:bool(x.semCapa),fonte:opcao(x.fonte??'Inter',['Inter','Sistema','Serifada']),
     logo:imagem(x.logo??''),capa:imagem(x.capa??'')};
 }
@@ -4399,7 +4432,50 @@ function valor(c){
   return conteudo;
 }
 const abrirAba=(id)=>{ location.hash=id; window.scrollTo(0,0); };
-const cabecalho=(c,aba)=>linha(dizer(el('h2','',titulo(c)),c),aba&&ib(T('Abrir relatório','Open report'),'ChevronRight',()=>abrirAba(aba),'e-trans'));
+// — recorte próprio —
+// Cada recorte diferente é um relatório a mais, pedido uma vez e dividido entre os cartões iguais, 2 por vez.
+const consultas=new Map(),filaRecortes=[];let consultaDe=null,consultando=0;
+const topoRecorte=()=>filtrosTopo();
+const periodoTopo=()=>$('dias').value==='p'?diaBR($('desde').value)+' – '+diaBR($('ate').value):$('dias').selectedOptions[0]?.textContent.toLowerCase();
+const nomeFiltroRecorte=(f,v)=>f==='caminho'?caminhoNome(v):f==='disp'?dispositivoNome(v):v;
+const dizerRecorte=r=>nomeRecorte(r,DEMO?'':periodoTopo(),topoRecorte(),nomeFiltroRecorte);
+function consultar(r){
+  if(DEMO)return {falta:T('A demonstração tem dados fixos: este recorte só funciona com um site conectado.','The demo uses fixed data: this scope only works with a connected site.')};
+  const {ctx,m}=estado,qs=qsRecorte(r,ctx.per,topoRecorte());
+  if(qs===qsRecorte(null,ctx.per,topoRecorte()))return {ctx,m};
+  if(consultaDe!==ctx.n){consultas.clear();filaRecortes.length=0;consultaDe=ctx.n;}
+  if(!consultas.has(qs)){consultas.set(qs,{falta:T('Consultando este recorte…','Loading this scope…')});filaRecortes.push([qs,ctx]);setTimeout(puxarRecortes);}
+  return consultas.get(qs);
+}
+function puxarRecortes(){
+  while(consultando<2&&filaRecortes.length){
+    const [qs,ctx]=filaRecortes.shift();consultando++;
+    pedirRelatorio(`?projeto=${encodeURIComponent(ctx.projeto)}&${qs}`).then(r=>{
+      const novo={...ctx,r,s:r.resumo||{},a:r.anterior||{},L:k=>r[k]||[]};
+      return {ctx:novo,m:metricas(novo)};
+    }).catch(e=>({falta:T('Não consegui consultar este recorte: ','Could not load this scope: ')+e.message})).then(pronto=>{
+      consultando--;
+      if(consultaDe===ctx.n&&consultas.has(qs)){
+        consultas.set(qs,pronto);
+        if(ativo&&estado.ctx.n===ctx.n)estado.raiz.querySelectorAll('[data-indice]').forEach(no=>{
+          const i=Number(no.dataset.indice),c=atual().cartoes[i];
+          if(c?.recorte&&qsRecorte(c.recorte,ctx.per,topoRecorte())===qs)no.replaceWith(cartao(c,i));
+        });
+      }
+      puxarRecortes();
+    });
+  }
+}
+// desenha o cartão com os dados do recorte dele: os componentes leem estado.ctx e estado.m
+function desenharCartao(c){
+  if(!c.recorte)return [montar[c.tipo](c)];
+  const q=consultar(c.recorte),selo=el('p','e-proprio',ic('Filter',13),txt(dizerRecorte(c.recorte)));
+  selo.title=T('Este cartão tem recorte próprio: não segue todo o período e os filtros do topo.','This card has its own scope: it does not follow every period and filter set at the top.');
+  if(q.falta)return [div('e-bloco',cabecalho(c),semDados(q.falta)),selo];
+  const {ctx,m}=estado;
+  try{estado.ctx=q.ctx;estado.m=q.m;return [montar[c.tipo](c),selo];}finally{estado.ctx=ctx;estado.m=m;}
+}
+const cabecalho=(c,aba)=>linha(dizer(el('h2','',titulo(c)),c),aba&&ib(c.recorte?T('Abrir relatório (com o período e os filtros do topo)','Open report (with the period and filters set at the top)'):T('Abrir relatório','Open report'),'ChevronRight',()=>abrirAba(aba),'e-trans'));
 const barra=v=>{const b=el('i','');b.style.width=Math.max(0,Math.min(100,v))+'%';return div('e-trilho',b);};
 function barras(itens,formato,comEtapa=false){
   const topo=Math.max(1,...itens.map(x=>N(x[1])||0));
@@ -4468,9 +4544,9 @@ function alertas(c){
   return div('e-bloco',cabecalho(c,'essencial'),lista.length?div('e-alertas',lista.slice(0,3)):semDados(T('Nenhum alerta identificado com os dados disponíveis.','No alerts based on available data.')),lista.length>3&&nota(T('Veja mais em Essencial.','See more in Overview.')));
 }
 let serial=0;
-function serie(c,ampliado=false){
+function serie(c,ampliado=false,ctx=estado.ctx){   // ctx: ampliar ou trocar o gráfico depois mantém o recorte do cartão
   const raiz=div('e-bloco e-serie');
-  const {r,L,cfg}=estado.ctx;
+  const {r,L,cfg}=ctx;
   const coluna=c.metrica==='visitantes'?'visitantes':'sessoes';
   const dur=Math.round((Date.parse(r.ate)-Date.parse(r.desde))/86400000);
   const ant=new Map(L('por_dia_anterior').map(d=>[d.dia,N(d[coluna])]));
@@ -4483,8 +4559,8 @@ function serie(c,ampliado=false){
   const mostrarAnt=c.comparar&&pontos.some(p=>p.a!=null);
   const acoes=flex(ib(T('Alternar linha e barras','Switch line and bars'),c.grafico==='barras'?'ChartSpline':'ChartColumn',()=>{
     const novo={...c,grafico:c.grafico==='barras'?'linha':'barras'};
-    raiz.replaceWith(serie(novo,ampliado));
-  }),!ampliado&&ib(T('Ampliar gráfico','Expand chart'),'ExternalLink',()=>janela(titulo(c),serie(c,true),[],true)));
+    raiz.replaceWith(serie(novo,ampliado,ctx));
+  }),!ampliado&&ib(T('Ampliar gráfico','Expand chart'),'ExternalLink',()=>janela(titulo(c)+(c.recorte?' · '+dizerRecorte(c.recorte):''),serie(c,true,ctx),[],true)));
   raiz.append(linha(el('h2','',titulo(c)),acoes));
   if(!pontos.some(p=>p.v!=null)||coluna==='visitantes'&&!cfg.visitante_dia){raiz.append(semDados(T('Sem dados de dias completos para este indicador.','No complete days with data for this metric.')));return raiz;}
   const leg=flex(flex(el('i','e-l1'),T('Período atual','Current period')),mostrarAnt&&flex(el('i','e-l2'),T('Anterior','Previous')));
@@ -4616,7 +4692,30 @@ function configurar(tipo,i){
   const nome=entrada(c.titulo),larg=opcoes(tamanhos,c.largura),cor=opcoes(cores,c.cor);
   nome.placeholder=T('Usar título automático','Use automatic title');
   const campos=espaco(),preview=div('e-prev');
-  let reunir=()=>({});
+  let reunir=()=>({}),aoRecortar=()=>{};
+  // recorte próprio: 'topo' segue o painel, '' tira o filtro, 'v:…' escolhe um valor
+  const proprio=opcaoCheck(T('Usar período ou filtros próprios neste cartão','Use a separate period or filters for this card'),!!c.recorte);proprio.input.disabled=DEMO;
+  const selPeriodo=opcoes({topo:T('O do painel','Same as the dashboard'),...Object.fromEntries(diasRecorte.filter(d=>tipo!=='serie'||d>1).map(d=>[' '+d,nomeRecorte({dias:d},'',{})]))},c.recorte?.dias?' '+c.recorte.dias:'topo');
+  const selFiltros=FILTROS.map(f=>{
+    const valores=new Set([...$('f-'+f).options].map(o=>o.value).filter(Boolean)),v=c.recorte?.[f];if(v)valores.add(v);
+    return opcoes({topo:T('O do painel','Same as the dashboard'),'':$('f-'+f).options[0].textContent,...Object.fromEntries([...valores].map(x=>['v:'+x,nomeFiltroRecorte(f,x)]))},v==null?'topo':v===''?'':'v:'+v);
+  });
+  const lerRecorte=()=>{
+    if(!proprio.input.checked)return null;
+    const r={};if(selPeriodo.value!=='topo')r.dias=+selPeriodo.value;
+    FILTROS.forEach((f,j)=>{const v=selFiltros[j].value;if(v!=='topo')r[f]=v.slice(2);});
+    return Object.keys(r).length?r:null;
+  };
+  const camposRecorte=espaco(pares(campo(T('Período do cartão','Card period'),selPeriodo),campo(T('Página','Page'),selFiltros[0])),pares(campo(T('Fonte','Source'),selFiltros[1]),campo(T('Dispositivo','Device'),selFiltros[2])),
+    nota(T('O cartão mostra o recorte que vale nele. Fórmulas usam o mesmo recorte nos dois indicadores. Cada recorte diferente é uma consulta a mais, até 6 por painel.','The card shows the scope it uses. Formulas use the same scope for both metrics. Each different scope is an extra query, up to 6 per dashboard.')));
+  const semRecorte=nota(''),blocoRecorte=espaco(proprio.el,camposRecorte,semRecorte);
+  const cabeRecorte=()=>{try{const x={tipo,...reunir()};return aceitaRecorte(tipo==='calculo'?x:{...x,b:null});}catch{return !blocoRecorte.classList.contains('e-nao');}};
+  const pintarRecorte=()=>{
+    const cabe=cabeRecorte();blocoRecorte.classList.toggle('e-nao',!cabe);
+    proprio.el.hidden=!cabe;camposRecorte.hidden=!cabe||!proprio.input.checked;
+    semRecorte.textContent=!cabe?T('Cartões de campanhas usam o período do painel e o projeto inteiro.','Campaign cards use the dashboard period and the entire project.'):DEMO?T('Na demonstração os dados são fixos: período e filtros próprios só com um site conectado.','The demo data is fixed: separate periods and filters need a connected site.'):'';
+    semRecorte.hidden=!semRecorte.textContent;aoRecortar();
+  };
   if(['valor','calculo'].includes(tipo)){
     const formula=tipo==='calculo';
     const a=selecaoMetrica(c.metrica??(formula?'conversoes':'visitas'),k=>!formula||contagem(k)||k==='receita');
@@ -4624,13 +4723,13 @@ function configurar(tipo,i){
     const alvo=entrada(c.meta??'');alvo.type='number';alvo.step='any';alvo.placeholder=T('Sem objetivo','No target');
     const lado=opcoes({min:T('Pelo menos','At least'),max:T('No máximo','At most')},c.direcao??'min');
     const simular=()=>{
-      const fn={tipo,metrica:a.value,op:op.value,b:b.value};
+      const fn={tipo,metrica:a.value,op:op.value,b:formula?b.value:undefined};
       if(formula&&!compativel(a.value,b.value,op.value)){preview.replaceChildren(T('Combine contagens de mesmo recorte. Receita pode ser dividida por ganhos ou contatos.','Use counts from the same scope. Revenue can be divided by wins or contacts.'));return;}
-      const val=conta(fn);
-      preview.replaceChildren(nota(val.nome),forte(fmt(val.v,val.unidade)),val.v==null?nota(val.nota):'',
+      const val=conta(fn),rec=aceitaRecorte(fn)&&lerRecorte();
+      preview.replaceChildren(nota(val.nome),...(rec?[nota(T('Neste recorte: ','In this scope: ')+dizerRecorte(rec)+T('. O número aparece no cartão.','. The number shows on the card.'))]:[forte(fmt(val.v,val.unidade)),val.v==null?nota(val.nota):'']),
         nota(T('Definição: ','Definition: ')+(formula?`${definicao(a.value)} ${operadores[op.value]} · ${definicao(b.value)}`:definicao(a.value))));
     };
-    a.onchange=b.onchange=op.onchange=simular;simular();
+    a.onchange=b.onchange=op.onchange=simular;aoRecortar=simular;simular();
     campos.append(campo(formula?T('Primeiro indicador','First metric'):T('Indicador','Metric'),a));
     if(formula)campos.append(pares(campo(T('Operação','Operation'),op),campo(T('Segundo indicador','Second metric'),b)),nota(T('Verifique se a relação faz sentido. Somar metas pode contar uma visita mais de uma vez.','Check that these metrics make sense together. Adding goals can count a visit more than once.')));
     campos.append(preview,pares(campo(T('Condição do objetivo','Target condition'),lado),campo(T('Valor opcional','Optional value'),alvo)),nota(T('Use segundos para tempo, milissegundos para LCP e INP e 10 para 10%. O aviso é visual, só no cartão.','Use seconds for time, milliseconds for LCP and INP and 10 for 10%. The alert only appears on the card.')));
@@ -4670,7 +4769,8 @@ function configurar(tipo,i){
     const par=h('textarea',{value:c.texto??'',maxLength:900,rows:5,placeholder:T('Escreva aqui…','Write here…')});campos.append(campo(T('Texto','Text'),par));reunir=()=>({texto:par.value});
   }
   if(!campos.childNodes.length)campos.append(nota(tipos[tipo][2]));
-  const salvar=()=>salvarAlteracao(p=>{p.cartoes[i??p.cartoes.length]={tipo,titulo:nome.value,largura:+larg.value,cor:cor.value,...reunir()};},i??atual().cartoes.length);
+  if(['valor','calculo','serie','lista','alcance','aparelhos'].includes(tipo)){campos.append(blocoRecorte);campos.addEventListener('change',pintarRecorte);pintarRecorte();}
+  const salvar=()=>salvarAlteracao(p=>{p.cartoes[i??p.cartoes.length]={tipo,titulo:nome.value,largura:+larg.value,cor:cor.value,...reunir(),recorte:cabeRecorte()?lerRecorte():null};},i??atual().cartoes.length);
   janela((novo?T('Adicionar · ','Add · '):T('Editar · ','Edit · '))+tipos[tipo][0],espaco(campo(T('Título do cartão','Card title'),nome),campos,pares(campo(T('Largura no computador','Desktop width'),larg),campo(T('Destaque','Accent'),cor))),
     [novo?botao(T('Voltar','Back'),'ChevronLeft',galeria):cancelar(),principal(novo?T('Adicionar ao painel','Add to dashboard'):T('Aplicar','Apply'),'Check',salvar)]);
 }
@@ -4726,7 +4826,7 @@ function novos(){
 function exportar(){
   const p=validar(atual());
   const incluir=opcaoCheck(T('Incluir logotipo e capa personalizados','Include custom logo and cover'),false);
-  janela(T('Exportar layout','Export layout'),espaco(forte(p.nome+' · '+p.cartoes.length+T(' cartões',' cards')),nota(T('O JSON contém as definições do painel, incluindo notas e nomes de eventos. Confira esses textos antes de compartilhar. Valores medidos e chaves de acesso ficam de fora.','The JSON file includes layout settings, notes and event names. Review these before sharing. Measurements and access keys are excluded.')),nota(T('Os painéis ficam só neste navegador: limpar os dados do navegador, trocar de computador ou abrir o HTML de outra pasta começa sem eles. Guarde este JSON como cópia.','Dashboards live only in this browser: clearing browser data, switching computers or opening the HTML from another folder starts without them. Keep this JSON as a backup.')),(p.logo||p.capa)&&incluir.el),
+  janela(T('Exportar layout','Export layout'),espaco(forte(p.nome+' · '+p.cartoes.length+T(' cartões',' cards')),nota(T('O JSON contém as definições do painel, incluindo notas, nomes de eventos e os recortes dos cartões (páginas e fontes). Confira esses textos antes de compartilhar. Valores medidos e chaves de acesso ficam de fora.','The JSON file includes layout settings, notes, event names and card scopes (pages and sources). Review these before sharing. Measurements and access keys are excluded.')),nota(T('Os painéis ficam só neste navegador: limpar os dados do navegador, trocar de computador ou abrir o HTML de outra pasta começa sem eles. Guarde este JSON como cópia.','Dashboards live only in this browser: clearing browser data, switching computers or opening the HTML from another folder starts without them. Keep this JSON as a backup.')),(p.logo||p.capa)&&incluir.el),
     [cancelar(),principal(T('Baixar JSON','Download JSON'),'Download',()=>{
       if(!incluir.input.checked){p.logo='';p.capa='';}
       const u=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}));
@@ -4747,6 +4847,8 @@ function importar(){
       if(token!==seqArquivo)return;
       const faltam=[...new Set(p.cartoes.flatMap(c=>[c.metrica,c.b,...(c.etapas||[])].filter(k=>k&&!estado.m.has(k))))];
       resumo.append(forte(p.nome),nota(p.cartoes.length+T(' cartões · ',' cards · ')+temas[p.tema][0]));
+      const comRecorte=p.cartoes.filter(c=>c.recorte);
+      if(comRecorte.length)resumo.append(nota(T('Com período ou filtros próprios: ','With their own period or filters: ')+comRecorte.map(c=>`${titulo(c)} (${dizerRecorte(c.recorte)})`).join('; ')));
       if(faltam.length)resumo.append(nota(T('Sem dados neste projeto ou período: ','No data for this project or period: ')+faltam.join(', ')));
       pronto=p;aplicar.disabled=false;
     }catch(e){if(token===seqArquivo)mensagem(e instanceof SyntaxError?Error(T('O arquivo não contém JSON válido.','Invalid JSON file.')):e);}
@@ -4873,7 +4975,7 @@ function cartao(c,i){
     card.ondragleave=e=>{if(!card.contains(e.relatedTarget))card.classList.remove('e-soltar');};
     card.ondrop=e=>{e.preventDefault();card.classList.remove('e-soltar');if(arrasto!=null){mover(arrasto,i);arrasto=null;}};
   }
-  card.append(montar[c.tipo](c));return card;
+  card.append(...desenharCartao(c));return card;
 }
 function barraEditor(){
   const voltar=botao(T('Desfazer','Undo'),'ChevronLeft',()=>{if(estado.historico.length){estado.rascunho=estado.historico.pop();pintar();}});

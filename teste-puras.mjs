@@ -14,7 +14,7 @@ for (const proibido of [/\bdocument\b/, /\bwindow\b/, /\blocalStorage\b/, /\bses
 
 const nomes = ['usarIdioma', 'escolherIdioma', 'T', 'apiDe', 'N', 'num', 'pct', 'pctCurto', 'razao', 'seg', 'ms', 'diaBR', 'dataIso', 'moeda',
   'faixa', 'marcasEixo', 'diaLocal', 'somarDias', 'semProvaDoGasto', 'semOrigemInverte', 'qrMatriz', 'lerCsv', 'lerValor', 'negociosDaPlanilha',
-  'intervaloQs', 'diasNoIntervalo', 'ladoComparar', 'diferencaComparar', 'linhaSite', 'moedaEm', 'lerMenu'];
+  'intervaloQs', 'diasNoIntervalo', 'ladoComparar', 'diferencaComparar', 'linhaSite', 'moedaEm', 'lerMenu', 'qsRecorte', 'nomeRecorte'];
 // o que vem do vm tem outro Array/Object: compara pelo conteúdo
 const igual = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b, m);
 const ctx = vm.createContext({ TextEncoder });
@@ -173,6 +173,15 @@ igual([s4.contatos, s4.investimento, s4.semCusto, s4.metas], [10, null, 'nenhuma
 assert.equal(P.linhaSite(site({}, { contatos: 4 }), 5).incerto, true);
 assert.match(P.linhaSite(site({}, { custo_por_contato: null, campanhas_em_conflito: [1, 2] }), 5).semCusto, /mesma utm_campaign/);
 assert.match(P.moedaEm(10, 'USD'), /US\$/);
+
+// recorte próprio do cartão (ED-08): ausente segue o topo, '' tira o filtro, igual ao topo dá o mesmo endereço
+const topoR = { caminho: '', fonte: 'google', disp: 'celular' };
+assert.equal(P.qsRecorte(null, 'dias=30', topoR), 'dias=30&fonte=google&disp=celular');
+assert.equal(P.qsRecorte({ dias: 7, fonte: 'insta & cia' }, 'dias=30', topoR), 'dias=7&fonte=insta%20%26%20cia&disp=celular');
+assert.equal(P.qsRecorte({ fonte: '', disp: '' }, 'desde=a&ate=b', topoR), 'desde=a&ate=b');
+assert.equal(P.qsRecorte({ dias: 30, fonte: 'google' }, 'dias=30', topoR), P.qsRecorte(null, 'dias=30', topoR));
+assert.equal(P.nomeRecorte({ dias: 7, fonte: 'instagram' }, '30 dias', topoR), 'instagram · celular · últimos 7 dias');
+assert.equal(P.nomeRecorte({ fonte: '', caminho: '' }, '30 dias', topoR), 'todas as fontes · celular · 30 dias', 'só diz "todas" quando tira um filtro do topo');
 
 // menu do site (ED-07): lixo vira padrão, tela nova entra ao lado da vizinha, a inicial nunca some
 const T5 = ['a', 'b', 'c', 'd', 'e'];
