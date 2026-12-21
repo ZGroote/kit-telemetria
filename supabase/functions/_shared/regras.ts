@@ -671,6 +671,7 @@ const ERROS_EN: Record<string, string> = {
   'guardar_dias deve ser de 1 a 3650': 'guardar_dias must be from 1 to 3650',
   'endereço do webhook inválido: use https://… (até 500 caracteres; nada de localhost nem 169.254…)': 'invalid webhook URL: use https://… (up to 500 characters; no localhost or 169.254…)',
   'nada para salvar': 'nothing to save', 'falha ao salvar': 'could not save',
+  'passos do funil inválidos: até 20 nomes diferentes, de 1 a 100 caracteres': 'invalid funnel steps: up to 20 different names, 1 to 100 characters each',
   // regras: atribuição e negócio
   'envie um objeto de atribuição': 'send an attribution object', 'conversoes deve ser uma lista de até 50 nomes curtos': 'conversoes must be a list of up to 50 short names',
   'use o nome da meta como o site envia, sem espaço nas pontas e sem números longos ou e-mails (a coleta os mascara)': 'use the goal name as the site sends it, without surrounding spaces, long numbers, or emails (collection masks them)',

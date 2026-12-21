@@ -407,6 +407,10 @@ window.Telemetria?.etapa('carrinho', 1);
 window.Telemetria?.etapa('pagamento', 2);
 ```
 O painel mostra quantas visitas chegaram a cada passo e a maior diferença entre passos seguidos (cada passo é contado à parte, então a diferença aponta onde investigar, não prova abandono).
+Declare os passos em **Configurações → Opções técnicas → Passos do funil** (um por linha, em ordem, com o mesmo nome do
+`etapa`). Sem a lista, os passos são deduzidos do que aconteceu no período: um passo que ninguém fez some do funil (e
+ele parece melhorar quando ninguém conclui), e uma etapa de outro fluxo vira passo obrigatório. Com a lista, todos os
+passos aparecem, mesmo com 0, e o resto fica de fora.
 
 **Acontecimento solto** (algo que você quer contar):
 ```js
@@ -989,7 +993,7 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
   `echo ler-$(openssl rand -hex 24)`.
 - Período: `dias` (1 a 400) **ou** `desde` e `ate` em ISO (`2026-11-01T03:00:00Z`).
 - Filtros: `caminho=/precos` (visitas que passaram pela página), `fonte=instagram`, `disp=celular`.
-- Configurações: `GET ?projeto=loja&config=1` lê; `POST ?projeto=loja` com `{ origens, guardar_dias, config, alertas }` (JSON) salva. Os dois exigem a mesma chave. `alertas` é `{ webhook, painel }` (`webhook` vazio desliga).
+- Configurações: `GET ?projeto=loja&config=1` lê; `POST ?projeto=loja` com `{ origens, guardar_dias, config, alertas, funil }` (JSON) salva (`funil`: até 20 nomes de passo em ordem; `[]` volta a deduzir). Os dois exigem a mesma chave. `alertas` é `{ webhook, painel }` (`webhook` vazio desliga).
 - Teste dos alertas: `POST ?projeto=loja&alertas=teste` manda uma mensagem ao webhook salvo.
 - Resultado do CRM: `POST ?projeto=loja&resultado=1` com `{ visita, nome, valor }` (veja "Ligar com o CRM").
 - Identificação das campanhas: o `GET ?projeto=loja&atribuicao=1` traz `identidade` (`conflitos`, `variantes`, `vinculos`, `decisoes`); `POST ?projeto=loja&atribuicao=1` com `{ apelido: { valor, campanha, por } }` decide para qual campanha vai uma chave que duas dividem (`campanha: null` desfaz) e `{ vinculo: { plataforma, externo, nome, campanha, por } }` liga uma campanha do anúncio (`campanha: null` desliga; a conta vem dos segredos).

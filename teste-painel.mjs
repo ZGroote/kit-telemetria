@@ -33,10 +33,10 @@ const diaSP = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_P
 
 // leituraAntiga: chave de leitura num servidor anterior ao &mapa (recusa o parâmetro); chaveTipo: o x-chave-tipo do servidor
 let ULTIMO_MOCK;   // OPS-01: undefined = servidor anterior (não manda "ultimo")
-async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt-BR', leituraAntiga = false, chaveTipo = null } = {}) {
+async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt-BR', leituraAntiga = false, chaveTipo = null, funil = undefined } = {}) {
   const c = await navegador.newContext({ locale, acceptDownloads: true });
   const pedidos = [];
-  let config = { origens: ['https://exemplo.com.br'], guardar_dias: 400, config: { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off' } };
+  let config = { origens: ['https://exemplo.com.br'], guardar_dias: 400, config: { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off' }, ...(funil && { funil }) };
   let atrib = { atribuicao: {}, guardar_atribuicao_dias: null, campanhas: [], investimentos: [], negocios: { recebido_em: null, completo_desde: null, completo_ate: null }, moedaTravada: false, anuncios: null, identidade: null };
   let campanhasRoi = {
     cobertura: { estado: 'completa', desde: '2026-01-01', metas: true },
@@ -291,6 +291,8 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.deepEqual(corpo.origens, ['https://exemplo.com.br', 'https://www.exemplo.com.br']);
   assert.equal(corpo.guardar_dias, 90);
   assert.equal(corpo.config.cliques, false); assert.equal(corpo.config.tempo, true); assert.equal(corpo.config.identificar, 'id');
+  assert.equal(corpo.funil, undefined, 'servidor que não guarda passos do funil: o campo nem aparece nem vai');
+  assert.equal(await t.pg.locator('textarea[name=funil]').count(), 0);
   assert.match(await t.pg.textContent('#configuracoes'), /Salvo/);
   await t.c.close();
 }
@@ -726,6 +728,22 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   assert.match(await secF.locator('.cards').textContent(), /^20No último passovisitas, mais que as 10 do primeiro passo$/);
   assert.match(await secF.locator('table').textContent(), /200% \(20 contra 10\)/);
   REL.funil = salvoFunil; [REL.funil_transicoes, REL.funil_sequencia] = salvoTrans; await tf.c.close();
+
+  // auditoria F03/F04: passos deduzidos (servidor novo sem a lista) avisam e levam às Configurações, onde a lista é salva
+  REL.funil_sequencia = { ...salvoTrans[1], declarado: false };
+  const td = await abrir({ funil: [] }); await entrar(td.pg); await aba(td.pg, 'Conversão');
+  const secD = td.pg.locator('section', { has: td.pg.locator('h2', { hasText: /^Funil$/ }) });
+  assert.match(await secD.locator('p[role=note]').textContent(), /Passos deduzidos do que aconteceu no período: um passo que ninguém fez some daqui/);
+  await secD.locator('p[role=note] button:text-is("Configurações")').click(); await td.pg.waitForTimeout(400);
+  assert.ok(await td.pg.isVisible('textarea[name=funil]'), 'abre já nas opções técnicas');
+  await td.pg.fill('textarea[name=funil]', ' viu produto\ncarrinho\n\ncarrinho\ncomprou ');
+  await td.pg.click('button:text-is("Salvar coleta e privacidade")'); await td.pg.waitForTimeout(300);
+  assert.deepEqual(td.ultimo().corpo.funil, ['viu produto', 'carrinho', 'comprou'], 'em ordem, sem vazio nem repetido');
+  await td.c.close();
+  REL.funil_sequencia = { ...salvoTrans[1], declarado: true };
+  const tdd = await abrir(); await entrar(tdd.pg); await aba(tdd.pg, 'Conversão');
+  assert.equal(await tdd.pg.locator('section', { has: tdd.pg.locator('h2', { hasText: /^Funil$/ }) }).locator('p[role=note]').count(), 0, 'declarado: sem aviso');
+  REL.funil_sequencia = salvoTrans[1]; await tdd.c.close();
 
   // 8 campos de 1 visita e 100% não escondem o campo com base (achado 07)
   const salvoCampos = REL.campos;

@@ -331,6 +331,11 @@ assert.equal((await fetch(cfgUrl, { method: 'POST', headers: { 'x-chave': 'errad
 assert.equal((await cfgReq({ alertas: { webhook: 'hooks.sem-protocolo.com' } })).status, 400, 'webhook inválido');
 assert.equal((await cfgReq({ alertas: { webhook: 'http://169.254.169.254/latest/meta-data' } })).status, 400, 'webhook para os metadados da nuvem');
 assert.equal(typeof original.alertas, 'object', 'config devolve os alertas (só com a chave)');
+// passos do funil (auditoria F03/F04): lista em ordem, sem vazio nem repetido; [] volta a deduzir
+assert.deepEqual(original.funil, [], 'sem passos declarados');
+for (const ruim of [['a', 'a'], [''], 'a', Array.from({ length: 21 }, (_, i) => `p${i}`)]) assert.equal((await cfgReq({ funil: ruim })).status, 400, `funil ${JSON.stringify(ruim).slice(0, 30)}`);
+assert.deepEqual((await (await cfgReq({ funil: [' tour ', 'planta'] })).json()).funil, ['tour', 'planta']);
+assert.deepEqual((await (await cfgReq({ funil: [] })).json()).funil, []);
 assert.equal(JSON.stringify(await (await fetch(`${BASE}/coletar?projeto=teste`)).json()).includes('webhook'), false, 'webhook nunca vai para a coleta pública');
 // webhook de mentira nesta máquina: guarda o que chegar
 const recebidos = [];

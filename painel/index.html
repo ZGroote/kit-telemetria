@@ -1571,7 +1571,14 @@ async function carregar() {
           h('div', null, h('strong', null, f.etapa), h('span', null, `${num(f.sessoes, 0)} · ${pctCurto(f.sessoes, topoFunil)}`)),
           h('div', { className: 'cv-trilho' }, h('i', { style: `width:${Math.max(N(f.sessoes) ? 0.5 : 0, 100 * (N(f.sessoes) || 0) / maxFunil)}%` })))];
     }));
-    return [cards, passos];
+    // servidor com passos declarados (auditoria F03/F04): sem a lista, os passos saem do que aconteceu no período
+    const deduzido = seqF?.declarado === false && h('p', { className: 'dica', role: 'note' },
+      T('Passos deduzidos do que aconteceu no período: um passo que ninguém fez some daqui (e o funil parece melhorar), e uma etapa de outro fluxo vira passo. Declare os passos em ',
+        'Steps inferred from what happened in the period: a step nobody did disappears from here (and the funnel looks better), and a step from another flow becomes required. Declare the steps in '),
+      CHAVE_TIPO === 'leitura' ? h('strong', null, T('Configurações', 'Settings'))
+        : h('button', { type: 'button', className: 'link', onclick: () => { tecnicoAberto = true; abrirConfig(); } }, T('Configurações', 'Settings')),
+      T(' → Opções técnicas.', ' → Technical options.'));
+    return [cards, passos, deduzido];
   };
   // Atritos no formulário: um cartão por campo; "Piorou" com 5 p.p. ou mais a mais (as duas bases ≥ BASE). Campos com
   // base (≥ BASE chegaram) vêm sempre antes, para 8 campos de 1 visita e 100% não esconderem os que importam.
@@ -2375,7 +2382,7 @@ function gerarDemo() {
         p(T('adicionou ao carrinho', 'added to cart'), T('iniciou o pagamento', 'started checkout'), 1300, 590, 30, 140),
         p(T('iniciou o pagamento', 'started checkout'), T('comprou', 'purchased'), 620, 112, 6, 210)];
     })(),
-    funil_sequencia: { passos: 4, visitas: 104, ordem_desconhecida: 0 },
+    funil_sequencia: { passos: 4, visitas: 104, ordem_desconhecida: 0, declarado: true },
     entradas_funil: [{ entrada: '/', origem: 'google', sessoes: 760, chegaram_ao_fim: 41 }, { entrada: '/produtos/camiseta-basica', origem: 'instagram', sessoes: 520, chegaram_ao_fim: 38 },
       { entrada: '/produtos', origem: 'direto', sessoes: 340, chegaram_ao_fim: 39 }],
     goals: [{ nome: T('Compra concluída', 'Purchase completed'), vezes: 118, sessoes: 112, taxa: 112 / sessoes * 100, valor: 18432.9 }, { nome: T('Pediu orçamento', 'Requested a quote'), vezes: 54, sessoes: 49, taxa: 49 / sessoes * 100, valor: null },
@@ -2704,7 +2711,8 @@ async function abrirConfig() {
     const atrib = await pedir(qs + '&atribuicao=1');
     const dados = DEMO ? {
       origens: ['https://example.com', 'https://www.example.com'], guardar_dias: 400,
-      config: { ...Object.fromEntries(coleta.map(([id]) => [id, true])), identificar: 'id', estrito: false }, alertas: {}
+      config: { ...Object.fromEntries(coleta.map(([id]) => [id, true])), identificar: 'id', estrito: false }, alertas: {},
+      funil: [T('viu um produto', 'viewed a product'), T('adicionou ao carrinho', 'added to cart'), T('iniciou o pagamento', 'started checkout'), T('comprou', 'purchased')]
     } : await pedir(qs + '&config=1');
     if (n !== seqConfig) return;
     const caixaGeral = h('div'), caixaAtrib = h('div', { id: 'atribuicao', className: 'atribuicao' });
@@ -2739,6 +2747,9 @@ function montarConfig(caixa, dados, qs, n, mensagem = '') {
     h('div', { className: 'config-opcoes' }, controles), extra);
   const origens = h('textarea', { name: 'origens', rows: 3, value: dados.origens.join('\n') });
   const dias = h('input', { name: 'guardar_dias', type: 'number', min: 1, max: 3650, step: 1, required: true, value: dados.guardar_dias });
+  // passos do funil (servidor que devolve "funil"; o anterior não sabe guardar e o campo nem aparece)
+  const comFunil = Array.isArray(dados.funil);
+  const funilCampo = comFunil && h('textarea', { name: 'funil', rows: 4, value: dados.funil.join('\n') });
   const salvo = dados.alertas?.webhook || '';
   const webhook = h('input', { name: 'webhook', type: 'url', maxLength: 500, value: salvo,
     placeholder: 'https://hooks.slack.com/… · Discord · n8n · Make · Zapier' });
@@ -2764,11 +2775,14 @@ function montarConfig(caixa, dados, qs, n, mensagem = '') {
     grupo(T('Reconhecer quem volta', 'Recognize returning visitors'), modos.map(([id, titulo, dica, nivel]) =>
       opcao(h('input', { type: 'radio', name: 'identificar', value: id, checked: modo === id, onchange: () => explicar(id) }), titulo, dica, nivel)), aviso),
     // opções técnicas recolhidas; abertas quando ainda não há domínio (instalação nova)
-    h('details', { className: 'config-tecnico', open: tecnicoAberto || !dados.origens.length, ontoggle: (e) => { tecnicoAberto = e.target.open; } }, h('summary', null, T('Opções técnicas: domínios, retenção e alertas', 'Technical options: domains, retention and alerts')),
+    h('details', { className: 'config-tecnico', open: tecnicoAberto || !dados.origens.length, ontoggle: (e) => { tecnicoAberto = e.target.open; } }, h('summary', null, T('Opções técnicas: domínios, retenção, funil e alertas', 'Technical options: domains, retention, funnel and alerts')),
     h('label', { className: 'config-campo' }, T('Domínios permitidos', 'Allowed domains'), origens,
       h('small', null, T('Um por linha. Ex.: https://meusite.com.br, https://www.meusite.com.br ou http://localhost:* para testes. Lista vazia aceita qualquer origem.', 'One per line. For example: https://example.com, https://www.example.com, or http://localhost:* for testing. An empty list accepts any origin.'))),
     h('label', { className: 'config-campo' }, T('Guardar dados por', 'Keep data for'), dias,
       h('small', null, T('De 1 a 3650 dias. Dados mais antigos são removidos.', 'From 1 to 3650 days. Older data is deleted.'))),
+    comFunil && h('label', { className: 'config-campo' }, T('Passos do funil', 'Funnel steps'), funilCampo,
+      h('small', null, T('Um por linha, em ordem, com o nome que o site manda em Telemetria.etapa(). Com a lista, o funil mostra todos os passos, mesmo os que ninguém fez no período, e ignora etapas de fora dela. Vazio: passos deduzidos do período.',
+        'One per line, in order, with the name the site sends in Telemetria.etapa(). With the list, the funnel shows every step, even those nobody did in the period, and ignores steps outside it. Empty: steps inferred from the period.'))),
     h('label', { className: 'config-campo' }, T('Alertas (webhook)', 'Alerts (webhook)'), webhook,
       h('small', null, T('Avisa quando a conversão cai, uma página fica lenta ou aparece erro de JavaScript novo. Só com volume suficiente (100 visitas e 7 dias) e uma vez por problema. Vazio = desligado.', 'Notifies you when conversions drop, a page slows down, or a new JavaScript error appears. Requires enough data (100 visits over 7 days) and sends once per issue. Blank = off.')))),
     h('div', { className: 'config-acoes' }, salvar, testar, cancelar, estado));
@@ -2788,7 +2802,8 @@ function montarConfig(caixa, dados, qs, n, mensagem = '') {
         identificar: estrito.checked ? 'off' : valores.get('identificar') },
       // o endereço deste painel vai junto, para o link de cada alerta (aberto do computador, file://, não há link)
       alertas: { webhook: webhook.value.trim(),
-        painel: /^https?:$/.test(location.protocol) ? location.origin + location.pathname : dados.alertas?.painel || '' }
+        painel: /^https?:$/.test(location.protocol) ? location.origin + location.pathname : dados.alertas?.painel || '' },
+      ...(comFunil ? { funil: [...new Set(funilCampo.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean))] } : {})
     };
     for (const campo of form.elements) campo.disabled = campo !== cancelar;
     estado.className = 'dica';

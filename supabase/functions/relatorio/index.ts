@@ -399,6 +399,14 @@ Deno.serve(async (req) => {
         mudar.guardar_dias = d;
       }
       if (b.config !== undefined) mudar.config = lerConfig(b.config);
+      // passos do funil em ordem, como o site manda em Telemetria.etapa(nome); [] volta a deduzir do período
+      if (b.funil !== undefined) {
+        const f = Array.isArray(b.funil) ? b.funil.map((x) => typeof x === 'string' ? x.trim() : '') : null;
+        if (!f || f.length > 20 || f.some((x) => !x || x.length > 100) || new Set(f).size !== f.length) {
+          return json({ erro: 'passos do funil inválidos: até 20 nomes diferentes, de 1 a 100 caracteres' }, 400);
+        }
+        mudar.funil = f;
+      }
       if (b.alertas !== undefined) {
         const a = (b.alertas ?? {}) as Record<string, unknown>;
         const webhook = typeof a.webhook === 'string' ? a.webhook.trim() : '';
@@ -412,10 +420,10 @@ Deno.serve(async (req) => {
       const { error } = await db.from('projetos').update(mudar).eq('id', id);
       if (error) { console.error('config:', error.message); return json({ erro: 'falha ao salvar' }, 500); }
     }
-    const { data, error } = await db.from('projetos').select('origens, guardar_dias, config, alertas').eq('id', id).maybeSingle();
+    const { data, error } = await db.from('projetos').select('origens, guardar_dias, config, alertas, funil').eq('id', id).maybeSingle();
     if (error) { console.error('config:', error.message); return json({ erro: 'falha ao consultar' }, 500); }
     if (!data) return json({ erro: 'projeto não existe' }, 404);
-    return json({ origens: data.origens, guardar_dias: data.guardar_dias, config: lerConfig(data.config), alertas: data.alertas ?? {} });
+    return json({ origens: data.origens, guardar_dias: data.guardar_dias, config: lerConfig(data.config), alertas: data.alertas ?? {}, funil: data.funil ?? [] });
   }
   const dias = Math.min(Math.max(parseInt(q('dias') ?? '30', 10) || 30, 1), 400);
   const ate = q('ate') ? new Date(q('ate')!) : new Date();
