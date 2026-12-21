@@ -68,6 +68,14 @@ tr.queda td{color:var(--ruim);font-weight:600}
 #abas a{padding:6px 12px;border:1px solid var(--linha);border-radius:8px;background:var(--card);color:var(--tx);text-decoration:none;white-space:nowrap}
 #abas a[aria-current=page]{background:var(--cor);border-color:var(--cor);color:var(--bg);font-weight:600}
 #abas .mais-abas{display:none}
+#abas a[hidden]{display:none!important}
+#abas .todas-telas{position:sticky;right:0;box-shadow:-10px 0 10px 4px var(--bg);width:auto;height:auto;padding:6px 12px;border-radius:8px;font-weight:400;white-space:nowrap}   /* saída para todas as telas: à vista mesmo com o menu rolando */
+.e-ativo #abas .todas-telas{position:static;box-shadow:none;border:0;background:none;color:#cbd3e2;font-size:13px;padding:6px 0}
+@media(max-width:960px){.e-ativo #abas .todas-telas{display:none}}   /* aí o menu do Meu painel (busca) lista todas */
+#telas{max-width:560px;width:calc(100% - 32px);max-height:calc(100% - 32px);padding:0;overflow:auto;border:1px solid var(--linha);border-radius:12px;background:var(--card);color:var(--tx)}
+#telas::backdrop{background:rgb(0 0 0/.45)}
+#telas ol{list-style:none;margin:0 0 12px;padding:0}#telas li{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:8px 0;border-bottom:1px solid var(--linha)}
+#telas li>a{flex:1 1 130px;min-height:24px}#telas label{display:flex;align-items:center;gap:6px;font-size:14px;min-height:28px}#telas li button{min-width:32px;min-height:32px;padding:2px 8px}
 /* alvos de pelo menos 24 px (WCAG 2.5.8) fora do texto corrido */
 button.link:not(p button,li button,span button),a.mais,details>summary,input[type=range]{min-height:24px}
 a.mais,button.link:not(p button,li button,span button){display:inline-flex;align-items:center}
@@ -90,7 +98,9 @@ a.mais,button.link:not(p button,li button,span button){display:inline-flex;align
   .tabela td:first-child{white-space:normal;overflow-wrap:anywhere;min-width:8.5em}
   body:not(.e-ativo) #abas{position:fixed;left:0;right:0;bottom:0;z-index:5;margin:0;max-width:none;padding:6px 8px calc(6px + env(safe-area-inset-bottom));
     background:var(--card);border-top:1px solid var(--linha);display:grid;grid-template-columns:repeat(4,1fr);gap:6px;overflow:visible}
-  body:not(.e-ativo) #abas a,body:not(.e-ativo) #abas .mais-abas{display:flex;align-items:center;justify-content:center;min-height:44px;padding:4px;font-size:13px;text-align:center;white-space:normal}
+  body:not(.e-ativo) #abas .todas-telas{position:static;box-shadow:none}
+  body:not(.e-ativo) #abas.aberto .mini{display:none}
+  body:not(.e-ativo) #abas a,body:not(.e-ativo) #abas .todas-telas,body:not(.e-ativo) #abas .mais-abas{display:flex;align-items:center;justify-content:center;min-height:44px;padding:4px;font-size:13px;text-align:center;white-space:normal}
   body:not(.e-ativo) #abas .mais-abas{width:100%;border:1px solid var(--linha);border-radius:8px;background:var(--card);color:var(--tx);font:inherit;font-size:13px}
   body:not(.e-ativo) #abas .secundaria{display:none}
   body:not(.e-ativo) #abas.aberto .secundaria{display:flex}
@@ -555,6 +565,14 @@ function ladoComparar(rel, desde, ate, hoje) {
     tempo: { v: mede('tempo', s.tempo_medio_sessao_s), n: visitas }, saida: { v: taxa(s.sairam_na_primeira_pagina), n: visitas },
     lcp: { v: N(v.lcp_p75_ms), n: am('lcp') }, inp: { v: N(v.inp_p75_ms), n: am('inp') }, cls: { v: N(v.cls_p75), n: am('cls') },
     erros: { v: mede('erros', (rel.erros || []).reduce((t, e) => t + (N(e.vezes) || 0), 0)) } } };
+}
+// Menu do site (ED-07): { inicial, ordem, ocultas } do que estiver salvo. Tela que não existe mais sai; tela nova entra
+// ao lado da vizinha do padrão. A inicial nunca fica escondida, então o menu nunca fica vazio.
+function lerMenu(bruto, ids) {
+  const so = (l) => Array.isArray(l) ? [...new Set(l)].filter((x) => ids.includes(x)) : [];
+  const ordem = so(bruto?.ordem), inicial = ids.includes(bruto?.inicial) ? bruto.inicial : ids[0];
+  ids.forEach((id, i) => { if (!ordem.includes(id)) ordem.splice(i ? ordem.indexOf(ids[i - 1]) + 1 : 0, 0, id); });
+  return { inicial, ordem, ocultas: so(bruto?.ocultas).filter((x) => x !== inicial) };
 }
 // ---- Comparar sites: uma linha por site, da resposta de campanhas (contatos, gasto e o que falta) e das visitas ----
 // Número que não dá para comparar vira null com o motivo escrito, nunca zero.
@@ -1451,19 +1469,81 @@ const BASE = 30;   // abaixo disso o número é pista: sem sugestão nem compara
 const ABAS = [['essencial', 'Visão geral', 'Overview'], ['campanhas', 'Campanhas', 'Campaigns'], ['conversao', 'Conversão', 'Conversion'],
   ['origem', 'Audiência', 'Audience'], ['conteudo', 'Páginas', 'Pages'], ['qualidade', 'Saúde do site', 'Site health'], ['mapa', 'Mapa de calor', 'Heatmap'],
   ['comparar', 'Comparar', 'Compare'], ['painel', 'Meu painel', 'My dashboard']];
-const PRINCIPAIS = ['essencial', 'campanhas', 'conversao'];
 const nomeAba = (pt, en) => T(pt, en);
-const abaAtual = () => ABAS.some(([id]) => '#' + id === location.hash) ? location.hash.slice(1) : 'essencial';
-$('abas').append(...ABAS.map(([id, pt, en]) => h('a', { href: '#' + id, className: PRINCIPAIS.includes(id) ? 'principal' : 'secundaria' }, nomeAba(pt, en))));
+// Tela inicial, ordem e telas fora do menu: por site, só neste navegador (como o Resumo). Endereço com #tela manda mais.
+const IDS_ABAS = ABAS.map(([id]) => id), chaveMenu = () => 'tel-menu:' + $('projeto').value;
+let menuAbas = lerMenu(null, IDS_ABAS);
+const abaNoEndereco = () => IDS_ABAS.includes(location.hash.slice(1));
+const abaAtual = () => abaNoEndereco() ? location.hash.slice(1) : menuAbas.inicial;
+const linksAbas = new Map(ABAS.map(([id, pt, en]) => [id, h('a', { href: '#' + id }, nomeAba(pt, en))]));
+$('abas').append(...linksAbas.values());
 const celular = matchMedia('(max-width:600px)');
 const botaoMaisAbas = h('button', { type: 'button', className: 'mais-abas', onclick: () => {
   const aberto = $('abas').classList.toggle('aberto'); botaoMaisAbas.setAttribute('aria-expanded', String(aberto));
 } }, T('Mais', 'More'));
 botaoMaisAbas.setAttribute('aria-expanded', 'false');
-$('abas').append(botaoMaisAbas);
-const rotularInicio = () => { $('abas').querySelector('a[href="#essencial"]').textContent = celular.matches ? T('Início', 'Home') : T('Visão geral', 'Overview'); };
-celular.addEventListener('change', rotularInicio); rotularInicio();
-$('abas').addEventListener('click', (e) => { if (e.target.closest('a')) { $('abas').classList.remove('aberto'); botaoMaisAbas.setAttribute('aria-expanded', 'false'); } });
+const botaoTelas = h('button', { type: 'button', className: 'secundaria todas-telas', onclick: () => abrirTelas() });
+$('abas').append(botaoTelas, botaoMaisAbas);
+// no celular, "Início" só enquanto a Visão geral for mesmo a tela inicial
+const rotularInicio = () => { linksAbas.get('essencial').textContent = celular.matches && menuAbas.inicial === 'essencial' ? T('Início', 'Home') : T('Visão geral', 'Overview'); };
+// a tela aberta aparece no menu mesmo escondida (veio de um link); no celular, as 3 primeiras do menu ficam na barra
+function marcarAbas(aba = abaAtual()) {
+  const barra = menuAbas.ordem.filter((id) => !menuAbas.ocultas.includes(id)).slice(0, 3);
+  for (const [id, link] of linksAbas) {
+    link.setAttribute('aria-current', id === aba ? 'page' : 'false');
+    link.hidden = menuAbas.ocultas.includes(id) && id !== aba;
+    link.className = barra.includes(id) ? 'principal' : 'secundaria';
+  }
+  const n = menuAbas.ocultas.length;
+  botaoTelas.textContent = T('Telas', 'Screens') + (n ? ` (+${n})` : '');
+  botaoTelas.title = n ? T(`${n} fora do menu: ver todas e organizar`, `${n} not in the menu: see all and organize`) : T('Ver todas as telas e organizar o menu', 'See all screens and organize the menu');
+}
+function aplicarMenu() {
+  let salvo = null; try { salvo = JSON.parse(ler(chaveMenu())); } catch (e) {}
+  menuAbas = lerMenu(salvo, IDS_ABAS);
+  // só mexe no menu se a ordem mudou: mover o link tira o foco dele
+  if ([...$('abas').querySelectorAll('a')].some((a, i) => a.hash !== '#' + menuAbas.ordem[i])) botaoTelas.before(...menuAbas.ordem.map((id) => linksAbas.get(id)));
+  rotularInicio(); marcarAbas();
+}
+const telas = h('dialog', { id: 'telas' });
+telas.setAttribute('aria-labelledby', 'titulo-telas');
+telas.onclick = (e) => { if (e.target === telas) telas.close(); };
+document.body.append(telas);
+function abrirTelas() { montarTelas(); if (!telas.open) telas.showModal(); }
+function montarTelas(foco) {
+  const mudar = (m, foco) => {
+    // a tela aberta não troca por baixo: a escolha vale na próxima vez que abrir
+    if (!abaNoEndereco()) history.replaceState(null, '', '#' + abaAtual());
+    gravar(chaveMenu(), JSON.stringify(m)); aplicarMenu(); montarTelas(foco);
+  };
+  const nome = (id) => { const [, pt, en] = ABAS.find(([x]) => x === id); return T(pt, en); };
+  const mover = (id, passo) => {
+    const ordem = [...menuAbas.ordem], i = ordem.indexOf(id); ordem.splice(i, 1); ordem.splice(i + passo, 0, id);
+    mudar({ ...menuAbas, ordem }, `${id}:${passo}`);
+  };
+  const seta = (id, i, passo) => { const txt = passo < 0 ? T(`Subir ${nome(id)}`, `Move ${nome(id)} up`) : T(`Descer ${nome(id)}`, `Move ${nome(id)} down`);
+    const b = h('button', { type: 'button', title: txt, disabled: passo < 0 ? !i : i === IDS_ABAS.length - 1, onclick: () => mover(id, passo) }, passo < 0 ? '↑' : '↓'); b.setAttribute('aria-label', txt); b.dataset.foco = `${id}:${passo}`; return b; };
+  const marca = (id, tipo, marcado, rotulo, alvo, onchange, extra = {}) => {
+    const c = h('input', { type: tipo, name: tipo === 'radio' ? 'tela-inicial' : '', checked: marcado, onchange, ...extra }); c.setAttribute('aria-label', `${rotulo}: ${nome(id)}`); c.dataset.foco = `${id}:${alvo}`;
+    return h('label', extra.title ? { title: extra.title } : null, c, rotulo); };
+  telas.replaceChildren(
+    h('div', { className: 'topo-manual' }, h('h2', { id: 'titulo-telas' }, T('Todas as telas', 'All screens')), h('button', { type: 'button', onclick: () => telas.close() }, T('Fechar', 'Close'))),
+    h('div', { className: 'corpo-manual' },
+      h('p', { className: 'dica' }, T('Escolha a tela que abre primeiro, a ordem e o que aparece no menu. Tela fora do menu continua funcionando: abra por aqui ou por um link. Vale para este site, só neste navegador.',
+        'Choose the screen that opens first, the order, and what shows in the menu. A screen left out of the menu still works: open it here or from a link. This applies to this site, in this browser only.')),
+      h('ol', null, menuAbas.ordem.map((id, i) => h('li', null, h('a', { href: '#' + id, onclick: () => telas.close() }, nome(id)),
+        marca(id, 'radio', menuAbas.inicial === id, T('Abre primeiro', 'Opens first'), 'inicial', () => mudar({ ...menuAbas, inicial: id }, `${id}:inicial`)),
+        marca(id, 'checkbox', !menuAbas.ocultas.includes(id), T('No menu', 'In the menu'), 'menu', (e) => mudar({ ...menuAbas, ocultas: e.target.checked ? menuAbas.ocultas.filter((x) => x !== id) : [...menuAbas.ocultas, id] }, `${id}:menu`),
+          menuAbas.inicial === id ? { disabled: true, title: T('A tela que abre primeiro fica sempre no menu', 'The screen that opens first always stays in the menu') } : {}),
+        h('span', null, seta(id, i, -1), ' ', seta(id, i, 1))))),
+      h('p', { className: 'dica' }, T('"Meu painel" abre no último painel que você escolheu em Meus painéis.', '"My dashboard" opens the last dashboard you picked in My dashboards.')),
+      h('button', { type: 'button', disabled: JSON.stringify(menuAbas) === JSON.stringify(lerMenu(null, IDS_ABAS)), onclick: () => { mudar(null, 'padrao'); anunciar(T('Menu de volta ao padrão.', 'Menu reset to default.')); } }, T('Voltar ao padrão', 'Reset to default'))));
+  // o foco volta ao controle usado; seta que chegou na ponta fica desligada, então vai para a outra
+  if (foco) { const [id, passo] = foco.split(':'), achar = (f) => telas.querySelector(`[data-foco="${f}"]:not(:disabled)`);
+    (achar(foco) || achar(`${id}:${-passo}`) || telas.querySelector('button')).focus(); }
+}
+celular.addEventListener('change', rotularInicio); rotularInicio(); marcarAbas();
+$('abas').addEventListener('click', (e) => { if (e.target.closest('a,.todas-telas')) { $('abas').classList.remove('aberto'); botaoMaisAbas.setAttribute('aria-expanded', 'false'); } });
 // Voltar a uma aba (clique ou botão Voltar do navegador): devolve a rolagem em que ela estava e o foco à aba
 const rolagemAba = new Map();
 let abaVista = null;
@@ -1663,6 +1743,7 @@ let seq = 0;
 async function carregar() {
   const projeto = $('projeto').value, per = periodo(), n = ++seq;
   Estudio.ativar(false);
+  aplicarMenu();
   contarFiltros();
   cacheCampanhas.clear();
   gravar('tel-prefs', JSON.stringify(prefs = {
@@ -2278,7 +2359,7 @@ async function carregar() {
     // Campanhas mostra o projeto inteiro: os filtros de página, fonte e aparelho não valem lá (ficam desativados)
     contarFiltros();
     for (const f of FILTROS) { $('f-' + f).disabled = DEMO || aba === 'campanhas'; $('f-' + f).title = DEMO ? T('Demonstração: exemplo fixo de 30 dias', 'Demo: fixed 30-day example') : aba === 'campanhas' ? T('Não vale na aba Campanhas: ela mostra o projeto inteiro.', 'Does not apply on the Campaigns tab: it shows the whole project.') : ''; }
-    for (const link of $('abas').querySelectorAll('a')) link.setAttribute('aria-current', link.hash === '#' + aba ? 'page' : 'false');
+    marcarAbas(aba);
     $('abas').hidden = false;
     relatorio.replaceChildren(
       h('p', { className: 'modo' + (pseudo ? ' pseudo' : '') }, h('strong', null, T('Modo: ', 'Mode: ')),
@@ -2827,6 +2908,7 @@ const MANUAL = [
       ['Cores com forma: ✓ bom, ◐ precisa melhorar, ✕ ruim. O símbolo diz o mesmo que a cor, para quem não distingue cores ou imprime em preto e branco.', 'Colors with shapes: ✓ good, ◐ needs improvement, ✕ poor. The symbol says the same as the color, for people who cannot tell colors apart or print in black and white.'],
       ['Porcentagem com "~": a base tem menos de 30 visitas. É uma pista, não uma conclusão.', 'Percentage with "~": fewer than 30 visits behind it. Treat it as a hint, not a conclusion.'],
       ['Segmentos: com algum filtro ligado, Salvar filtros guarda a combinação com um nome (por exemplo, "Instagram no celular"); depois é só escolher na lista Segmentos. Ficam por site, neste navegador, e não guardam o período.', 'Segments: with any filter on, Save filters stores the combination under a name (for example, "Instagram on mobile"); then just pick it from the Segments list. They are kept per site in this browser and do not store the period.'],
+      ['Telas: o botão Telas, no menu (no celular, dentro de Mais), mostra todas as telas e deixa escolher qual abre primeiro, a ordem e quais ficam no menu. O número entre parênteses é quantas estão fora dele. Vale por site, neste navegador; Voltar ao padrão desfaz.', 'Screens: the Screens button in the menu (on a phone, inside More) lists every screen and lets you choose which one opens first, the order, and which stay in the menu. The number in parentheses is how many are left out. Kept per site in this browser; Reset to default undoes it.'],
       ['Filtrar clicando: clicar numa fonte ou página de uma tabela filtra o painel por ela.', 'Click to filter: clicking a source or page in a table filters the dashboard by it.'],
       ['Exportar CSV: toda tabela tem esse botão, e o arquivo abre certo no Excel.', 'Export CSV: every table has this button, and the file opens correctly in Excel.'],
       ['Suas visitas: para não contar as suas, abra o site uma vez com ?telemetria=off em cada aparelho seu (para voltar a contar, ?telemetria=on).', 'Your own visits: to stop counting them, open the site once with ?telemetria=off on each of your devices (?telemetria=on counts them again).'],
@@ -4728,6 +4810,7 @@ function comandos(){
   const busca=entrada();busca.placeholder=T('Procure uma tela ou ação','Find a page or action');busca.ariaLabel=busca.placeholder;
   const lista=espaco(),normal=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const opcoes=[...ABAS.map(([id,pt,en])=>[T(pt,en),id==='campanhas'?T('receita investimento ROAS vendas','revenue investment ROAS sales'):id==='origem'?'links qr code':'',()=>abrirAba(id)]),
+    [T('Todas as telas','All screens'),T('menu ordem inicial esconder','menu order first hide'),abrirTelas],
     [T('Configurações do projeto','Project settings'),T('coleta privacidade CRM','collection privacy CRM'),configReal],[T('Exportar layout','Export layout'),'json',exportar],
     [T('Aparência e nome','Appearance and name'),T('tema cores capa marca','theme colors cover brand'),identidade],[T('Adicionar cartão','Add card'),T('indicador métrica formula','metric formula'),galeria],
     ...(!estado.rascunho?[[T('Meus painéis','My dashboards'),T('templates modelos','templates models'),gerenciar],[T('Novo painel','New dashboard'),'criar',novos],[T('Importar layout','Import layout'),'json',importar]]:[])];

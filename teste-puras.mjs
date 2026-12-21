@@ -14,7 +14,7 @@ for (const proibido of [/\bdocument\b/, /\bwindow\b/, /\blocalStorage\b/, /\bses
 
 const nomes = ['usarIdioma', 'escolherIdioma', 'T', 'apiDe', 'N', 'num', 'pct', 'pctCurto', 'razao', 'seg', 'ms', 'diaBR', 'dataIso', 'moeda',
   'faixa', 'marcasEixo', 'diaLocal', 'somarDias', 'semProvaDoGasto', 'semOrigemInverte', 'qrMatriz', 'lerCsv', 'lerValor', 'negociosDaPlanilha',
-  'intervaloQs', 'diasNoIntervalo', 'ladoComparar', 'diferencaComparar', 'linhaSite', 'moedaEm'];
+  'intervaloQs', 'diasNoIntervalo', 'ladoComparar', 'diferencaComparar', 'linhaSite', 'moedaEm', 'lerMenu'];
 // o que vem do vm tem outro Array/Object: compara pelo conteúdo
 const igual = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b, m);
 const ctx = vm.createContext({ TextEncoder });
@@ -173,6 +173,12 @@ igual([s4.contatos, s4.investimento, s4.semCusto, s4.metas], [10, null, 'nenhuma
 assert.equal(P.linhaSite(site({}, { contatos: 4 }), 5).incerto, true);
 assert.match(P.linhaSite(site({}, { custo_por_contato: null, campanhas_em_conflito: [1, 2] }), 5).semCusto, /mesma utm_campaign/);
 assert.match(P.moedaEm(10, 'USD'), /US\$/);
+
+// menu do site (ED-07): lixo vira padrão, tela nova entra ao lado da vizinha, a inicial nunca some
+const T5 = ['a', 'b', 'c', 'd', 'e'];
+for (const lixo of [null, undefined, 'x', 3, [], { ordem: 'a', ocultas: {}, inicial: 9 }]) igual(P.lerMenu(lixo, T5), { inicial: 'a', ordem: T5, ocultas: [] });
+igual(P.lerMenu({ inicial: 'c', ordem: ['e', 'c', 'sumiu', 'a', 'c'], ocultas: ['c', 'e', 'e', 'z'] }, T5), { inicial: 'c', ordem: ['e', 'c', 'd', 'a', 'b'], ocultas: ['e'] });
+igual(P.lerMenu({ inicial: 'b', ocultas: T5 }, T5).ocultas, ['a', 'c', 'd', 'e'], 'sobra pelo menos a inicial');
 
 // QR code: versão cresce com o texto e a matriz é quadrada (a leitura é conferida no teste-painel, com o jsqr)
 const q1 = P.qrMatriz('https://exemplo.com.br/'), q2 = P.qrMatriz('https://exemplo.com.br/?' + 'x'.repeat(300));

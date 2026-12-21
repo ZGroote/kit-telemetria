@@ -2367,5 +2367,50 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   await pg.emulateMedia({ media: 'screen', colorScheme: 'dark' }); assert.equal(await cor('body'), 'rgb(236, 236, 232)');
   await c.close();
 }
+// 23) ED-07: tela inicial, ordem e telas fora do menu, por site; "Telas" é a saída para todas
+{
+  const t = await abrir(), { pg } = t; await entrar(pg);
+  const menu = () => pg.$$eval('#abas a', (xs) => xs.filter((x) => x.offsetParent).map((x) => x.textContent));
+  const marcar = (rotulo) => pg.locator('#telas').getByLabel(rotulo, { exact: true });
+  const padrao = await menu(); assert.equal(padrao.length, 9);
+  await pg.click('button:text-is("Telas")');
+  assert.equal(await pg.locator('#telas li').count(), 9);
+  assert.ok(await marcar('No menu: Visão geral').isDisabled(), 'a inicial não sai do menu');
+  await marcar('No menu: Mapa de calor').uncheck(); await marcar('No menu: Saúde do site').uncheck();
+  await marcar('Abre primeiro: Campanhas').check();
+  assert.equal(await pg.evaluate(() => location.hash), '#essencial', 'a tela aberta não troca por baixo');
+  await marcar('Subir Comparar').click(); await marcar('Subir Campanhas').click();
+  assert.equal(await pg.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Descer Campanhas', 'no topo, o foco vai para a outra seta');
+  await pg.click('#telas button:text-is("Fechar")');
+  assert.deepEqual(await menu(), ['Campanhas', 'Visão geral', 'Conversão', 'Audiência', 'Páginas', 'Comparar', 'Meu painel']);
+  assert.equal(await pg.textContent('.todas-telas'), 'Telas (+2)');
+  // tela escondida abre pela lista e aparece no menu enquanto está aberta
+  await pg.click('.todas-telas'); await pg.click('#telas a:text-is("Mapa de calor")'); await pg.waitForTimeout(200);
+  assert.ok(!(await pg.evaluate(() => document.getElementById('telas').open)) && (await titulos(pg)).includes('Mapa de calor'));
+  assert.equal(await pg.getAttribute('#abas a:text-is("Mapa de calor")', 'aria-current'), 'page');
+  await aba(pg, 'Conversão'); assert.ok(!(await menu()).includes('Mapa de calor'));
+  // sem #tela no endereço abre a inicial escolhida; com #tela, o endereço manda. A chave fica só na aba: o recarregar a mantém
+  await pg.goto('about:blank'); await pg.goto(PAINEL + '?idioma=pt'); if (await pg.isVisible('#entrar')) await entrar(pg); await pg.waitForTimeout(400);
+  assert.equal(await pg.getAttribute('#abas a:text-is("Campanhas")', 'aria-current'), 'page', 'abre na inicial');
+  // outro site: menu padrão, e volta ao trocar de novo
+  await pg.selectOption('#projeto', 'outro'); await pg.waitForTimeout(400);
+  assert.deepEqual(await menu(), padrao); assert.equal(await pg.getAttribute('#abas a:text-is("Visão geral")', 'aria-current'), 'page');
+  await pg.selectOption('#projeto', 'meu-site'); await pg.waitForTimeout(400);
+  assert.equal((await menu())[0], 'Campanhas');
+  // celular: as 3 primeiras do menu ficam na barra; Telas fica dentro de Mais; nada passa da largura
+  await pg.setViewportSize({ width: 320, height: 700 }); await pg.waitForTimeout(100);
+  assert.deepEqual(await menu(), ['Campanhas', 'Visão geral', 'Conversão'], '"Início" só quando a Visão geral é a inicial');
+  assert.ok(!(await pg.isVisible('.todas-telas')));
+  await pg.click('.mais-abas'); await pg.click('.todas-telas');
+  assert.ok(await pg.evaluate(() => { const d = document.getElementById('telas'); return d.open && d.scrollWidth <= d.clientWidth && !document.getElementById('abas').classList.contains('aberto'); }), 'cabe em 320 px');
+  await pg.click('#telas button:text-is("Voltar ao padrão")'); await pg.click('#telas button:text-is("Fechar")');
+  await pg.setViewportSize({ width: 1000, height: 700 }); await pg.waitForTimeout(100);
+  assert.deepEqual(await menu(), padrao); assert.equal(await pg.textContent('.todas-telas'), 'Telas');
+  assert.ok(await pg.evaluate(() => { const q = document.querySelector('.todas-telas').getBoundingClientRect(); return q.right <= innerWidth && q.left > 0; }), 'à vista mesmo com o menu mais largo que a tela');
+  // no Meu painel a busca lista a saída
+  await pg.setViewportSize({ width: 1366, height: 800 }); await aba(pg, 'Meu painel'); await pg.waitForTimeout(200);
+  assert.ok(await pg.isVisible('.todas-telas'));
+  await t.c.close();
+}
 await navegador.close();
 console.log('ok — painel confere');

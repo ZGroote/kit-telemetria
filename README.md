@@ -528,6 +528,8 @@ cookie (EDPB, Diretrizes 2/2023): exige o mesmo consentimento. Por isso o kit n�
 3. Escolha o site, o período (ou "Personalizado") e, se quiser, filtre por página, fonte ou aparelho.
    Clicar numa fonte ou página da tabela também filtra. Com um filtro ligado, **Salvar filtros** guarda a combinação com
    um nome, e depois ela volta pela lista **Segmentos** (por site, só naquele navegador; o período não entra).
+4. O botão **Telas**, no menu (no celular, dentro de **Mais**), escolhe a tela que abre primeiro, a ordem e quais ficam no
+   menu. As que ficam de fora continuam abrindo por ali ou por link. Vale por site, só naquele navegador.
 
 O relatório abre na aba **Visão geral**: visitas, visitantes, tempo, saída na 1ª página e conversões comparados ao
 período anterior, o gráfico das visitas por dia contra o período anterior, os **pontos de atenção** (o que o período
