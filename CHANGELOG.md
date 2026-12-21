@@ -57,6 +57,7 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 - [JS: `painel/index.html`] Meu painel mostra a definição de cada indicador (também em cartão renomeado) e avisa que os painéis ficam só no navegador.
 
 ### Corrigido
+- [JS: `painel/index.html`] No celular, o botão Mais da barra de baixo tinha 26 px de largura; agora tem a dos vizinhos.
 - [migração] Relatório lento com muitas visitas: a partir da `20261224000000_funil_declarado.sql` e da `20261226000000_base_do_funil_e_envio.sql`, o dobro de visitas levava o quádruplo do tempo (60 mil eventos: de 0,4 s para 11 s). Quem aplicou essas duas deve aplicar também a `20261230000000_relatorio_linear.sql`. Os números não mudam.
 - [servidor] `conferir.sql` compara também o conteúdo de cada tabela (uma soma dos resumos das linhas, sem mostrar nenhum valor). Antes, trocar o caminho de 50 visitas passava, porque a contagem era a mesma (auditoria de 20/12, O03).
 - [migração] Chave da campanha igual no painel e no banco também com espaços especiais (o espaço que não quebra, o fino e outros). Antes "a b" com um deles virava "a-b" num lado e "a b" no outro, e a utm não achava a campanha (auditoria de 20/12, D02).

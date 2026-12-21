@@ -449,6 +449,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.deepEqual(await visiveis(), ['Início', 'Campanhas', 'Conversão', 'Mais']);
   const barra = await pg.locator('#abas').boundingBox();
   assert.ok(barra.y + barra.height >= 840 && Math.min(...await pg.$$eval('#abas a, #abas .mais-abas', (xs) => xs.filter((x) => x.offsetParent).map((x) => x.getBoundingClientRect().height))) >= 44, 'fixa embaixo, 44 px');
+  assert.ok(await pg.$eval('#abas .mais-abas', (x) => x.getBoundingClientRect().width) >= 44, '"Mais" da largura dos vizinhos');
   await pg.click('#abas .mais-abas');
   assert.ok((await visiveis()).includes('Saúde do site'));
   await pg.click('#abas a:text-is("Audiência")'); await pg.waitForTimeout(150);
