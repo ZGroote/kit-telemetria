@@ -2285,5 +2285,49 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   assert.match(await d.textContent('.comp-saida'), /Taxa de conversão.*p\.p\./s);
   await d.close();
 }
+// 21) RM-05: comparar sites: um pedido de campanhas e um de visitas por site, moedas separadas, motivo no lugar do número,
+//     critérios de contato diferentes avisados, e a moeda do site aberto não muda
+{
+  const t = await abrir(), { pg } = t, pedidos = [];
+  const pronto = { estado: 'completa', metas: true, desde: '2026-01-01' };
+  const base = (extra) => ({ periodo: { desde: '2026-11-01', ate: '2026-11-30' }, moeda: 'BRL', contatos_configurados: true, contatos_metas: ['WhatsApp'], cobertura: pronto, campanhas: [{ id: 1, nome: 'A', contatos: 40, investimento: 800, cobertura_investimento: { estado: 'completa' } }],
+    total: { visitas: 100, contatos: 40, investimento: 800, custo_por_contato: 20, cobertura_investimento: { estado: 'completa' } }, total_sem_campanha: { visitas: 50, contatos: 10 }, ...extra });
+  const SITES = { 'meu-site': base({}), outro: base({ moeda: 'USD', contatos_metas: ['<b>Form</b>'], total: { contatos: 5, investimento: 70, custo_por_contato: null, cobertura_investimento: { estado: 'parcial', dias_verificados: 7, dias_previstos: 30 } } }), quebrado: null };
+  await pg.route(API + '**', (r) => {
+    const q = Object.fromEntries(new URL(r.request().url()).searchParams);
+    const json = (b, status = 200) => r.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(b) });
+    if (r.request().method() !== 'GET') return r.fallback();
+    if (!q.projeto) return json(Object.keys(SITES).map((id) => ({ id, nome: 'Site ' + id, sessoes: 1 })));
+    if (q.campanhas) { pedidos.push(q); return SITES[q.projeto] ? json(SITES[q.projeto]) : json({ erro: 'falha ao consultar campanhas' }, 500); }
+    if (q.desde) { pedidos.push(q); return json({ resumo: { sessoes: q.projeto === 'outro' ? 20 : 1000 } }); }
+    return r.fallback();
+  });
+  await entrar(pg); await aba(pg, 'Comparar');
+  pedidos.length = 0;
+  await pg.click('button:text-is("Comparar os 3 sites")'); await pg.waitForSelector('.moedas');
+  assert.deepEqual(pedidos.filter((q) => q.campanhas).map((q) => q.projeto).sort(), ['outro', 'quebrado'], 'o site aberto já estava consultado');
+  const visitas = pedidos.filter((q) => !q.campanhas);
+  assert.equal(visitas.length, 2); assert.ok(visitas.every((q) => Date.parse(q.ate) - Date.parse(q.desde) === 30 * 864e5 && q.mapa === '0'), 'visitas nos mesmos dias do gasto');
+  const sec = (nome) => pg.locator('section', { has: pg.locator('h2', { hasText: nome }) });
+  const cel = async (nome) => (await sec(nome).locator('tbody td').allTextContents()).map((x) => x.replace(/\s+/g, ' ').trim());
+  assert.deepEqual(await cel('Sites em BRL'), ['Site meu-site', '1.000', '50', '5% (50 de 1.000)', 'R$ 800,00', 'R$ 20,00', 'WhatsApp']);
+  assert.deepEqual(await cel('Sites em USD'), ['Site outro', '20', '15', '~75% (15 de 20)', 'US$ 70,00 gasto conferido em 7 de 30 dias', '— gasto conferido em 7 de 30 dias', '<b>Form</b>']);
+  assert.match(await pg.textContent('.criterios'), /metas diferentes como contato/);
+  assert.match(await pg.locator('.comp-saida [role=alert]').textContent(), /Não consegui consultar: Site quebrado \(falha ao consultar campanhas\)/);
+  assert.equal(await pg.evaluate(() => MOEDA), 'BRL', 'a moeda do outro site não vaza para o site aberto');
+  const [arq] = await Promise.all([pg.waitForEvent('download'), sec('Sites em USD').getByText('Exportar CSV').click()]);
+  assert.match(readFileSync(await arq.path(), 'utf8'), /^\uFEFFSites · 01\/11\/2026 a 30\/11\/2026 · moeda USD · gerado em/);
+  await pg.setViewportSize({ width: 320, height: 700 });
+  assert.ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth), '320 px sem rolagem lateral da página');
+  await pg.click('button.link:text-is("Site outro")'); await pg.waitForTimeout(300);
+  assert.equal(await pg.inputValue('#projeto'), 'outro', 'o nome abre o site');
+  await t.c.close();
+  // chave de um site só: não há o que comparar
+  const um = await abrir();
+  await um.pg.route(API + '**', (r) => new URL(r.request().url()).searchParams.get('projeto') ? r.fallback() : r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '[{"id":"meu-site","nome":"Meu site","sessoes":9}]' }));
+  await entrar(um.pg); await aba(um.pg, 'Comparar');
+  assert.ok(!(await titulos(um.pg)).includes('Comparar sites'));
+  await um.c.close();
+}
 await navegador.close();
 console.log('ok — painel confere');

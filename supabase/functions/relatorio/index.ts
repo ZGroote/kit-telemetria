@@ -230,7 +230,11 @@ Deno.serve(async (req) => {
       if (ea) console.error('anuncios_estado:', ea.message);
       anuncios = anunciosEstado(projeto, ea ? null : e);
     }
-    return json({ periodo, moeda: t.moeda ?? 'BRL', ...montado, anuncios });
+    // quais metas contam como contato: comparar sites (RM-05) sem isso compararia critérios diferentes. Falha aqui não derruba a tabela
+    const { data: regra, error: er } = await db.from('projetos').select('atribuicao').eq('id', projeto).maybeSingle();
+    if (er) console.error('atribuicao:', er.message);
+    const metas = regra?.atribuicao?.conversoes;
+    return json({ periodo, moeda: t.moeda ?? 'BRL', ...montado, contatos_metas: er ? null : Array.isArray(metas) ? metas : [], anuncios });
   }
 
   // ---- teste do webhook de alertas (Configurações → Alertas → Enviar teste) ----

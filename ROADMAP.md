@@ -22,7 +22,6 @@ Estes ficam de fora de propósito. Pedido para incluir será recusado, mesmo com
 ## Planejado
 
 - **Guia de instalação em vídeo** (e com prints no manual), do script no site ao primeiro link de campanha.
-- **Comparar vários sites lado a lado** (visitas, contatos e custo por contato por projeto), para agências.
 - **Teste com volume grande** (milhões de eventos) para medir o tempo do relatório e achar onde falta índice.
 
 ## Como pedir

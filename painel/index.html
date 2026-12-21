@@ -547,6 +547,26 @@ function ladoComparar(rel, desde, ate, hoje) {
     lcp: { v: N(v.lcp_p75_ms), n: am('lcp') }, inp: { v: N(v.inp_p75_ms), n: am('inp') }, cls: { v: N(v.cls_p75), n: am('cls') },
     erros: { v: mede('erros', (rel.erros || []).reduce((t, e) => t + (N(e.vezes) || 0), 0)) } } };
 }
+// ---- Comparar sites: uma linha por site, da resposta de campanhas (contatos, gasto e o que falta) e das visitas ----
+// Número que não dá para comparar vira null com o motivo escrito, nunca zero.
+function linhaSite(camp, visitas) {
+  const c = camp.cobertura || {}, t = camp.total || {}, sem = camp.total_sem_campanha, ci = t.cobertura_investimento || {};
+  const semContatos = c.estado === 'desligada' ? T('origem das visitas desligada', 'visit sources turned off')
+    : camp.contatos_configurados === false ? T('nenhuma meta conta como contato', 'no goal counts as a contact')
+    : c.metas === false ? T('coleta de metas desligada', 'goal tracking is off')
+    : c.metas_completa === false ? (c.metas_desde ? T(`contatos medidos só desde ${diaBR(c.metas_desde)}`, `contacts measured only since ${diaBR(c.metas_desde)}`) : T('contatos não medidos no período', 'contacts not measured in this period'))
+    : c.estado !== 'completa' ? (c.desde ? T(`origem das visitas guardada só desde ${diaBR(c.desde)}`, `visit sources stored only since ${diaBR(c.desde)}`) : T('origem das visitas incompleta', 'incomplete visit sources'))
+    : t.contatos == null || sem?.contatos == null ? T('sem dado', 'no data') : '';
+  const gasto = ['parcial', 'pendente'].includes(ci.estado) ? T(`gasto conferido em ${num(ci.dias_verificados, 0)} de ${num(ci.dias_previstos, 0)} dias`, `spend checked on ${num(ci.dias_verificados, 0)} of ${num(ci.dias_previstos, 0)} days`)
+    : ci.estado === 'desconhecida' ? T('gasto sem conferência', 'spend not checked') : '';
+  const custo = semContatos ? null : N(t.custo_por_contato), nenhuma = !(camp.campanhas || []).length;
+  return { visitas: N(visitas), contatos: semContatos ? null : N(t.contatos) + N(sem.contatos), semContatos,
+    investimento: nenhuma ? null : N(t.investimento), gasto: nenhuma ? T('nenhuma campanha cadastrada', 'no campaign registered') : gasto,
+    custo, incerto: custo != null && N(t.contatos) < 30,
+    semCusto: custo != null ? '' : semContatos || (nenhuma ? T('nenhuma campanha cadastrada', 'no campaign registered') : (t.campanhas_em_conflito || []).length ? T('duas campanhas com a mesma utm_campaign', 'two campaigns share the same utm_campaign')
+      : gasto || (N(t.campanhas_sem_investimento) > 0 ? T('campanha sem investimento lançado', 'campaign with no spend entered') : N(t.contatos) === 0 ? T('nenhum contato vindo de campanha', 'no contacts from campaigns') : T('sem dado', 'no data'))),
+    moeda: camp.moeda || 'BRL', metas: Array.isArray(camp.contatos_metas) ? [...camp.contatos_metas].sort() : null };
+}
 // tipo: soma (contagem; com durações diferentes compara a média por dia), media (tempo, velocidade) ou taxa (pontos
 // percentuais). base = o mínimo de observações para dizer que subiu ou caiu. sentido: 1 subiu, -1 caiu, 0 sem conclusão.
 function diferencaComparar(tipo, a, b, diasA, diasB, base) {
@@ -572,7 +592,8 @@ const seg = (v) => { v = N(v); return v == null ? '—' : v < 60 ? `${Math.round
 const ms = (v) => { v = N(v); return v == null ? '—' : v >= 1000 ? num(v / 1000) + ' s' : Math.round(v) + ' ms'; };
 const diaBR = (d) => { if (EN) { const [a, m, dia] = String(d).split('-'); return `${m}/${dia}/${a}`; } return String(d).split('-').reverse().join('/'); };
 const dataIso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const moeda = (v) => N(v) == null ? '—' : new Intl.NumberFormat(LOC, { style: 'currency', currency: MOEDA }).format(N(v));
+const moedaEm = (v, cod) => N(v) == null ? '—' : new Intl.NumberFormat(LOC, { style: 'currency', currency: cod }).format(N(v));
+const moeda = (v) => moedaEm(v, MOEDA);
 const faixa = (v, bom, ruim) => { v = N(v); return v == null ? '' : v <= bom ? 'bom' : v <= ruim ? 'med' : 'ruim'; };
 
 function marcasEixo(max, n = 5) {
@@ -1194,11 +1215,13 @@ async function pedir(qs, opcoes = {}) {
   // GET de campanhas: a Essencial (pontos de atenção) e a aba Campanhas usam a mesma resposta; carregar() e salvar limpam
   if (qs.includes('campanhas=1') && !opcoes.method) {
     if (!cacheCampanhas.has(qs)) cacheCampanhas.set(qs, pedirRede(qs, opcoes).catch((e) => { cacheCampanhas.delete(qs); throw e; }));
-    return cacheCampanhas.get(qs).then((d) => { MOEDA = d?.moeda || 'BRL'; return semProvaDoGasto(structuredClone(d)); });
+    return cacheCampanhas.get(qs).then((d) => { if (doSiteAberto(qs)) MOEDA = d?.moeda || 'BRL'; return semProvaDoGasto(structuredClone(d)); });
   }
   return pedirRede(qs, opcoes);
 }
 const cacheCampanhas = new Map();
+// MOEDA é a do site aberto: a resposta de outro site (Comparar sites) não pode trocá-la
+const doSiteAberto = (qs) => new URLSearchParams(qs).get('projeto') === $('projeto').value;
 // Mesmo endereço que a aba Campanhas pede: período personalizado em datas puras (dias de São Paulo).
 function qsCampanhas(projeto, per) {
   if ($('dias').value === 'p') {
@@ -1220,7 +1243,7 @@ async function pedirRede(qs, opcoes) {
   }
   CHAVE_TIPO = r.headers.get('x-chave-tipo') || CHAVE_TIPO;
   const d = await r.json();
-  if (qs.includes('campanhas=1')) MOEDA = d?.moeda || 'BRL';
+  if (qs.includes('campanhas=1') && doSiteAberto(qs)) MOEDA = d?.moeda || 'BRL';
   if (qs.includes('atribuicao=1')) MOEDA = d?.atribuicao?.receita?.moeda || d?.receita?.moeda || MOEDA;
   return d;
 }
@@ -1535,8 +1558,56 @@ function telaComparar(projeto, vale) {
       // 364 dias = 52 semanas: a segunda-feira de A cai numa segunda-feira de B
       h('button', { type: 'button', disabled: DEMO, onclick: mudarB(() => [somarDias(A.desde, -364), somarDias(A.ate, -364)]) }, T('B = um ano antes (mesmos dias da semana)', 'B = one year earlier (same weekdays)'))));
   if (comparacao.rodou) rodar();
-  return [bloco(T('Comparar períodos', 'Compare periods'), T('Esta aba usa os dois períodos abaixo, não o do topo. Cada lado pode ter os seus filtros: dá para comparar duas épocas, ou dois segmentos na mesma época. Investimento e receita ficam na aba Campanhas.',
-    'This tab uses the two periods below, not the one at the top. Each side can have its own filters: compare two time ranges, or two segments over the same range. Spend and revenue stay on the Campaigns tab.'), form), saida];
+  return [bloco(T('Comparar períodos', 'Compare periods'), T('Usa os dois períodos abaixo, não o do topo. Cada lado pode ter os seus filtros: dá para comparar duas épocas, ou dois segmentos na mesma época. Investimento e receita ficam na aba Campanhas.',
+    'Uses the two periods below, not the one at the top. Each side can have its own filters: compare two time ranges, or two segments over the same range. Spend and revenue stay on the Campaigns tab.'), form), saida];
+}
+// ---- Comparar sites (RM-05): só os que a chave abre, cada um consultado à parte; nada é somado nem cruzado ----
+function telaSites(per, vale) {
+  const sites = [...$('projeto').options].map((o) => ({ id: o.value, nome: o.textContent.replace(/ \([\d.,]+\)$/, '') }));
+  if (sites.length < 2) return '';
+  const saida = h('div', { className: 'comp-saida' });
+  const botao = h('button', { type: 'button', onclick: async () => {
+    botao.disabled = true;
+    const fila = [...sites], linhas = [], falhas = [];
+    const andamento = h('p', { className: 'vazio', role: 'status' });
+    const contar = () => { andamento.textContent = T(`Consultando os sites… ${linhas.length + falhas.length} de ${sites.length}`, `Checking the sites… ${linhas.length + falhas.length} of ${sites.length}`); };
+    contar(); saida.replaceChildren(andamento);
+    // 3 sites por vez: cada um pede campanhas (contatos e gasto) e o relatório (visitas) dos mesmos dias
+    const trabalhar = async () => { for (let s; vale() && (s = fila.shift());) {
+      try {
+        const camp = await pedir(qsCampanhas(s.id, per)), p = camp.periodo;
+        const rel = await pedirRelatorio(`?projeto=${encodeURIComponent(s.id)}&${p?.desde && p?.ate ? intervaloQs(p.desde, p.ate) : per}`);
+        linhas.push({ ...s, periodo: p, ...linhaSite(camp, rel.resumo?.sessoes) });
+      } catch (e) { if (e.message === 'chave') return; falhas.push(`${s.nome} (${e.message})`); }
+      contar();
+    } };
+    await Promise.all([trabalhar(), trabalhar(), trabalhar()]);
+    botao.disabled = false;
+    if (!vale()) return;
+    saida.replaceChildren(...resultadoSites(linhas, falhas)); anunciar(T('Comparação dos sites pronta.', 'Site comparison ready.'));
+  } }, T(`Comparar os ${sites.length} sites`, `Compare all ${sites.length} sites`));
+  return h('div', { className: 'comp-saida' }, bloco(T('Comparar sites', 'Compare sites'), T('Visitas, contatos e custo por contato de cada site que a sua chave abre, no período do topo, sem contar hoje (o gasto de hoje só chega amanhã). Vale o site inteiro: os filtros não entram. Cada site conta os seus visitantes, sem cruzar com os outros.',
+    'Visits, contacts, and cost per contact for each site your key can open, over the period at the top, excluding today (today\'s spend only arrives tomorrow). It covers the whole site: filters do not apply. Each site counts its own visitors, never matched across sites.'), botao), saida);
+}
+function resultadoSites(linhas, falhas) {
+  linhas.sort((a, b) => (b.visitas ?? -1) - (a.visitas ?? -1));
+  const p = linhas.find((l) => l.periodo?.desde)?.periodo, moedas = [...new Set(linhas.map((l) => l.moeda))].sort();
+  const quando = p ? T(`${diaBR(p.desde)} a ${diaBR(p.ate)}`, `${diaBR(p.desde)} to ${diaBR(p.ate)}`) : '';
+  const comContatos = linhas.filter((l) => l.contatos != null && l.metas), criterios = new Set(comContatos.map((l) => JSON.stringify(l.metas)));
+  const cel = (txt, nota) => nota ? h('span', null, txt + ' ', h('small', { className: 'camp-meta' }, nota)) : txt;
+  const abrir = (l) => h('button', { type: 'button', className: 'link', title: T('Abrir este site', 'Open this site'), onclick: () => { $('projeto').value = l.id; $('projeto').onchange(); } }, l.nome);
+  const tabelas = moedas.map((m) => { const t = tabela(linhas.filter((l) => l.moeda === m), [[T('Site', 'Site'), abrir, 0, (l) => l.nome],
+    [T('Visitas', 'Visits'), (l) => num(l.visitas, 0), 1, (l) => l.visitas],
+    [T('Contatos', 'Contacts'), (l) => cel(num(l.contatos, 0), l.semContatos), 1, (l) => l.contatos],
+    [T('Contatos por visita', 'Contacts per visit'), (l) => l.contatos == null ? '—' : pct(l.contatos, l.visitas), 1, (l) => l.contatos == null ? null : razao(l.contatos, l.visitas)],
+    [T('Investimento', 'Spend'), (l) => cel(moedaEm(l.investimento, m), l.gasto), 1, (l) => l.investimento],
+    [T('Custo por contato de campanha', 'Cost per campaign contact'), (l) => cel((l.incerto ? '~' : '') + moedaEm(l.custo, m), l.semCusto), 1, (l) => l.custo],
+    [T('Conta como contato', 'Counts as a contact'), (l) => !l.metas ? T('não informado (servidor anterior)', 'not reported (older server)') : l.metas.join(', ') || '—']]);
+    if (t._csv) t._cabeca = [T('Sites', 'Sites'), quando, T(`moeda ${m}`, `currency ${m}`), geradoEm()].filter(Boolean).join(' · ');
+    return bloco(moedas.length > 1 ? T(`Sites em ${m}`, `Sites in ${m}`) : T('Sites lado a lado', 'Sites side by side'), T(`${quando}, dias de São Paulo em todos os sites. "~" = menos de 30 contatos ou visitas na base.`, `${quando}, São Paulo days for every site. "~" = fewer than 30 contacts or visits behind it.`), t); });
+  return [falhas.length > 0 && h('p', { className: 'ruim', role: 'alert' }, T('Não consegui consultar: ', 'Could not check: ') + falhas.join('; ') + '.'),
+    criterios.size > 1 && h('p', { className: 'aviso criterios', role: 'note' }, T('Os sites contam metas diferentes como contato (última coluna): contatos e custo não medem a mesma coisa em todos.', 'The sites count different goals as contacts (last column), so contacts and cost do not measure the same thing everywhere.')),
+    moedas.length > 1 && h('p', { className: 'aviso moedas', role: 'note' }, T('Moedas diferentes ficam em tabelas separadas, sem soma nem conversão.', 'Different currencies are kept in separate tables, with no totals or conversion.')), ...(linhas.length ? tabelas : [])].filter(Boolean);
 }
 function resultadoComparar(lados, rel, hoje) {
   const [a, b] = lados.map((l, i) => ladoComparar(rel[i], l.desde, l.ate, hoje)), porDia = a.dias !== b.dias;
@@ -2166,7 +2237,7 @@ async function carregar() {
     mapa: () => [
       bloco(T('Mapa de calor', 'Heatmap'), T('Onde as pessoas clicam (inclusive fora de botões). Mais vermelho = mais cliques. Role o mapa para ver a página toda. O fundo é a página como está hoje: se ela mudou, os pontos podem não bater; se o fundo não rolar junto, atualize o telemetria.js do site.', 'Where people click, including outside buttons. Redder areas have more clicks. Scroll the map to see the full page. The background shows the current page; if it changed, the points may no longer line up. If the background does not scroll with the map, update the site telemetry.js.'),
         mapaSobDemanda())],
-    comparar: () => telaComparar(projeto, () => n === seq)
+    comparar: () => [...telaComparar(projeto, () => n === seq), telaSites(per, () => n === seq)]
   };
   // mapa de calor: vem no relatório (servidor anterior ou demonstração) ou é pedido agora, uma vez por carregamento;
   // a resposta de um carregamento antigo (outra página, período ou filtro) é descartada
@@ -2762,7 +2833,9 @@ const MANUAL = [
     ['Escolha dois períodos quaisquer (até 400 dias cada) e clique em Comparar. Cada lado tem os seus filtros: os do topo, todo o site ou um segmento salvo. Com o mesmo período nos dois lados, a comparação é entre segmentos.',
       'Pick any two periods (up to 400 days each) and click Compare. Each side has its own filters: the top ones, the whole site, or a saved segment. With the same period on both sides, you compare segments.'],
     ['Acima da tabela, cada lado mostra a duração, os filtros usados e o que está incompleto (hoje, ou dias sem dado no começo). Com durações diferentes, as contagens são comparadas pela média por dia. "Base pequena" quer dizer menos de 30 visitas ou medições: não dá para concluir que subiu ou caiu.',
-      'Above the table, each side shows its length, the filters used, and what is incomplete (today, or days without data at the start). With different lengths, counts are compared by daily average. "Small base" means fewer than 30 visits or measurements: not enough to conclude it went up or down.']]],
+      'Above the table, each side shows its length, the filters used, and what is incomplete (today, or days without data at the start). With different lengths, counts are compared by daily average. "Small base" means fewer than 30 visits or measurements: not enough to conclude it went up or down.'],
+    ['Comparar sites aparece quando a chave abre mais de um site: visitas, contatos e custo por contato de cada um, com o que falta escrito no lugar do número (gasto não conferido, contatos não medidos). O custo usa só os contatos que vieram de campanha. Moedas diferentes ficam em tabelas separadas, e a última coluna diz o que cada site conta como contato.',
+      'Compare sites appears when the key opens more than one site: visits, contacts, and cost per contact for each, with whatever is missing written in place of the number (spend not checked, contacts not measured). The cost uses only contacts that came from campaigns. Different currencies stay in separate tables, and the last column says what each site counts as a contact.']]],
   ['origem', ['Aba Audiência', 'Audience tab'], [
     ['De onde vêm as visitas: visitas por dia, todas as fontes e meios, campanhas (links com utm_campaign), páginas de entrada, aparelhos, e fuso e idioma (dão a região aproximada, sem IP).',
       'Where visits come from: visits by day, every source and medium, campaigns (links with utm_campaign), landing pages, devices, and time zone and language (an approximate region, without IP).'],

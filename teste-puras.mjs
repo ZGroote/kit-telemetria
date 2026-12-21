@@ -14,7 +14,7 @@ for (const proibido of [/\bdocument\b/, /\bwindow\b/, /\blocalStorage\b/, /\bses
 
 const nomes = ['usarIdioma', 'escolherIdioma', 'T', 'apiDe', 'N', 'num', 'pct', 'pctCurto', 'razao', 'seg', 'ms', 'diaBR', 'dataIso', 'moeda',
   'faixa', 'marcasEixo', 'diaLocal', 'somarDias', 'semProvaDoGasto', 'semOrigemInverte', 'qrMatriz', 'lerCsv', 'lerValor', 'negociosDaPlanilha',
-  'intervaloQs', 'diasNoIntervalo', 'ladoComparar', 'diferencaComparar'];
+  'intervaloQs', 'diasNoIntervalo', 'ladoComparar', 'diferencaComparar', 'linhaSite', 'moedaEm'];
 // o que vem do vm tem outro Array/Object: compara pelo conteúdo
 const igual = (a, b, m) => assert.deepEqual(JSON.parse(JSON.stringify(a)), b, m);
 const ctx = vm.createContext({ TextEncoder });
@@ -156,6 +156,23 @@ assert.equal(dif('taxa', { v: 3, n: 500 }, { v: 2, n: 500 }, 30, 10).texto, '▲
 assert.equal(dif('taxa', { v: 3, n: 500 }, { v: 2, n: 29 }, 30, 30).texto, 'base pequena');
 assert.equal(dif('media', la.valores.lcp, { v: 3000, n: 400 }, 30, 30).texto, 'base pequena', 'base do LCP = medições do LCP');
 igual(dif('media', { v: 2000, n: 400 }, { v: 4000, n: 400 }, 30, 30), { texto: '▼ 50%', sentido: -1, valor: -50 });
+
+// comparar sites (RM-05): o que falta vira null com o motivo, nunca zero
+const site = (extra = {}, tot = {}) => ({ moeda: 'USD', contatos_configurados: true, contatos_metas: ['whatsapp', 'form'], campanhas: [{}], cobertura: { estado: 'completa', metas: true, ...extra.cobertura },
+  total: { contatos: 40, investimento: 800, custo_por_contato: 20, campanhas_sem_investimento: 0, cobertura_investimento: { estado: 'completa' }, ...tot }, total_sem_campanha: { contatos: 10 }, ...extra.topo });
+const s1 = P.linhaSite(site(), 1000);
+igual([s1.visitas, s1.contatos, s1.investimento, s1.custo, s1.incerto, s1.semCusto, s1.moeda], [1000, 50, 800, 20, false, '', 'USD']);
+igual(s1.metas, ['form', 'whatsapp'], 'em ordem, para comparar critérios');
+const s2 = P.linhaSite(site({}, { custo_por_contato: null, cobertura_investimento: { estado: 'parcial', dias_verificados: 7, dias_previstos: 30 } }), 1000);
+igual([s2.custo, s2.semCusto, s2.gasto, s2.contatos], [null, 'gasto conferido em 7 de 30 dias', 'gasto conferido em 7 de 30 dias', 50]);
+const s3 = P.linhaSite(site({ cobertura: { estado: 'parcial', desde: '2026-12-10' } }), 1000);
+igual([s3.contatos, s3.semContatos, s3.semCusto, s3.custo], [null, 'origem das visitas guardada só desde 10/12/2026', 'origem das visitas guardada só desde 10/12/2026', null]);
+assert.match(P.linhaSite({ cobertura: { estado: 'desligada' }, campanhas: [], total: { investimento: 0 }, total_sem_campanha: null }, 5).semContatos, /desligada/);
+const s4 = P.linhaSite(site({ topo: { campanhas: [], contatos_metas: undefined } }, { contatos: 0, investimento: 0, custo_por_contato: null }), 5);
+igual([s4.contatos, s4.investimento, s4.semCusto, s4.metas], [10, null, 'nenhuma campanha cadastrada', null], 'sem campanha: investimento não é zero; servidor anterior: critério desconhecido');
+assert.equal(P.linhaSite(site({}, { contatos: 4 }), 5).incerto, true);
+assert.match(P.linhaSite(site({}, { custo_por_contato: null, campanhas_em_conflito: [1, 2] }), 5).semCusto, /mesma utm_campaign/);
+assert.match(P.moedaEm(10, 'USD'), /US\$/);
 
 // QR code: versão cresce com o texto e a matriz é quadrada (a leitura é conferida no teste-painel, com o jsqr)
 const q1 = P.qrMatriz('https://exemplo.com.br/'), q2 = P.qrMatriz('https://exemplo.com.br/?' + 'x'.repeat(300));
