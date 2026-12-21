@@ -677,7 +677,10 @@ for (const largura of [390, 1280]) {
   const funilSec = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Funil$/ }) });
   // FUN-02..04: com o funil medido em sequência, o destaque é o menor avanço, com denominador e recorte
   assert.deepEqual(await funilSec.locator('.cards .card span').allTextContents(), ['Menor avanço entre passos', 'Fizeram todos os passos na ordem', 'No último passo']);
-  assert.match(await funilSec.locator('.cards').textContent(), /18,1%Menor avanço entre passosiniciou o pagamento → comprou \(112 de 620\)104Fizeram todos os passos na ordem1,2% das 8\.970 visitas.*118 de 8\.970 visitas, em qualquer ordem/);
+  // o total de visitas da demonstração muda com o dia (30 dias até hoje): vem do próprio relatório
+  const V = REL.resumo.sessoes, Vtxt = V.toLocaleString('pt-BR'), pctTodos = (100 * 104 / V).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(await funilSec.locator('.cards').textContent(), new RegExp(`18,1%Menor avanço entre passosiniciou o pagamento → comprou \\(112 de 620\\)104Fizeram todos os passos na ordem${esc(pctTodos)}% das ${esc(Vtxt)} visitas.*118 de ${esc(Vtxt)} visitas, em qualquer ordem`));
   assert.equal(await funilSec.locator('.cv-passo').count(), 5);
   assert.equal(await funilSec.locator('.cv-perda.cv-pior').count(), 1);
   const piorTxt = await funilSec.locator('.cv-perda.cv-pior').textContent();
