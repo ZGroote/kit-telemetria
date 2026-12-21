@@ -985,6 +985,13 @@ for (const t of tabelas) for (const ip of ['1.1.1.1', '2.2.2.2', '3.3.3.3', '4.4
   await db.exec(`update projetos set config = config || '{"x":1}' where id = 'teste'`);
   assert.notDeepEqual(await impressao(db), original, 'mudar uma configuração muda a impressão');
   await db.exec(`update projetos set config = config - 'x' where id = 'teste'`);
+  // auditoria O03: trocar o caminho das visitas (mesma contagem) muda a impressão; desfazer volta igual
+  const caminhos = (await db.query(`select id, caminho from eventos where tipo = 'view' order by id limit 50`)).rows;
+  await db.exec(`update eventos set caminho = '/alterado' where id in (${caminhos.map((r) => r.id).join(',')})`);
+  const alterada = await impressao(db);
+  assert.deepEqual(alterada.filter((l) => !original.includes(l)).map((l) => l.split(' ').slice(0, 2).join(' ')), ['conteudo eventos'], 'só o conteúdo dos eventos mudou');
+  for (const r of caminhos) await db.query('update eventos set caminho = $1 where id = $2', [r.caminho, r.id]);
+  assert.deepEqual(await impressao(db), original);
   // RM-01: esvaziar.sql (antes de receber os dados de outra instalação) recusa banco com dados e esvazia o recém-instalado
   const esvaziar = readFileSync(new URL('./servidor/esvaziar.sql', import.meta.url), 'utf8');
   await assert.rejects(copia.exec(esvaziar), /já tem dados \(tabela /);

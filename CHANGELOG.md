@@ -55,6 +55,7 @@ Sem etiqueta: nada a fazer em quem já usa (documentação, exemplos, testes).
 - [JS: `painel/index.html`] Meu painel mostra a definição de cada indicador (também em cartão renomeado) e avisa que os painéis ficam só no navegador.
 
 ### Corrigido
+- [servidor] `conferir.sql` compara também o conteúdo de cada tabela (uma soma dos resumos das linhas, sem mostrar nenhum valor). Antes, trocar o caminho de 50 visitas passava, porque a contagem era a mesma (auditoria de 20/12, O03).
 - [migração] Chave da campanha igual no painel e no banco também com espaços especiais (o espaço que não quebra, o fino e outros). Antes "a b" com um deles virava "a-b" num lado e "a b" no outro, e a utm não achava a campanha (auditoria de 20/12, D02).
 - [JS: `sdk/telemetria.js`] Quem sai da página antes de a configuração chegar (conexão lenta) não perde mais a meta e o tempo dela: na saída continua indo só a abertura de página, e o resto fica na aba e sai na página seguinte da mesma visita, já filtrado pela configuração. Fechar a aba descarta. A busca da configuração cortada pela própria saída também não vale mais como falha do servidor (auditoria de 20/12, S09).
 - [JS: `sdk/telemetria.js`] Dois projetos no mesmo site não dividem mais a visita, o código do visitante nem o consentimento: as chaves no navegador levam o projeto e o servidor. O consentimento e o código guardados pelo script anterior passam para o projeto na primeira leitura, então quem já consentiu continua reconhecido (auditoria de 20/12, S07).
