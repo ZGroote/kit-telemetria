@@ -75,7 +75,8 @@ const antigo = P.semProvaDoGasto({ campanhas: [{ retorno: 3, custo_por_ganho: 10
 assert.equal(antigo.campanhas[0].retorno, null);
 assert.equal(antigo.campanhas[0].investimento, 100, 'o investimento continua');
 assert.equal(antigo.total.cobertura_investimento.estado, 'desconhecida');
-const novo = { campanhas: [{ retorno: 3 }], total: { retorno: 3, cobertura_investimento: { estado: 'completa' } } };
+const conferido = { estado: 'completa' };
+const novo = { campanhas: [{ retorno: 3, cobertura_investimento: conferido }], total: { retorno: 3, cobertura_investimento: conferido } };
 assert.equal(P.semProvaDoGasto(novo).campanhas[0].retorno, 3);
 
 // manchete do maior retorno (auditoria R02): a venda sem origem que, somada à segunda, passa a primeira inverte a ordem

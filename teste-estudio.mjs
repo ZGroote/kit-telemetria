@@ -339,8 +339,9 @@ try{
   const roas=await pagina();let cobGasto='parcial';
   await roas.route('https://teste.supabase.co/**',async route=>{
     const q=new URL(route.request().url()).searchParams,ok=cobGasto==='completa';
-    const camp={...rel.campanhas_roi,total:{...rel.campanhas_roi.total,investimento:700,retorno:4.29,custo_por_ganho:23.33,
-      cobertura_investimento:cobGasto&&{estado:cobGasto,dias_previstos:30,dias_verificados:ok?30:7,dias_pendentes:ok?0:23,campanhas_pendentes:ok?[]:[1]}}};
+    const cobertura=cobGasto&&{estado:cobGasto,dias_previstos:30,dias_verificados:ok?30:7,dias_pendentes:ok?0:23,campanhas_pendentes:ok?[]:[1]};
+    const camp={...rel.campanhas_roi,campanhas:[{...rel.campanhas_roi.campanhas[0],cobertura_investimento:cobertura}],
+      total:{...rel.campanhas_roi.total,investimento:700,retorno:4.29,custo_por_ganho:23.33,cobertura_investimento:cobertura}};
     const dados=!q.has('projeto')?[{id:'cliente',nome:'Projeto A',sessoes:13}]:q.has('campanhas')?camp:{...rel,resumo:{...rel.resumo,sessoes:13}};
     await route.fulfill({headers:{'access-control-allow-origin':'*'},json:dados});
   });

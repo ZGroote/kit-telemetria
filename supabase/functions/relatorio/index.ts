@@ -13,7 +13,7 @@
 //                                                  versão corrige negócio da API)
 //   GET  /relatorio?projeto=meu-site&negocios=1                -> últimos 200 negócios (só a chave do relatório)
 import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
-import { contasDoProjeto, importarAnuncios } from '../_shared/anuncios.ts';
+import { contasDoProjeto, importarAnuncios, LANCADO_POR } from '../_shared/anuncios.ts';
 import { tabelaCampanhas } from '../_shared/campanhas.ts';
 import { contasConversao, hashes, repassar } from '../_shared/conversoes.ts';
 import { ORIGEM_VALIDA, cortarHoje, datasPeriodoCampanhas, enviarAlertas, erroEmIngles, lerConfig, lerNegocio, lerUtmCampanha, lerVisita, texto, urlValida, validarAtribuicao } from '../_shared/regras.ts';
@@ -260,7 +260,8 @@ Deno.serve(async (req) => {
     if (req.method === 'GET') {
       const [{ data: projeto, error: ep }, { data: campanhas, error: ec }, { data: investimentos, error: ei }, { data: base, error: eb }] = await Promise.all([
         db.from('projetos').select('atribuicao, guardar_atribuicao_dias, moeda').eq('id', id).maybeSingle(),
-        db.from('campanhas').select('*').eq('projeto', id), db.from('investimentos').select('*').eq('projeto', id),
+        db.from('campanhas').select('*').eq('projeto', id),
+        db.from('investimentos').select('id, campanha, inicio, fim, valor, lancado_por, lancado_em, substituido_por, motivo').eq('projeto', id),
         db.from('negocios_estado').select('recebido_em, completo_desde, completo_ate').eq('projeto', id).maybeSingle(),
       ]);
       const { data: anuncio, error: ea } = await db.from('anuncios_estado').select('tentativa, resultado').eq('projeto', id).maybeSingle();
@@ -379,8 +380,10 @@ Deno.serve(async (req) => {
       if (typeof i.valor !== 'number' || !Number.isFinite(i.valor) || i.valor < 0 || Math.round(i.valor * 100) / 100 >= 1e12) return json({ erro: 'investimento: valor deve ser um número de 0 a 999.999.999.999,99 (arredondado a centavos)' }, 400);
       if (typeof i.chave !== 'string' || !i.chave.trim() || i.chave.length > 100) return json({ erro: 'investimento: chave obrigatória (até 100 caracteres), a mesma ao reenviar' }, 400);
       if (typeof i.lancado_por !== 'string' || !i.lancado_por.trim() || (i.substitui != null && (!inteiro(i.substitui) || typeof i.motivo !== 'string' || !i.motivo.trim()))) return json({ erro: 'investimento: informe lancado_por e, numa correção, substitui e motivo' }, 400);
+      const autor = texto(i.lancado_por.trim(), 80);
+      if (Object.values(LANCADO_POR).includes(autor)) return json({ erro: 'investimento: informe lancado_por e, numa correção, substitui e motivo' }, 400);
       // moeda (opcional): a que o operador viu; se mudou antes do lançamento, é recusado em vez de gravar na outra
-      const { data, error } = await db.rpc('investimento_lancar_em', { p_moeda: i.moeda ?? null, p_projeto: id, p_campanha: i.campanha, p_inicio: i.inicio, p_fim: i.fim, p_valor: i.valor, p_lancado_por: texto(i.lancado_por.trim(), 80), p_substitui: i.substitui ?? null, p_motivo: i.motivo ? texto(i.motivo.trim(), 200) : null, p_chave: i.chave });
+      const { data, error } = await db.rpc('investimento_lancar_em', { p_moeda: i.moeda ?? null, p_projeto: id, p_campanha: i.campanha, p_inicio: i.inicio, p_fim: i.fim, p_valor: i.valor, p_lancado_por: autor, p_substitui: i.substitui ?? null, p_motivo: i.motivo ? texto(i.motivo.trim(), 200) : null, p_chave: i.chave });
       if (error) {
         if (/moeda mudou/i.test(error.message)) return json({ erro: 'a moeda do projeto mudou: recarregue o painel e confira o valor' }, 409);
         if (/chave ja usada/i.test(error.message)) return json({ erro: 'esta chave já foi usada num lançamento diferente; para um lançamento novo, gere outra chave' }, 409);

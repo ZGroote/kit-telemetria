@@ -602,18 +602,20 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   // com erro não impede a Meta
   const rpcs = [];
   const dbFalso = { rpc: async (f, a) => { rpcs.push([f, a]);
+    if (f === 'investimento_importar') return { data: a.p_lancamentos.length, error: null };
     if (f === 'anuncios_dados') return { data: { moeda: 'BRL', campanhas: [{ id: 1, utm_campaign: 'Black Friday' }], lancamentos: [{ id: 9, campanha: 1, inicio: '2026-12-05', fim: '2026-12-05', valor: '1.00', lancado_por: A.LANCADO_POR.meta }] } };
     return { data: {}, error: null }; } };
   urls.length = 0;
   const fTudo = async (url, op) => url.includes('graph.facebook') ? fMeta(url, op) : new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 });
   const res = await A.importarAnuncios(dbFalso, 'loja', '2026-12-12', env({ META_ANUNCIOS: 'loja:act_22:EAAbc', GOOGLE_ANUNCIOS: 'loja:1234567890', ...google }), fTudo);
-  const lancou = rpcs.filter(([f]) => f === 'investimento_lancar_em').map(([, a]) => [a.p_inicio, a.p_valor, a.p_substitui, a.p_lancado_por]);
-  assert.deepEqual(lancou, [['2026-12-05', 12.3, 9, A.LANCADO_POR.meta], ['2026-12-06', 1, null, A.LANCADO_POR.meta]], 'corrige o dia 5 (1 → 12,30) e lança o 6');
+  const [importacao] = rpcs.filter(([f]) => f === 'investimento_importar').map(([, a]) => a);
+  const { p_lancamentos: lancou, ...janela } = importacao;
+  assert.deepEqual(lancou.map((x) => [x.dia, x.valor, x.substitui]), [['2026-12-05', 12.3, 9], ['2026-12-06', 1, null]], 'corrige o dia 5 (1 → 12,30) e lança o 6');
   assert.deepEqual(res.meta, { desde: '2026-12-05', campanhas: 1, lancados: 2, sem_par: [], dias_com_manual: [], ambiguos: [], sem_vinculo: [], vinculados: 1 });
   assert.deepEqual(rpcs.filter(([f]) => f === 'anuncio_vincular').map(([, a]) => [a.p_conta, a.p_externo, a.p_campanha, a.p_origem]), [['act_22', '9', 1, 'nome']],
     'achou pelo nome: guarda o vínculo pelo ID da conta e da campanha');
-  const conf = rpcs.filter(([f]) => f === 'investimento_conferir').map(([, a]) => a);
-  assert.deepEqual(conf, [{ p_projeto: 'loja', p_fonte: 'meta', p_lancado_por: A.LANCADO_POR.meta, p_desde: '2026-12-05', p_ate: '2026-12-11', p_campanhas: [1] }],
+  assert.equal(rpcs.filter(([f]) => f === 'investimento_importar').length, 1);
+  assert.deepEqual(janela, { p_projeto: 'loja', p_fonte: 'meta', p_conta: 'act_22', p_moeda: 'BRL', p_desde: '2026-12-05', p_ate: '2026-12-11', p_campanhas: [1] },
     'a Meta, que veio inteira, confere a janela; o Google, com erro, não');
   assert.match(res.google.erro, /Google \(login\): 400 invalid_grant/);
   assert.equal(res.google.credencial, true, 'invalid_grant = trocar a credencial, não esperar');
@@ -689,7 +691,7 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   const nova = banco(true), antiga = banco(false);
   const [a, b] = [await tabelaCampanhas(nova, 'p', '2026-12-01', '2026-12-01'), await tabelaCampanhas(antiga, 'p', '2026-12-01', '2026-12-01')];
   assert.deepEqual(nova.chamadas, ['campanhas_com_cobertura'], 'uma leitura só');
-  assert.deepEqual(antiga.chamadas, ['campanhas_com_cobertura', 'investimento_cobertura', 'campanhas_tabela'], 'banco antigo: cobertura antes da tabela');
+  assert.deepEqual(antiga.chamadas, ['campanhas_com_cobertura', 'investimento_cobertura_periodo', 'campanhas_tabela'], 'fallback: cobertura integral antes da tabela');
   assert.deepEqual(a.m, b.m, 'o mesmo resultado pelos dois caminhos');
   assert.equal(a.m.campanhas[0].cobertura_investimento.estado, 'completa');
 }

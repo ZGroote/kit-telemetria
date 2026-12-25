@@ -18,8 +18,8 @@ export async function tabelaCampanhas(db: Banco, projeto: string, desde: string,
     // confere; então o dia que a cobertura já dá como conferido tem o valor gravado antes, e a tabela lida em seguida
     // só pode estar igual ou mais nova. Na ordem inversa, gasto novo aparecia conferido com o valor antigo.
     // dias de gasto conferidos: sem eles, retorno fica null e o alerta de retorno baixo, indeterminado
-    const r = await db.rpc('investimento_cobertura', { p_projeto: projeto, p_desde: desde, p_ate: ate });
-    if (r.error) console.error('investimento_cobertura:', r.error.message);
+    const r = await db.rpc('investimento_cobertura_periodo', { p_projeto: projeto, p_desde: desde, p_ate: ate, p_integral: true });
+    if (r.error) console.error('investimento_cobertura_periodo:', r.error.message);
     else cob = r.data;
     const { data, error } = await db.rpc('campanhas_tabela', { p_projeto: projeto, p_desde: desde, p_ate: ate, p_visao: visao, p_toque: toque });
     if (error) throw error;

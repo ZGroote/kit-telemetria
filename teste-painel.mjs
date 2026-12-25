@@ -1446,7 +1446,7 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   });
   await t.pg.click('#atualizar'); await t.pg.waitForTimeout(250);
   assert.match(await sec.locator('.aviso.gasto-incompleto').textContent(),
-    /Gasto conferido em 7 de 30 dias.*retorno, custo por negócio ganho e custo por contato não aparecem.*Anúncio parcial \(08\/11\/2026, 09\/11\/2026, 10\/11\/2026 e mais 20\).*lance R\$\s0,00/);
+    /Gasto conferido em 7 de 30 dias.*retorno, custo por negócio ganho e custo por contato não aparecem.*Anúncio parcial \(08\/11\/2026, 09\/11\/2026, 10\/11\/2026, 11\/11\/2026 e mais 19\).*lance R\$\s0,00/);
   assert.match(await sec.locator('table.camp-tab tbody tr').nth(0).locator('td').nth(1).textContent(), /700,00.*7 de 30 dias conferidos/);
   assert.match(await sec.locator('.camp-resumo').textContent(), /observado: faltam 23 dias conferir.*gasto não conferido/);
 
@@ -2166,6 +2166,59 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   assert.deepEqual(visiveis, ['Campanha', 'Investimento', 'Retorno por R$ 1']);
   await t.c.close();
 
+  // DEV-020 F1: o navegador recebe o retrato de um servidor que contou apenas a vigência de 7 dias.
+  const curto = { estado: 'completa', dias_previstos: 7, dias_verificados: 7, dias_pendentes: 0 };
+  const valoresF1 = { investimento: 700, receita: 3000, fechamentos: 30, abertos: 0, retorno: 4.29, cobertura_investimento: curto };
+  const ficticio = base();
+  t = await abrir();
+  t.definirCampanhas({ ...ficticio, periodo: { desde: '2026-11-01', ate: '2026-11-30' },
+    campanhas: [{ ...ficticio.campanhas[0], ...valoresF1, nome: 'Fictício F1', inicio: '2026-11-24' }],
+    total: { ...ficticio.total, ...valoresF1 } });
+  await entrar(t.pg); await aba(t.pg, 'Campanhas');
+  sec = t.pg.locator('section.campanhas-roi');
+  const cartao = await sec.locator('.camp-resumo .card', { hasText: 'Retorno (ROAS)' }).textContent();
+  assert.doesNotMatch(cartao, /4,29/, 'R$ 3.000 ÷ R$ 700 de apenas 7 dias não sustenta o ROAS de 30 dias');
+  assert.match(cartao, /Sem cobertura/);
+  assert.doesNotMatch(await sec.textContent(), /4,29/);
+  const falta = await sec.locator('.gasto-incompleto').textContent();
+  assert.match(falta, /7 de 30 dias/);
+  assert.deepEqual(falta.match(/\d{2}\/11\/2026/g), Array.from({ length: 23 }, (_, i) => `${String(i + 1).padStart(2, '0')}/11/2026`));
+  await t.c.close();
+}
+// F1 Correção 1 O1: período longo, com dados fictícios.
+{
+  const t = await abrir();
+  const s = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10));
+  const k = { estado: 'pendente', dias_previstos: 40, dias_verificados: 0, dias_pendentes: 40, pendentes: s };
+  const campanha = { id: 1, nome: 'Fictício O1', canal: 'social', inicio: s[0], cobertura_investimento: k };
+  t.definirCampanhas({ periodo: { desde: s[0], ate: s.at(-1) }, campanhas: [campanha], total: { cobertura_investimento: k } });
+  await entrar(t.pg); await aba(t.pg, 'Campanhas');
+  const aviso = await t.pg.locator('.gasto-incompleto').textContent();
+  assert.equal(aviso.match(/\d{2}\/\d{2}\/2026/g).length, 31, 'O1: máximo de 31 datas');
+  assert.match(aviso, /31\/10\/2026 e mais 9/);
+  await t.c.close();
+}
+// F1 Correção 1 A2: conflito e pendência têm avisos próprios e dividem o teto de datas.
+{
+  const t = await abrir();
+  const s = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(2026, 9, 1 + i)).toISOString().slice(0, 10));
+  const k = { estado: 'conflito', dias_previstos: 40, dias_verificados: 0, dias_pendentes: 40,
+    conflitos: s.slice(0, 20), pendentes: s.slice(20) };
+  const valores = { investimento: 2000, receita: 1000, retorno: 0.5, fechamentos: 30, cobertura_investimento: k };
+  t.definirCampanhas({ periodo: { desde: s[0], ate: s.at(-1) },
+    negocios: { configurado: true, recebido_em: '2026-11-10T18:00:00Z', completo: true },
+    campanhas: [{ id: 1, nome: 'Fictício A2', canal: 'social', inicio: s[0], ...valores }], total: valores });
+  await entrar(t.pg); await aba(t.pg, 'Campanhas');
+  const sec = t.pg.locator('section.campanhas-roi');
+  assert.match(await sec.locator('.camp-resumo .card', { hasText: 'Retorno (ROAS)' }).textContent(), /Conflito de investimento/);
+  assert.doesNotMatch(await sec.textContent(), /0,50/);
+  const conflito = await sec.locator('.gasto-conflito').textContent();
+  const falta = await sec.locator('.gasto-incompleto').textContent();
+  assert.match(conflito, /Fictício A2 \(01\/10\/2026.*20\/10\/2026\)/);
+  assert.doesNotMatch(conflito, /21\/10\/2026/);
+  assert.match(falta, /Fictício A2 \(21\/10\/2026.*31\/10\/2026 e mais 9\)/);
+  assert.equal((conflito + falta).match(/\d{2}\/\d{2}\/2026/g).length, 31);
+  await t.c.close();
 }
 // Aba Campanhas: campanha em conflito de identidade avisa e não mostra retorno
 

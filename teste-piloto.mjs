@@ -13,25 +13,34 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import vm from 'node:vm';
+import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { datasPeriodoCampanhas } from './supabase/functions/_shared/regras.ts';
 import { importarAnuncios, LANCADO_POR } from './supabase/functions/_shared/anuncios.ts';
 import { alertasDeCampanha, tabelaCampanhas } from './supabase/functions/_shared/campanhas.ts';
 
-const db = new PGlite();
-await db.exec('create role anon; create role authenticated;');
 const PASTA = new URL('./supabase/migrations/', import.meta.url);
-for (const f of readdirSync(PASTA).filter((f) => f.endsWith('.sql')).sort()) await db.exec(readFileSync(new URL(f, PASTA), 'utf8'));
+const diaria = '20270101000000_investimento_diario.sql';
+const migracoes = readdirSync(PASTA).filter((f) => f.endsWith('.sql')).sort();
+const migrar = (db, f) => db.exec(readFileSync(new URL(f, PASTA), 'utf8'));
+const novoBanco = async (legado = false) => {
+  const db = new PGlite();
+  await db.exec('create role anon; create role authenticated;');
+  for (const f of migracoes) if (!legado || f < diaria) await migrar(db, f);
+  return db;
+};
+const db = await novoBanco();
 const um = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 // o banco como as funções o veem (supabase-js / servidor/supabase-pg.ts): rpc(função, argumentos nomeados)
-const banco = { rpc: async (f, a = {}) => {
+const rpcBanco = (db) => ({ rpc: async (f, a = {}) => {
   try {
     const ks = Object.keys(a), val = (v) => v != null && typeof v === 'object' && !(Array.isArray(v) && v.every((x) => typeof x === 'number')) ? JSON.stringify(v) : v;
     const r = await db.query(`select * from public.${f}(${ks.map((k, i) => `${k} => $${i + 1}`).join(', ')})`, ks.map((k) => val(a[k])));
     const cols = r.fields.map((x) => x.name);
     return { data: cols.length === 1 && cols[0] === f ? (r.rows[0]?.[f] ?? null) : r.rows, error: null };
   } catch (error) { return { data: null, error }; }
-} };
+} });
+const banco = rpcBanco(db);
 
 const hoje = datasPeriodoCampanhas(null, null, '1').ate;   // dia de hoje no fuso do relatório, como a coleta calcula
 const dia = (n) => new Date(Date.parse(`${hoje}T12:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
@@ -168,3 +177,153 @@ await importarAnuncios(banco, P, hoje, env, semNatal);
 assert.equal((await relatorio()).total.investimento, 630, 'o dia 1 do Natal perdeu os R$ 50 que a Meta não informa mais');
 
 console.log(`ok — piloto ensaiado: Meta fora, de volta e corrigida (${urls} consultas), dia zerado, negócio repetido, retorno, alerta, API antiga e anúncio religado`);
+
+// DEV-020 F1: cenário fictício. A safra de 30 dias atribui negócios anteriores ao início cadastrado.
+{
+  const projeto = 'ficticio-f1';
+  await db.query('insert into projetos (id, nome, guardar_atribuicao_dias, atribuicao) select $1, $1, guardar_atribuicao_dias, atribuicao from projetos where id = $2', [projeto, P]);
+  await db.query("update projetos set atribuicao_desde = now() - interval '60 days' where id = $1", [projeto]);
+  const campanha = (await um("select campanha_salvar($1, null, 'social', 'Fictício F1', 'ficticio-f1', null, $2::date, null) x", [projeto, dia(7)])).x.id;
+  const gastoReal = Array.from({ length: 30 }, (_, i) => ({ date_start: dia(30 - i), spend: '100.00',
+    campaign_id: '999', campaign_name: projeto, account_currency: 'BRL' }));
+  const importarF1 = () => importarAnuncios(banco, projeto, hoje, (k) => k === 'META_ANUNCIOS' ? `${projeto}:act_2:FICTICIO` : undefined,
+    async (url) => {
+      const { since, until } = JSON.parse(new URL(url).searchParams.get('time_range'));
+      assert.deepEqual([since, until], [dia(7), dia(1)]);
+      return Response.json({ data: gastoReal.filter((g) => g.date_start >= since && g.date_start <= until) });
+    });
+  assert.equal((await importarF1()).meta.lancados, 7);
+  for (const { date_start: data } of gastoReal) {
+    const codigo = `ficticio-${data}`;
+    await db.query(`insert into eventos (projeto, sessao, pv, tipo, caminho, dados, criado)
+      values ($1, $2, $2, 'view', '/', '{"fonte":"instagram","meio":"social","campanha":"ficticio-f1","entrada":1}', ($3::date + time '15:00') at time zone 'America/Sao_Paulo')`, [projeto, codigo, data]);
+    await um('select negocio_salvar($1, $2::jsonb, $3) x', [projeto,
+      JSON.stringify({ ...n1, id: codigo, receita: 100, codigos: [{ codigo, data }] }), 'api']);
+  }
+  assert.equal((await banco.rpc('negocios_completo_salvar', { p_projeto: projeto, p_desde: dia(30), p_ate: hoje })).error, null);
+  const ler = async () => (await tabelaCampanhas(banco, projeto, dia(30), dia(1))).m;
+  const parcial = await ler();
+  assert.deepEqual([parcial.total.receita, parcial.total.investimento], [3000, 700]);
+  assert.equal(parcial.total.receita / gastoReal.reduce((s, g) => s + Number(g.spend), 0), 1);
+  assert.equal(parcial.total.retorno, null, '30 dias, R$ 3.000 de receita e R$ 700 de gasto observado: ROAS sem cobertura');
+  assert.deepEqual(linha(parcial, campanha).cobertura_investimento.pendentes, gastoReal.slice(0, 23).map((g) => g.date_start));
+
+  const digitar = (c, inicio, fim, valor, chave) => um('select investimento_lancar_em($1,$2,$3,$4,$5,$6,$7,null,null,$8) x',
+    ['BRL', projeto, c, inicio, fim, valor, 'Equipe fictícia', chave]);
+  await digitar(campanha, dia(30), dia(8), 2300, 'ficticio-23');
+  const completo = await ler();
+  assert.deepEqual([completo.total.investimento, completo.total.retorno, completo.total.cobertura_investimento.dias_verificados], [3000, 1, 30]);
+
+  assert.equal((await banco.rpc('anuncio_vincular', { p_projeto: projeto, p_plataforma: 'meta', p_conta: 'act_3', p_externo: '999',
+    p_nome: projeto, p_campanha: campanha, p_origem: 'nome', p_por: 'fictício' })).error, null);
+  assert.equal((await ler()).total.cobertura_investimento.dias_pendentes, 7, 'a primeira conta Meta não cobre a segunda');
+  const importarOutras = () => importarAnuncios(banco, projeto, hoje, (k) => ({
+    META_ANUNCIOS: `${projeto}:act_3:FICTICIO`, GOOGLE_ANUNCIOS: `${projeto}:123456`,
+    GOOGLE_ADS_DEV_TOKEN: 'FICTICIO', GOOGLE_ADS_CLIENT_ID: 'FICTICIO',
+    GOOGLE_ADS_CLIENT_SECRET: 'FICTICIO', GOOGLE_ADS_REFRESH_TOKEN: 'FICTICIO',
+  })[k], async (url) => {
+    const host = new URL(url).hostname;
+    if (host === 'graph.facebook.com') return Response.json({ data: [{ ...gastoReal.at(-1), spend: '0.02' }] });
+    if (host === 'oauth2.googleapis.com') return Response.json({ access_token: 'FICTICIO' });
+    assert.equal(host, 'googleads.googleapis.com');
+    return Response.json({ results: [{ campaign: { id: '999', name: projeto }, segments: { date: dia(1) },
+      metrics: { costMicros: '10000' }, customer: { currencyCode: 'BRL' } }] });
+  });
+  let outras = await importarOutras();
+  assert.deepEqual([outras.meta.lancados, outras.google.lancados], [1, 1]);
+  outras = await importarOutras();
+  assert.deepEqual([outras.meta.lancados, outras.google.lancados], [0, 0], 'reimportar as mesmas contas mantém os totais');
+  assert.equal((await ler()).total.investimento, 3000.03);
+
+  const outra = (await um("select campanha_salvar($1, null, 'offline', 'Fictícia digitada', null, null, $2::date, null) x", [projeto, dia(3)])).x.id;
+  await digitar(outra, dia(3), dia(1), 100, 'ficticio-rateio');
+  const dias = async (desde, ate) => (await db.query('select *, dia::text dia_iso, centavos::int cents from investimento_dias($1,$2,$3) order by dia',
+    [projeto, desde, ate])).rows;
+  const particoes = await dias(dia(3), dia(1));
+  const painel = (await tabelaCampanhas(banco, projeto, dia(3), dia(1))).m;
+  const esperado = Math.round(painel.total.investimento * 100);
+  assert.equal(esperado, 40003);
+  for (const dimensao of ['plataforma', 'conta', 'campanha', 'dia']) {
+    const grupos = new Map();
+    for (const x of particoes) grupos.set(x[dimensao], (grupos.get(x[dimensao]) ?? 0) + x.cents);
+    assert.equal([...grupos.values()].reduce((a, b) => a + b, 0), esperado, dimensao);
+  }
+  assert.deepEqual(particoes.filter((x) => x.campanha === outra).map((x) => [x.origem, x.cents]),
+    [['digitado', 3333], ['digitado', 3333], ['digitado', 3334]]);
+  assert.deepEqual(particoes.filter((x) => x.dia_iso === dia(1) && x.origem === 'importado')
+    .map((x) => [x.plataforma, x.conta, x.cents]).sort(), [['google', '123456', 1], ['meta', 'act_2', 10000], ['meta', 'act_3', 2]]);
+  assert.ok(particoes.some((x) => x.dia_iso === dia(2) && x.conta === '123456' && x.origem === 'importado' && x.cents === 0));
+  assert.equal((await dias(dia(1), dia(1))).find((x) => x.campanha === outra).cents, 3334, 'o centavo segue o dia mesmo isolado');
+  console.log('ok — F1 fictício: 23 datas pendentes, ROAS 1,00 com cobertura, Meta e Google por conta e rateio exato');
+}
+
+// Correção 1: casos 5 (banco atualizado) e 3 (duas origens vigentes) da revisão.
+async function prepararCorrecao(db, projeto) {
+  const q = (sql, p = []) => db.query(sql, p);
+  await q(`insert into projetos (id, nome, guardar_atribuicao_dias, atribuicao_desde, atribuicao)
+    values ($1, $1, 400, now() - interval '60 days', $2)`, [projeto,
+    JSON.stringify({ receita: { tipo: 'bruta', unidade: 'venda', base: 'valor da venda' }, estagios: ['lead', 'fechado', 'perdido'] })]);
+  await q("update projetos set atribuicao_desde = now() - interval '60 days' where id = $1", [projeto]);
+  const campanha = (await q("select campanha_salvar($1, null, 'social', $1, $1, null, $2::date, null) x", [projeto, dia(10)])).rows[0].x.id;
+  const serie = Array.from({ length: 10 }, (_, i) => ({ date_start: dia(10 - i), spend: '100.00',
+    campaign_id: '99', campaign_name: projeto, account_currency: 'BRL' }));
+  const banco = rpcBanco(db);
+  for (const { date_start: data } of serie) {
+    const codigo = `ficticio-${data}`;
+    await q(`insert into eventos (projeto, sessao, pv, tipo, caminho, dados, criado)
+      values ($1, $2, $2, 'view', '/', $3, ($4::date + time '12:00') at time zone 'America/Sao_Paulo')`,
+    [projeto, codigo, JSON.stringify({ fonte: 'instagram', meio: 'social', campanha: projeto, entrada: 1 }), data]);
+    await q('select negocio_salvar($1, $2::jsonb, $3)', [projeto,
+      JSON.stringify({ ...n1, id: codigo, data, receita: 100, codigos: [{ codigo, data }] }), 'api']);
+  }
+  assert.equal((await banco.rpc('negocios_completo_salvar', { p_projeto: projeto, p_desde: dia(10), p_ate: hoje })).error, null);
+  return { campanha, q, serie, banco, ler: async () => (await tabelaCampanhas(banco, projeto, dia(10), dia(1))).m,
+    importar: (conta) => importarAnuncios(banco, projeto, hoje, (k) => k === 'META_ANUNCIOS' ? `${projeto}:${conta}:FICTICIO` : undefined,
+      async (url) => {
+        const { since, until } = JSON.parse(new URL(url).searchParams.get('time_range'));
+        return Response.json({ data: serie.filter((x) => x.date_start >= since && x.date_start <= until) });
+      }) };
+}
+
+await test('F1 A1: conferência legada sobrevive à primeira importação com conta', async () => {
+  const antigo = await novoBanco(true);
+  try {
+    const cenarios = [];
+    for (const multipla of [false, true]) {
+      const projeto = multipla ? 'ficticio-a1-multi' : 'ficticio-a1-unica';
+      const c = await prepararCorrecao(antigo, projeto);
+      for (const { date_start: data } of c.serie) await c.q(
+        'select investimento_lancar_em($1,$2,$3,$4,$4,100,$5,null,null,$6)', ['BRL', projeto, c.campanha, data, LANCADO_POR.meta, data]);
+      await c.q('select investimento_conferir($1,$2,$3,$4,$5,$6)', [projeto, 'meta', LANCADO_POR.meta, dia(10), dia(1), [c.campanha]]);
+      if (multipla) await c.q("select anuncio_vincular($1,'meta','act_8','98','Fictício',$2,'nome','Fictício')", [projeto, c.campanha]);
+      cenarios.push({ projeto, c, multipla });
+    }
+    await migrar(antigo, diaria);
+    for (const { projeto, c, multipla } of cenarios) {
+      const r = await c.importar('act_9');
+      const m = await c.ler(), k = m.campanhas[0].cobertura_investimento;
+      assert.deepEqual([r.meta.erro, r.meta.desde, r.meta.lancados, m.total.investimento, m.total.retorno, k.estado, k.pendentes],
+        [undefined, dia(7), multipla ? 0 : 7, 1000, 1, 'completa', []], projeto);
+      const particao = await c.q('select conta, conta_nao_identificada, centavos::int c from investimento_dias($1,$2,$2)', [projeto, dia(10)]);
+      assert.deepEqual(particao.rows, [{ conta: multipla ? null : 'act_9', conta_nao_identificada: multipla, c: 10000 }]);
+      assert.deepEqual(k.conta_nao_identificada ?? [], multipla ? c.serie.map((x) => x.date_start) : []);
+    }
+  } finally {
+    await antigo.close();
+  }
+});
+
+await test('F1 A2: duas origens vigentes suspendem o ROAS e preservam os valores', async () => {
+  const projeto = 'ficticio-a2';
+  const c = await prepararCorrecao(db, projeto);
+  assert.equal((await c.importar('act_9')).meta.lancados, 10);
+  assert.equal((await c.ler()).total.retorno, 1);
+  await c.q('select investimento_lancar_em($1,$2,$3,$4,$5,1000,$6,null,null,$7)',
+    ['BRL', projeto, c.campanha, dia(10), dia(1), 'Equipe fictícia', 'ficticio-mix']);
+  const m = await c.ler(), k = m.campanhas[0].cobertura_investimento, datas = c.serie.map((x) => x.date_start);
+  assert.deepEqual([m.total.investimento, m.total.retorno, m.total.cobertura_investimento.estado], [2000, null, 'conflito']);
+  assert.deepEqual([k.estado, k.dias_verificados, k.pendentes, k.conflitos], ['conflito', 0, [], datas]);
+  assert.deepEqual(m.total.cobertura_investimento.conflitos, datas);
+  assert.deepEqual((await c.q('select origem, sum(centavos)::int c from investimento_dias($1,$2,$3) group by origem order by origem',
+    [projeto, dia(10), dia(1)])).rows, [{ origem: 'digitado', c: 100000 }, { origem: 'importado', c: 100000 }]);
+});

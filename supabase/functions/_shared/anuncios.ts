@@ -15,7 +15,7 @@ export type Plataforma = 'meta' | 'google';
 export type Gasto = { plataforma: Plataforma; conta: string; id: string; nome: string; dia: string; valor: number; moeda: string };
 export type Vinculo = { plataforma: Plataforma; conta: string; externo: string; campanha: number };
 export type CampanhaKit = { id: number; utm_campaign: string | null; inicio?: string };
-export type Lancamento = { id: number; campanha: number; inicio: string; fim: string; valor: number; lancado_por: string };
+export type Lancamento = { id: number; campanha: number; inicio: string; fim: string; valor: number; lancado_por: string; conta?: string | null };
 export type Contas = { meta?: { conta: string; token: string }; google?: { cliente: string } };
 
 export const META_VERSAO = 'v27.0';
@@ -105,7 +105,7 @@ export async function gastoGoogle(cliente: string, env: (k: string) => string | 
 // (substitui), com motivo. Dia com lançamento manual da mesma campanha: não lança (contaria duas vezes) e avisa.
 type Pendente = { conta: string; id: string; nome: string; valor: number; candidatos?: number[] };
 export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas: CampanhaKit[], lancamentos: Lancamento[], moeda: string,
-  vinculos: Vinculo[] = [], apelidos: { chave: string; campanha: number }[] = [], janela: { desde: string; ate: string } | null = null) {
+  vinculos: Vinculo[] = [], apelidos: { chave: string; campanha: number }[] = [], janela: { desde: string; ate: string } | null = null, conta?: string) {
   const outra = gastos.find((g) => g.moeda && g.moeda !== moeda);
   if (outra) return { lancar: [], sem_par: [], manuais: [], casadas: [], vincular: [], ambiguos: [], sem_vinculo: [], erro: `a conta de anúncios está em ${outra.moeda} e o projeto em ${moeda}` };
   const ligado = new Map(vinculos.filter((v) => v.plataforma === plataforma).map((v) => [`${v.conta}|${v.externo}`, Number(v.campanha)]));
@@ -129,11 +129,12 @@ export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas
     somas.set(k, Math.round(((somas.get(k) ?? 0) + g.valor) * 100) / 100);
   }
   const meu = LANCADO_POR[plataforma];
+  const destaConta = (l: Lancamento) => l.lancado_por === meu && (!conta || !l.conta || l.conta === conta);
   // lançamento automático desta plataforma, num dia buscado agora, que ela não informa mais (vínculo trocado, campanha
   // sem gasto): o valor certo é zero. Sem isto, religar levava o gasto para a nova e deixava a antiga com o mesmo valor
   // (dobrava o total, auditoria G05/G06); a plataforma só omite a linha, não manda zero (G03)
   if (janela) for (const l of lancamentos) {
-    if (l.lancado_por !== meu || l.inicio !== l.fim || l.inicio < janela.desde || l.inicio > janela.ate || !Number(l.valor)) continue;
+    if (!destaConta(l) || l.inicio !== l.fim || l.inicio < janela.desde || l.inicio > janela.ate || (!Number(l.valor) && l.conta)) continue;
     const k = `${l.campanha}|${l.inicio}`;
     if (!somas.has(k)) somas.set(k, 0);
   }
@@ -143,10 +144,11 @@ export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas
     const [cs, dia] = k.split('|'), campanha = Number(cs);
     const doDia = lancamentos.filter((l) => l.campanha === campanha && l.inicio <= dia && l.fim >= dia);
     if (doDia.some((l) => !Object.values(LANCADO_POR).includes(l.lancado_por))) { manuais.add(dia); continue; }
-    const antes = doDia.find((l) => l.lancado_por === meu && l.inicio === dia && l.fim === dia);
-    if (antes && Number(antes.valor) === valor) continue;
+    const antes = doDia.find((l) => destaConta(l) && l.inicio === dia && l.fim === dia);
+    if (antes && Number(antes.valor) === valor && (!conta || antes.conta === conta)) continue;
     if (!antes && valor === 0) continue;
-    lancar.push({ campanha, dia, valor, chave: `${plataforma}:${campanha}:${dia}:${valor.toFixed(2)}:${antes?.id ?? 0}`, substitui: antes?.id ?? null });
+    const fonte = conta ? `${plataforma}:${conta}` : plataforma;
+    lancar.push({ campanha, dia, valor, chave: `${fonte}:${campanha}:${dia}:${valor.toFixed(2)}:${antes?.id ?? 0}`, substitui: antes?.id ?? null });
   }
   lancar.sort((a, b) => a.dia.localeCompare(b.dia) || a.campanha - b.campanha);
   const pend = [...pendentes.values()].filter((p) => p.valor > 0 || p.candidatos).sort((a, b) => b.valor - a.valor || a.nome.localeCompare(b.nome));
@@ -173,12 +175,13 @@ export async function importarAnuncios(db: Banco, projeto: string, hoje: string,
   for (const plataforma of ['meta', 'google'] as const) {
     if (!contas[plataforma]) continue;
     try {
+      const conta = plataforma === 'meta' ? contas.meta!.conta : contas.google!.cliente;
       const { data: pend, error: ep } = await db.rpc('anuncios_pendente', { p_projeto: projeto, p_fonte: plataforma, p_lancado_por: LANCADO_POR[plataforma] });
       if (ep) throw ep;
       const { desde } = janelaAnuncios(hoje, pend, inicios[0] ?? null);
       const gastos = plataforma === 'meta' ? await gastoMeta(contas.meta!.conta, contas.meta!.token, desde, ate, buscar)
         : await gastoGoogle(contas.google!.cliente, env, desde, ate, buscar);
-      const plano = planoAnuncios(plataforma, gastos, campanhas, lancamentos, moeda, vinculos, apelidos, { desde, ate });
+      const plano = planoAnuncios(plataforma, gastos, campanhas, lancamentos, moeda, vinculos, apelidos, { desde, ate }, conta);
       if (plano.erro) { resultado[plataforma] = { erro: plano.erro }; continue; }
       // vínculo antes do lançamento: a próxima vez acha pelo ID, mesmo que o anúncio mude de nome
       for (const v of plano.vincular) {
@@ -186,17 +189,9 @@ export async function importarAnuncios(db: Banco, projeto: string, hoje: string,
           p_nome: v.nome, p_campanha: v.campanha, p_origem: 'nome', p_por: LANCADO_POR[plataforma] });
         if (error) throw error;
       }
-      let lancados = 0;
-      for (const x of plano.lancar) {
-        const { error } = await db.rpc('investimento_lancar_em', { p_moeda: moeda, p_projeto: projeto, p_campanha: x.campanha, p_inicio: x.dia, p_fim: x.dia,
-          p_valor: x.valor, p_lancado_por: LANCADO_POR[plataforma], p_substitui: x.substitui,
-          p_motivo: x.substitui ? `valor atualizado pelo ${plataforma === 'meta' ? 'Meta' : 'Google'} Ads` : null, p_chave: x.chave });
-        if (error) throw error;
-        lancados++;
-      }
-      // todas as páginas vieram e tudo foi lançado: a janela inteira fica conferida (dia sem gasto = zero comprovado)
-      const { error: ec } = await db.rpc('investimento_conferir', { p_projeto: projeto, p_fonte: plataforma, p_lancado_por: LANCADO_POR[plataforma],
-        p_desde: desde, p_ate: ate, p_campanhas: plano.casadas });
+      // A janela só é conferida junto com os lançamentos da conta, na mesma transação.
+      const { data: lancados, error: ec } = await db.rpc('investimento_importar', { p_projeto: projeto, p_fonte: plataforma, p_conta: conta, p_moeda: moeda,
+        p_desde: desde, p_ate: ate, p_campanhas: plano.casadas, p_lancamentos: plano.lancar });
       if (ec) throw ec;
       resultado[plataforma] = { desde, campanhas: new Set(gastos.map((g) => g.id)).size, lancados, sem_par: plano.sem_par.slice(0, 20), dias_com_manual: plano.manuais,
         // sem a conta: o ID dela não vai ao banco do resultado nem ao painel (ligar à mão usa a conta dos segredos)

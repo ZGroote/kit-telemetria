@@ -441,13 +441,16 @@ type InvestimentoCampanha = { campanha: number | string; valor: number | string;
 export type ConflitoCampanha = { chave: string; campanhas: (number | string)[]; visitas: number };
 // Dias de gasto conferidos por campanha (SQL investimento_cobertura): previstos = vigência no período até ontem
 export type CoberturaGasto = { campanha: number | string; previstos: number; verificados: number; pendentes?: string[] | null; anuncios?: boolean; conferido_em?: string | null;
-  fontes?: string[]; fontes_pendentes?: string[] };
-type EstadoGasto = 'completa' | 'parcial' | 'pendente' | 'sem_dias' | 'desconhecida';
+  fontes?: string[]; fontes_pendentes?: string[]; conflitos?: string[]; conta_nao_identificada?: string[] };
+type EstadoGasto = 'completa' | 'parcial' | 'pendente' | 'conflito' | 'sem_dias' | 'desconhecida';
 export function coberturaDoGasto(x: CoberturaGasto | undefined) {
-  if (!x) return { estado: 'desconhecida' as EstadoGasto, dias_previstos: null, dias_verificados: null, dias_pendentes: null, pendentes: [] as string[], origem: null };
+  if (!x) return { estado: 'desconhecida' as EstadoGasto, dias_previstos: null, dias_verificados: null, dias_pendentes: null,
+    pendentes: [] as string[], conflitos: [] as string[], conta_nao_identificada: [] as string[], origem: null };
   const previstos = Number(x.previstos) || 0, verificados = Math.min(previstos, Number(x.verificados) || 0);
-  const estado: EstadoGasto = previstos === 0 ? 'sem_dias' : verificados === previstos ? 'completa' : verificados ? 'parcial' : 'pendente';
+  const conflitos = x.conflitos ?? [];
+  const estado: EstadoGasto = conflitos.length ? 'conflito' : previstos === 0 ? 'sem_dias' : verificados === previstos ? 'completa' : verificados ? 'parcial' : 'pendente';
   return { estado, dias_previstos: previstos, dias_verificados: verificados, dias_pendentes: previstos - verificados, pendentes: x.pendentes ?? [],
+    conflitos, conta_nao_identificada: x.conta_nao_identificada ?? [],
     origem: x.anuncios ? 'anuncios' : 'lancamentos', ...(x.conferido_em ? { conferido_em: x.conferido_em } : {}),
     ...(x.fontes?.length ? { fontes: x.fontes, fontes_pendentes: x.fontes_pendentes ?? [] } : {}) };
 }
@@ -551,9 +554,11 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
   const cobs = linhas.map((x) => x.cobertura_investimento), gastoTodo = cobs.every(gastoConferido);
   const somaDias = (k: 'dias_previstos' | 'dias_verificados') => cobs.some((x) => x[k] == null) ? null : cobs.reduce((s, x) => s + (x[k] ?? 0), 0);
   const previstosTotal = somaDias('dias_previstos'), verificadosTotal = somaDias('dias_verificados');
-  const coberturaTotal = { estado: (cobs.some((x) => x.estado === 'desconhecida') ? 'desconhecida' : gastoTodo ? (previstosTotal ? 'completa' : 'sem_dias')
+  const conflitosGasto = cobs.flatMap((x) => x.conflitos);
+  const coberturaTotal = { estado: (conflitosGasto.length ? 'conflito' : cobs.some((x) => x.estado === 'desconhecida') ? 'desconhecida' : gastoTodo ? (previstosTotal ? 'completa' : 'sem_dias')
       : verificadosTotal ? 'parcial' : 'pendente') as EstadoGasto,
     dias_previstos: previstosTotal, dias_verificados: verificadosTotal, dias_pendentes: previstosTotal != null && verificadosTotal != null ? previstosTotal - verificadosTotal : null,
+    dias_conflito: conflitosGasto.length, conflitos: [...new Set(conflitosGasto)].sort(),
     campanhas_pendentes: linhas.filter((x) => !gastoConferido(x.cobertura_investimento)).map((x) => x.id) };
   const emConflito = linhas.filter((x) => x.identidade).map((x) => x.id);
   const invTotal = eficiencia && completa && semInvestimento === 0 && gastoTodo && !emConflito.length ? totalInvestimento : null;
