@@ -1,6 +1,7 @@
 // Testa as regras da coleta (origem, robôs, limpeza, máscara, configurações) sem servidor.
 // Uso: node teste-regras.mjs   (Node 23.6 ou mais novo, que lê TypeScript direto)
 import assert from 'node:assert/strict';
+import './teste-ordem-campanha.mjs';
 const R = await import(new URL('./supabase/functions/_shared/regras.ts', import.meta.url));
 // Cobertura do gasto nos testes antigos: sem dia previsto (sem_dias), o que mantém as contas de antes; os casos de cobertura passam a própria
 const montar = (cs, p, inv, cob = cs.map((c) => ({ campanha: c.id, previstos: 0, verificados: 0 }))) => R.montarCampanhas(cs, p, inv, cob);
@@ -547,14 +548,15 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   assert.equal(A.janelaAnuncios('2026-12-12', { ja: false, desde: null }, '2026-11-01').desde, '2026-11-01');
   assert.equal(A.janelaAnuncios('2026-12-12', { ja: false, desde: null }, '2026-01-01').desde, '2026-09-13', 'no máximo 90 dias');
 
-  const g = (nome, dia, valor, id = nome, moeda = 'BRL') => ({ plataforma: 'meta', id, nome, dia, valor, moeda });
+  const g = (nome, dia, valor, id = nome, moeda = 'BRL') => ({ plataforma: 'meta', conta: 'act_1', id, nome, dia, valor, moeda });
   const camps = [{ id: 1, utm_campaign: 'black-friday' }, { id: 2, utm_campaign: 'vitrine qr' }, { id: 3, utm_campaign: null }];
   const meu = A.LANCADO_POR.meta;
   const lanc = [{ id: 50, campanha: 1, inicio: '2026-12-06', fim: '2026-12-06', valor: 40, lancado_por: meu },
     { id: 51, campanha: 1, inicio: '2026-12-07', fim: '2026-12-07', valor: 30, lancado_por: meu },
     { id: 52, campanha: 2, inicio: '2026-12-01', fim: '2026-12-31', valor: 500, lancado_por: 'Ana' }];
+  const vinculosAnteriores = ['Black Friday', 'x2'].map((externo) => ({ plataforma: 'meta', conta: 'act_1', externo, campanha: 1 }));
   const plano = A.planoAnuncios('meta', [g('Black Friday', '2026-12-05', 10.5), g('BLACK_FRIDAY', '2026-12-05', 4.25, 'x2'), g('Black Friday', '2026-12-06', 40),
-    g('Black Friday', '2026-12-07', 35), g('Vitrine QR', '2026-12-07', 9), g('Remarketing Natal', '2026-12-07', 12), g('Pausada', '2026-12-07', 0)], camps, lanc, 'BRL');
+    g('Black Friday', '2026-12-07', 35), g('Vitrine QR', '2026-12-07', 9), g('Remarketing Natal', '2026-12-07', 12), g('Pausada', '2026-12-07', 0)], camps, lanc, 'BRL', vinculosAnteriores);
   assert.deepEqual(plano.lancar, [
     { campanha: 1, dia: '2026-12-05', valor: 14.75, chave: 'meta:1:2026-12-05:14.75:0', substitui: null },
     { campanha: 1, dia: '2026-12-07', valor: 35, chave: 'meta:1:2026-12-07:35.00:51', substitui: 51 }], 'soma por dia; igual não relança; diferente corrige');
@@ -602,6 +604,7 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   // com erro não impede a Meta
   const rpcs = [];
   const dbFalso = { rpc: async (f, a) => { rpcs.push([f, a]);
+    if (f === 'anuncio_vincular') return { data: { campanha: a.p_campanha }, error: null };
     if (f === 'investimento_importar') return { data: a.p_lancamentos.length, error: null };
     if (f === 'anuncios_dados') return { data: { moeda: 'BRL', campanhas: [{ id: 1, utm_campaign: 'Black Friday' }], lancamentos: [{ id: 9, campanha: 1, inicio: '2026-12-05', fim: '2026-12-05', valor: '1.00', lancado_por: A.LANCADO_POR.meta }] } };
     return { data: {}, error: null }; } };
@@ -615,9 +618,17 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   assert.deepEqual(rpcs.filter(([f]) => f === 'anuncio_vincular').map(([, a]) => [a.p_conta, a.p_externo, a.p_campanha, a.p_origem]), [['act_22', '9', 1, 'nome']],
     'achou pelo nome: guarda o vínculo pelo ID da conta e da campanha');
   assert.equal(rpcs.filter(([f]) => f === 'investimento_importar').length, 1);
-  assert.deepEqual(janela, { p_projeto: 'loja', p_fonte: 'meta', p_conta: 'act_22', p_moeda: 'BRL', p_desde: '2026-12-05', p_ate: '2026-12-11', p_campanhas: [1] },
+  assert.deepEqual(janela, { p_projeto: 'loja', p_fonte: 'meta', p_conta: 'act_22', p_moeda: 'BRL', p_desde: '2026-12-05', p_ate: '2026-12-11', p_campanhas: [1], p_pendencias: [] },
     'a Meta, que veio inteira, confere a janela; o Google, com erro, não');
   assert.match(res.google.erro, /Google \(login\): 400 invalid_grant/);
+
+  const concorrente = { rpc: (f, a) => f === 'anuncio_vincular'
+    ? Promise.resolve({ data: { campanha: 2 }, error: null }) : dbFalso.rpc(f, a) };
+  rpcs.length = 0;
+  urls.length = 0;
+  const disputa = await A.importarAnuncios(concorrente, 'loja', '2026-12-12', env({ META_ANUNCIOS: 'loja:act_22:EAAbc' }), fMeta);
+  assert.match(disputa.meta.erro, /vínculo da campanha mudou/);
+  assert.ok(!rpcs.some(([f]) => f === 'investimento_importar'), 'destino gravado por outra importação: não lança no destino antigo');
   assert.equal(res.google.credencial, true, 'invalid_grant = trocar a credencial, não esperar');
   // a plataforma ecoou o token na mensagem de erro: não vai ao banco nem ao painel
   rpcs.length = 0;
@@ -654,6 +665,50 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   const renomeado = A.planoAnuncios('meta', [g('Black Friday 2026 - Conversão', 100), g('Qualquer nome', 40, '55', 'act_2')], [bf, bf2, natal], [], 'BRL', vinc);
   assert.deepEqual([renomeado.lancar.map((x) => [x.campanha, x.valor]), renomeado.vincular, renomeado.ambiguos], [[[7, 100], [9, 40]], [], []]);
   assert.deepEqual(A.planoAnuncios('google', [{ ...g('Natal', 5), plataforma: 'google' }], [natal], [], 'BRL', vinc).vincular.length, 1, 'vínculo da Meta não vale para o Google');
+  // F2 fictício: um ID sem vínculo aparece com dois nomes exatos de UTMs distintas em dias diferentes.
+  const ficticias = [{ id: 81, utm_campaign: 'ficticia-a' }, { id: 82, utm_campaign: 'ficticia-b' }];
+  const linhasFicticias = [g('ficticia-a', 10, '81'), { ...g('ficticia-b', 20, '81'), dia: '2026-12-06' }];
+  const planoFicticio = (linhas) => A.planoAnuncios('meta', linhas, ficticias, [], 'BRL');
+  const conflitoFicticio = planoFicticio(linhasFicticias);
+  assert.deepEqual([conflitoFicticio.lancar, conflitoFicticio.vincular, conflitoFicticio.ambiguos.map(({ candidatos, valor }) => [candidatos, valor])],
+    [[], [], [[[81, 82], 30]]], 'F2: duas UTMs candidatas exigem revisão e preservam o gasto pendente');
+
+  // F2: identidade externa e resolverCampanha concordam com a UTM quando há um só destino.
+  const homonimas = [g('ficticia-a', 0.01, '91'), g('ficticia-a', 0.02, '92')];
+  const homonimasPlano = planoFicticio(homonimas);
+  assert.deepEqual([homonimasPlano.lancar, homonimasPlano.vincular, homonimasPlano.ambiguos.map((p) => [p.id, p.valor, p.candidatos])],
+    [[], [], [['92', 0.02, [81]], ['91', 0.01, [81]]]], 'F2: IDs distintos na mesma conta com o mesmo nome ficam separados e pendentes');
+  const salvo = [{ plataforma: 'meta', conta: 'act_1', externo: '91', campanha: 81 }];
+  const ocupado = A.planoAnuncios('meta', homonimas, ficticias, [], 'BRL', salvo);
+  assert.deepEqual([ocupado.lancar[0].valor, ocupado.vincular, ocupado.ambiguos[0].id], [0.01, [], '92']);
+
+  const entradas = [...linhasFicticias, ...homonimas, g('ficticia-b', 0.04, '90'), g('Fictícia B', 0.08, '90'),
+    g('ficticia-a', 0.16, '90', 'act_2'), { ...g('ficticia-b', 0.32, '90', 'act_2'), plataforma: 'google' },
+    g('ficticia-b', 0.64, 'ext|x', 'act_3'), g('ficticia-a', 1.28, 'x', 'act_3|ext'), g('sem UTM fictícia', 2.56, '93')];
+  const fontes = [['meta', 'act_1'], ['meta', 'act_2'], ['google', 'act_2'], ['meta', 'act_3'], ['meta', 'act_3|ext']];
+  const planosFicticios = (linhas, campanhas) => fontes.map(([plataforma, conta]) =>
+    A.planoAnuncios(plataforma, linhas, campanhas, [], 'BRL', [], [], null, conta));
+  const esperado = planosFicticios(entradas, ficticias);
+  assert.deepEqual(esperado.map((p) => p.lancar.map((l) => [l.campanha, Math.round(l.valor * 100)])),
+    [[[82, 12]], [[81, 16]], [[82, 32]], [[82, 64]], [[81, 128]]], 'F2: valores e destinos independem dos IDs repetidos em outras fontes');
+  assert.deepEqual(planoFicticio(entradas.slice(8, 10)).lancar.map((l) => [l.campanha, l.valor]),
+    [[81, 1.28], [82, 0.64]], 'F2: separar conta e ID na chave impede colisões quando contêm delimitadores');
+  assert.equal(esperado.flatMap((p) => [...p.lancar, ...p.ambiguos, ...p.sem_vinculo]).reduce((s, l) => s + Math.round(l.valor * 100), 0),
+    entradas.reduce((s, g) => s + Math.round(g.valor * 100), 0), 'F2: gasto lançado e pendente reconciliam em centavos');
+  assert.match(planoFicticio([g('ficticia-a', 1, '')]).erro, /sem ID/);
+
+  let semente = 20201225;
+  const permutar = (lista) => {
+    const copia = [...lista];
+    for (let i = copia.length - 1; i > 0; i--) {
+      semente = (Math.imul(semente, 1664525) + 1013904223) >>> 0;
+      const j = semente % (i + 1);
+      [copia[i], copia[j]] = [copia[j], copia[i]];
+    }
+    return copia;
+  };
+  for (let i = 0; i < 128; i++) assert.deepEqual(planosFicticios(permutar(entradas), permutar(ficticias)), esperado, `F2: permutação ${i}`);
+  console.log('ok — F2 fictícia: colisão por ordem, separação de IDs, centavos e 128 permutações com semente fixa');
   // receita e retorno: campanha em conflito com visitas sem destino fica sem retorno (e o total também); sem alerta de "sem visita"
   const per = { cobertura: { estado: 'completa', desde: '2026-01-01', metas: true }, contatos_configurados: true,
     campanhas: [{ campanha: 3, visitas: 0, contatos: 0, contatos_pos_campanha: 0 }, { campanha: 7, visitas: 40, contatos: 4, contatos_pos_campanha: 0 }],

@@ -6,9 +6,8 @@
 //   GOOGLE_ADS_DEV_TOKEN, GOOGLE_ADS_CLIENT_ID, GOOGLE_ADS_CLIENT_SECRET, GOOGLE_ADS_REFRESH_TOKEN e, com conta de
 //   administrador (MCC), GOOGLE_ADS_LOGIN_CUSTOMER_ID.
 // Par: a campanha do anúncio fica ligada à do kit pelo ID dela na plataforma e na conta (anuncio_vinculos). Sem
-// vínculo, a primeira vez acha pelo nome, com a mesma regra das visitas (regras.ts, resolverCampanha: "Black Friday" =
-// black-friday) e guarda o vínculo; renomear depois não muda o destino. Nome que serve a duas campanhas do kit fica
-// para revisão (não lança); dá para ligar à mão no painel.
+// vínculo, compara os nomes da janela com as UTMs (resolverCampanha), antes de lançar qualquer dia daquele ID.
+// Destino em disputa fica para revisão; dá para ligar à mão no painel. Renomear um anúncio ligado não muda o destino.
 import { resolverCampanha } from './regras.ts';
 
 export type Plataforma = 'meta' | 'google';
@@ -67,7 +66,7 @@ export async function gastoMeta(conta: string, token: string, desde: string, ate
   for (let paginas = 0; url && paginas < 50; paginas++) {
     // token no cabeçalho, não na URL (não aparece em log de proxy)
     const d = await json(await buscar(url, { headers: { Authorization: `Bearer ${token}` } }), 'Meta');
-    for (const x of d.data ?? []) saida.push({ plataforma: 'meta', conta, id: String(x.campaign_id), nome: String(x.campaign_name ?? ''), dia: String(x.date_start), valor: Number(x.spend) || 0, moeda: String(x.account_currency ?? '') });
+    for (const x of d.data ?? []) saida.push({ plataforma: 'meta', conta, id: String(x.campaign_id ?? ''), nome: String(x.campaign_name ?? ''), dia: String(x.date_start), valor: Number(x.spend) || 0, moeda: String(x.account_currency ?? '') });
     url = d.paging?.next ?? null;
   }
   // parar antes da última página deixaria dias somados pela metade: sem todas, nada é lançado nem conferido
@@ -92,7 +91,7 @@ export async function gastoGoogle(cliente: string, env: (k: string) => string | 
   for (let n = 0; n < 50; n++) {
     const d = await json(await buscar(`https://googleads.googleapis.com/${GOOGLE_VERSAO}/customers/${cliente}/googleAds:search`,
       { method: 'POST', headers, body: JSON.stringify(pagina ? { query, pageToken: pagina } : { query }) }), 'Google Ads');
-    for (const x of d.results ?? []) saida.push({ plataforma: 'google', conta: cliente, id: String(x.campaign?.id), nome: String(x.campaign?.name ?? ''), dia: String(x.segments?.date),
+    for (const x of d.results ?? []) saida.push({ plataforma: 'google', conta: cliente, id: String(x.campaign?.id ?? ''), nome: String(x.campaign?.name ?? ''), dia: String(x.segments?.date),
       valor: Math.round(Number(x.metrics?.costMicros ?? 0) / 1e4) / 100, moeda: String(x.customer?.currencyCode ?? '') });
     pagina = d.nextPageToken;
     if (!pagina) return saida;
@@ -100,33 +99,70 @@ export async function gastoGoogle(cliente: string, env: (k: string) => string | 
   throw new Error('Google Ads: resposta com mais de 50 páginas; a janela não foi conferida');
 }
 
-// O que lançar: um lançamento por campanha do kit e dia, somando as campanhas do anúncio ligadas a ela (pelo vínculo
-// ou, sem vínculo, pelo nome; o vínculo novo sai em "vincular"). Valor igual ao já lançado: nada. Diferente: corrige
-// (substitui), com motivo. Dia com lançamento manual da mesma campanha: não lança (contaria duas vezes) e avisa.
 type Pendente = { conta: string; id: string; nome: string; valor: number; candidatos?: number[] };
+type GastoPendente = { externo: string; dia: string; centavos: number; candidatos: number[] };
+// A chave espelha a PK de anuncio_vinculos dentro do projeto. A tupla preserva os limites de cada campo.
+const chaveAnuncio = (plataforma: Plataforma, conta: string, id: string) => JSON.stringify([plataforma, conta, id]);
+const chaveDestino = (conta: string, campanha: number) => JSON.stringify([conta, campanha]);
+
+// Um lançamento por campanha do kit e dia na conta consultada. Vínculos existentes prevalecem e podem compartilhar
+// o destino. Para novos vínculos, cada destino aceita no máximo um ID externo por conta da plataforma.
 export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas: CampanhaKit[], lancamentos: Lancamento[], moeda: string,
   vinculos: Vinculo[] = [], apelidos: { chave: string; campanha: number }[] = [], janela: { desde: string; ate: string } | null = null, conta?: string) {
-  const outra = gastos.find((g) => g.moeda && g.moeda !== moeda);
-  if (outra) return { lancar: [], sem_par: [], manuais: [], casadas: [], vincular: [], ambiguos: [], sem_vinculo: [], erro: `a conta de anúncios está em ${outra.moeda} e o projeto em ${moeda}` };
-  const ligado = new Map(vinculos.filter((v) => v.plataforma === plataforma).map((v) => [`${v.conta}|${v.externo}`, Number(v.campanha)]));
+  const linhas = gastos.filter((g) => g.plataforma === plataforma && (!conta || g.conta === conta));
+  const outra = linhas.map((g) => g.moeda).filter((m) => m && m !== moeda).sort()[0];
+  const erro = outra ? `a conta de anúncios está em ${outra} e o projeto em ${moeda}`
+    : linhas.some((g) => !g.id.trim()) ? 'a plataforma retornou gasto sem ID de campanha' : null;
+  const gastos_pendentes: GastoPendente[] = [];
+  if (erro) return { lancar: [], sem_par: [], manuais: [], casadas: [], vincular: [], ambiguos: [], sem_vinculo: [], gastos_pendentes, erro };
+  const ligados = vinculos.filter((v) => v.plataforma === plataforma);
+  const ligado = new Map(ligados.map((v) => [chaveAnuncio(v.plataforma, v.conta, v.externo), Number(v.campanha)]));
+  const destinos = new Map<string, number>();
+  for (const v of ligados) destinos.set(chaveDestino(v.conta, Number(v.campanha)), 1);
+  const grupos = new Map<string, Gasto[]>();
+  for (const g of linhas) {
+    const chave = chaveAnuncio(g.plataforma, g.conta, g.id);
+    const grupo = grupos.get(chave) ?? [];
+    grupo.push(g);
+    grupos.set(chave, grupo);
+  }
+  const anuncios = [...grupos.keys()].sort().map((chave) => {
+    const dias = grupos.get(chave)!;
+    const { conta, id } = dias[0];
+    const nomes = [...new Set(dias.map((g) => g.nome).filter(Boolean))].sort();
+    const salvo = ligado.get(chave);
+    const candidatos = salvo == null ? [...new Set(nomes.flatMap((nome) => {
+      const r = resolverCampanha(nome, campanhas, apelidos);
+      return r.campanha == null ? r.candidatos : [r.campanha];
+    }))].sort((a, b) => a - b) : [];
+    const destino = candidatos.length === 1 ? chaveDestino(conta, candidatos[0]) : null;
+    if (destino != null) destinos.set(destino, (destinos.get(destino) ?? 0) + 1);
+    return { dias, conta, id, nome: nomes[0] ?? '', salvo, candidatos, destino };
+  });
   const somas = new Map<string, number>(), semPar = new Set<string>(), casadas = new Set<number>();
-  const vincular = new Map<string, { conta: string; externo: string; nome: string; campanha: number }>(), pendentes = new Map<string, Pendente>();
-  for (const g of gastos) {
-    const chaveExt = `${g.conta}|${g.id}`;
-    let c = ligado.get(chaveExt) ?? vincular.get(chaveExt)?.campanha ?? null;
+  const vincular: { conta: string; externo: string; nome: string; campanha: number }[] = [], pendentes: Pendente[] = [];
+  for (const { dias, conta, id, nome, salvo, candidatos, destino } of anuncios) {
+    const c = salvo ?? (destino != null && destinos.get(destino) === 1 ? candidatos[0] : null);
     if (c == null) {
-      const r = resolverCampanha(g.nome, campanhas, apelidos);
-      if (r.campanha != null) { c = r.campanha; vincular.set(chaveExt, { conta: g.conta, externo: g.id, nome: g.nome, campanha: c }); }
-      else {
-        const p = pendentes.get(chaveExt) ?? { conta: g.conta, id: g.id, nome: g.nome, valor: 0, ...(r.candidatos.length > 1 ? { candidatos: r.candidatos } : {}) };
-        p.valor = Math.round((p.valor + g.valor) * 100) / 100; pendentes.set(chaveExt, p);
-        if (g.valor > 0) semPar.add(g.nome || g.id);
-        continue;
+      const porDia = new Map<string, number>();
+      for (const g of dias) porDia.set(g.dia, (porDia.get(g.dia) ?? 0) + Math.round(g.valor * 100));
+      let totalCentavos = 0;
+      for (const dia of [...porDia.keys()].sort()) {
+        const centavos = porDia.get(dia)!;
+        if (centavos !== 0) gastos_pendentes.push({ externo: id, dia, centavos, candidatos });
+        totalCentavos += centavos;
       }
+      const valor = totalCentavos / 100;
+      if (valor > 0) semPar.add(nome || id);
+      if (valor > 0 || candidatos.length) pendentes.push({ conta, id, nome, valor, ...(candidatos.length ? { candidatos } : {}) });
+      continue;
     }
+    if (salvo == null) vincular.push({ conta, externo: id, nome, campanha: c });
     casadas.add(c);
-    const k = `${c}|${g.dia}`;
-    somas.set(k, Math.round(((somas.get(k) ?? 0) + g.valor) * 100) / 100);
+    for (const g of dias) {
+      const k = `${c}|${g.dia}`;
+      somas.set(k, (somas.get(k) ?? 0) + Math.round(g.valor * 100));
+    }
   }
   const meu = LANCADO_POR[plataforma];
   const destaConta = (l: Lancamento) => l.lancado_por === meu && (!conta || !l.conta || l.conta === conta);
@@ -140,8 +176,8 @@ export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas
   }
   const lancar: { campanha: number; dia: string; valor: number; chave: string; substitui: number | null }[] = [];
   const manuais = new Set<string>();
-  for (const [k, valor] of somas) {
-    const [cs, dia] = k.split('|'), campanha = Number(cs);
+  for (const [k, centavos] of somas) {
+    const [cs, dia] = k.split('|'), campanha = Number(cs), valor = centavos / 100;
     const doDia = lancamentos.filter((l) => l.campanha === campanha && l.inicio <= dia && l.fim >= dia);
     if (doDia.some((l) => !Object.values(LANCADO_POR).includes(l.lancado_por))) { manuais.add(dia); continue; }
     const antes = doDia.find((l) => destaConta(l) && l.inicio === dia && l.fim === dia);
@@ -151,9 +187,9 @@ export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas
     lancar.push({ campanha, dia, valor, chave: `${fonte}:${campanha}:${dia}:${valor.toFixed(2)}:${antes?.id ?? 0}`, substitui: antes?.id ?? null });
   }
   lancar.sort((a, b) => a.dia.localeCompare(b.dia) || a.campanha - b.campanha);
-  const pend = [...pendentes.values()].filter((p) => p.valor > 0 || p.candidatos).sort((a, b) => b.valor - a.valor || a.nome.localeCompare(b.nome));
-  return { lancar, sem_par: [...semPar].sort(), manuais: [...manuais].sort(), casadas: [...casadas].sort((a, b) => a - b), vincular: [...vincular.values()],
-    ambiguos: pend.filter((p) => p.candidatos), sem_vinculo: pend.filter((p) => !p.candidatos), erro: null as string | null };
+  pendentes.sort((a, b) => b.valor - a.valor || a.nome.localeCompare(b.nome));
+  return { lancar, sem_par: [...semPar].sort(), manuais: [...manuais].sort(), casadas: [...casadas].sort((a, b) => a - b), vincular,
+    ambiguos: pendentes.filter((p) => p.candidatos), sem_vinculo: pendentes.filter((p) => !p.candidatos), gastos_pendentes, erro };
 }
 
 // Erro de acesso (token vencido, revogado ou sem permissão): o painel diz para trocar o segredo, não para esperar
@@ -185,13 +221,14 @@ export async function importarAnuncios(db: Banco, projeto: string, hoje: string,
       if (plano.erro) { resultado[plataforma] = { erro: plano.erro }; continue; }
       // vínculo antes do lançamento: a próxima vez acha pelo ID, mesmo que o anúncio mude de nome
       for (const v of plano.vincular) {
-        const { error } = await db.rpc('anuncio_vincular', { p_projeto: projeto, p_plataforma: plataforma, p_conta: v.conta, p_externo: v.externo,
+        const { data: salvo, error } = await db.rpc('anuncio_vincular', { p_projeto: projeto, p_plataforma: plataforma, p_conta: v.conta, p_externo: v.externo,
           p_nome: v.nome, p_campanha: v.campanha, p_origem: 'nome', p_por: LANCADO_POR[plataforma] });
         if (error) throw error;
+        if (Number(salvo?.campanha) !== v.campanha) throw new Error('o vínculo da campanha mudou durante a importação; tente novamente');
       }
       // A janela só é conferida junto com os lançamentos da conta, na mesma transação.
       const { data: lancados, error: ec } = await db.rpc('investimento_importar', { p_projeto: projeto, p_fonte: plataforma, p_conta: conta, p_moeda: moeda,
-        p_desde: desde, p_ate: ate, p_campanhas: plano.casadas, p_lancamentos: plano.lancar });
+        p_desde: desde, p_ate: ate, p_campanhas: plano.casadas, p_lancamentos: plano.lancar, p_pendencias: plano.gastos_pendentes });
       if (ec) throw ec;
       resultado[plataforma] = { desde, campanhas: new Set(gastos.map((g) => g.id)).size, lancados, sem_par: plano.sem_par.slice(0, 20), dias_com_manual: plano.manuais,
         // sem a conta: o ID dela não vai ao banco do resultado nem ao painel (ligar à mão usa a conta dos segredos)

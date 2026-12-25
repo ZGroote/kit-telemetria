@@ -298,7 +298,7 @@ await test('F1 A1: conferência legada sobrevive à primeira importação com co
       if (multipla) await c.q("select anuncio_vincular($1,'meta','act_8','98','Fictício',$2,'nome','Fictício')", [projeto, c.campanha]);
       cenarios.push({ projeto, c, multipla });
     }
-    await migrar(antigo, diaria);
+    for (const f of migracoes) if (f >= diaria) await migrar(antigo, f);
     for (const { projeto, c, multipla } of cenarios) {
       const r = await c.importar('act_9');
       const m = await c.ler(), k = m.campanhas[0].cobertura_investimento;
@@ -326,4 +326,41 @@ await test('F1 A2: duas origens vigentes suspendem o ROAS e preservam os valores
   assert.deepEqual(m.total.cobertura_investimento.conflitos, datas);
   assert.deepEqual((await c.q('select origem, sum(centavos)::int c from investimento_dias($1,$2,$3) group by origem order by origem',
     [projeto, dia(10), dia(1)])).rows, [{ origem: 'digitado', c: 100000 }, { origem: 'importado', c: 100000 }]);
+});
+
+await test('F2 R1: gasto em disputa entra no total e suspende o ROAS no recorte afetado', async () => {
+  const projeto = 'ficticio-f2-r1';
+  const c = await prepararCorrecao(db, projeto);
+  const conta = 'act_9', data = dia(1);
+  assert.equal((await c.importar(conta)).meta.lancados, 10);
+  c.serie.push({ ...c.serie.at(-1), campaign_id: '100', spend: '12.34' });
+  const r = await c.importar(conta);
+  assert.deepEqual(r.meta.ambiguos.map((a) => [a.id, a.valor, a.candidatos]), [['100', 12.34, [c.campanha]]]);
+  const m = await c.ler(), k = m.total.cobertura_investimento;
+  assert.deepEqual([m.total.investimento, m.total.retorno, k.estado], [1012.34, null, 'pendente_vinculo'],
+    'F2 R1: os R$ 12,34 observados entram no total e impedem ROAS de um dia em disputa');
+  assert.deepEqual([k.vinculos_pendentes, k.valor_pendente_vinculo, k.dias_verificados], [[data], 12.34, 9]);
+  const linha = m.campanhas.find((x) => x.id === c.campanha);
+  assert.deepEqual([linha.investimento, linha.retorno, linha.cobertura_investimento.estado], [1000, null, 'pendente_vinculo']);
+  const anterior = (await tabelaCampanhas(c.banco, projeto, dia(10), dia(2))).m;
+  assert.deepEqual([anterior.total.investimento, anterior.total.retorno, anterior.total.cobertura_investimento.estado], [900, 1, 'completa']);
+  assert.deepEqual((await c.q(`select campanha, plataforma, conta, dia::text dia, sum(centavos)::int c
+      from investimento_dias($1,$2,$2) group by 1,2,3,4 order by campanha nulls last`, [projeto, data])).rows,
+    [{ campanha: c.campanha, plataforma: 'meta', conta, dia: data, c: 10000 }, { campanha: null, plataforma: 'meta', conta, dia: data, c: 1234 }]);
+  await c.importar(conta);
+  assert.equal((await c.ler()).total.investimento, 1012.34, 'reimportar a janela não dobra a pendência');
+  await assert.rejects(c.q(`select investimento_importar($1,'meta',$2,'BRL',$3,$3,'{}','[]',$4)`,
+    [projeto, conta, data, JSON.stringify([{ externo: '100', dia: data, centavos: 0, candidatos: [c.campanha] }])]), /check constraint/);
+  assert.equal((await c.ler()).total.investimento, 1012.34, 'uma importação rejeitada mantém a pendência anterior');
+  assert.equal((await c.banco.rpc('anuncio_vincular', { p_projeto: projeto, p_plataforma: 'meta', p_conta: conta,
+    p_externo: '100', p_nome: projeto, p_campanha: c.campanha, p_origem: 'manual', p_por: 'Fictício' })).error, null);
+  await c.importar(conta);
+  const resolvida = await c.ler();
+  assert.deepEqual([resolvida.total.investimento, resolvida.campanhas[0].investimento, resolvida.total.cobertura_investimento.estado],
+    [1012.34, 1012.34, 'completa'], 'reimportar o vínculo decidido transfere o gasto sem duplicar');
+  for (let i = 0; i < 21; i++) c.serie.push({ ...c.serie.at(-1), campaign_id: `20${i}`, spend: '0.01' });
+  assert.equal((await c.importar(conta)).meta.ambiguos.length, 20, 'o limite da lista de revisão permanece');
+  const acimaDoLimite = (await c.ler()).total;
+  assert.deepEqual([acimaDoLimite.investimento, acimaDoLimite.cobertura_investimento.valor_pendente_vinculo],
+    [1012.55, 0.21], 'a reconciliação financeira inclui todos os IDs, mesmo fora da lista de revisão');
 });

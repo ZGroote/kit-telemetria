@@ -923,9 +923,9 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
 
 
 for (const f of ['porteiro', 'relatorio', 'relatorio_periodo', 'relatorio_extra', 'eventos_filtrados', 'registrar_resultado', 'campos_erros', 'metas_desde', 'coleta_registrar', 'relatorio_mapa',
-  'alertas_verificar', 'alertas_confirmar', 'alertas_novos', 'anuncios_vez', 'anuncios_dados', 'anuncios_salvar', 'anuncios_pendente', 'investimento_conferir', 'investimento_cobertura', 'campanha_da_utm', 'campanhas_mapa', 'anuncio_vincular', 'campanha_apelidar', 'campanhas_identidade', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'investimento_lancar_em', 'campanha_salvar', 'campanhas_tabela', 'negocio_salvar', 'negocios_lista', 'negocios_completo_salvar']) {
+  'alertas_verificar', 'alertas_confirmar', 'alertas_novos', 'anuncios_vez', 'anuncios_dados', 'anuncios_salvar', 'anuncios_pendente', 'investimento_conferir', 'investimento_cobertura', 'campanha_da_utm', 'campanhas_mapa', 'anuncio_vincular', 'campanha_apelidar', 'campanhas_identidade', 'investimento_periodo', 'campanhas_periodo', 'investimento_lancar', 'investimento_lancar_em', 'campanha_salvar', 'campanhas_tabela', 'negocio_salvar', 'negocios_lista', 'negocios_completo_salvar', 'investimento_importar']) {
   const { rows } = await db.query(`select has_function_privilege('anon', p.oid, 'execute') ok from pg_proc p where proname = $1`, [f]);
-  assert.equal(rows[0].ok, false, `anon não pode executar ${f}`);
+  assert.ok(rows.length && rows.every((r) => !r.ok), `anon não pode executar ${f}`);
 }
 
 // o acesso só-leitura de docs/api.md: roda o SQL do próprio guia; pede o relatório pronto e nada mais

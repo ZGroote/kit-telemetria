@@ -2101,13 +2101,16 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
     variantes: [], vinculos: [{ plataforma: 'meta', externo: '55', nome: 'Black Friday antiga', campanha: 7, origem: 'manual', por: 'Ana', em: '2026-12-10T10:00:00Z' }],
     decisoes: [{ tipo: 'vinculo', chave: 'meta:55', de: null, para: 7, por: 'Ana', em: '2026-12-10T10:00:00Z' }] };
   t.atrib().anuncios = { meta: true, google: false, tentativa: '2026-12-12T09:00:00Z', resultado: { em: new Date().toISOString(),
-    meta: { campanhas: 2, lancados: 0, sem_par: ['Black Friday'], dias_com_manual: [], ambiguos: [{ id: '91', nome: 'Black Friday', valor: 100, candidatos: [3, 7] }], sem_vinculo: [] } } };
+    meta: { campanhas: 2, lancados: 0, sem_par: ['Black Friday', 'Fictício F2'], dias_com_manual: [], ambiguos: [
+      { id: '91', nome: 'Black Friday', valor: 100, candidatos: [3, 7] },
+      { id: '92', nome: 'Fictício F2', valor: 25, candidatos: [7] }], sem_vinculo: [] } } };
   await entrar(t.pg);
   await t.pg.click('text=Configurações'); await t.pg.waitForTimeout(300);
   const bloco = t.pg.locator('#atribuicao .atrib-identidade');
   const txt = await bloco.textContent();
   assert.match(txt, /Mesma chave "black-friday": black_friday e black-friday\. Variantes sem destino: "black friday" \(12 visitas\)\. Até decidir, não vão para nenhuma/);
   assert.match(txt, /Meta Ads · Black Friday \(R\$\s100,00\) serve a mais de uma campanha do kit: não foi lançado/);
+  assert.match(txt, /Meta Ads · Fictício F2 \(R\$\s25,00\) mais de um anúncio disputa esse vínculo: não foi lançado/);
   assert.ok(!/act_|EAA/.test(await t.pg.locator('#atribuicao').textContent()), 'a conta de anúncios não aparece');
   // sem nome: não manda; com nome: manda a decisão com quem decidiu
   await bloco.locator('.id-conflitos button').click(); await t.pg.waitForTimeout(150);
@@ -2120,9 +2123,12 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   // anúncio ambíguo: só as duas candidatas na lista; ligar manda plataforma, ID e campanha (sem conta)
   const bloco2 = t.pg.locator('#atribuicao .atrib-identidade');
   await bloco2.locator('input').fill('Bia');
-  assert.deepEqual(await bloco2.locator('.id-anuncios option').allTextContents(), ['Escolha a campanha', 'BF B', 'BF A']);
-  await bloco2.locator('.id-anuncios select').selectOption('3');
-  await bloco2.locator('.id-anuncios button').click(); await t.pg.waitForTimeout(300);
+  const anuncio = bloco2.locator('.id-anuncios li').filter({ hasText: 'Meta Ads · Black Friday' });
+  const disputado = bloco2.locator('.id-anuncios li').filter({ hasText: 'Fictício F2' });
+  assert.deepEqual(await anuncio.locator('option').allTextContents(), ['Escolha a campanha', 'BF B', 'BF A']);
+  assert.deepEqual(await disputado.locator('option').allTextContents(), ['Escolha a campanha', 'BF A']);
+  await anuncio.locator('select').selectOption('3');
+  await anuncio.locator('button').click(); await t.pg.waitForTimeout(300);
   assert.deepEqual(t.atrib().decisoes[1], { vinculo: { plataforma: 'meta', externo: '91', nome: 'Black Friday', campanha: 3, por: 'Bia' } });
   assert.match(await t.pg.locator('#atribuicao .atrib-identidade').textContent(), /Anúncios ligados \(1\).*Black Friday antiga → BF A \(por Ana\).*Histórico das decisões.*10\/12\/2026 · Ana: meta:55 · nenhuma → BF A/s);
   await t.c.close();
@@ -2218,6 +2224,25 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   assert.doesNotMatch(conflito, /21\/10\/2026/);
   assert.match(falta, /Fictício A2 \(21\/10\/2026.*31\/10\/2026 e mais 9\)/);
   assert.equal((conflito + falta).match(/\d{2}\/\d{2}\/2026/g).length, 31);
+  await t.c.close();
+}
+// DEV-020 F2: gasto importado em disputa entra no total com aviso de valor e data.
+{
+  const t = await abrir();
+  const s = '2026-11-10';
+  const k = { estado: 'pendente_vinculo', dias_previstos: 1, dias_verificados: 0, dias_pendentes: 1,
+    vinculos_pendentes: [s], valor_pendente_vinculo: 12.34 };
+  const valores = { investimento: 100, receita: 150, retorno: 1.5, fechamentos: 30, cobertura_investimento: k };
+  t.definirCampanhas({ periodo: { desde: s, ate: s },
+    negocios: { configurado: true, recebido_em: s, completo: true },
+    campanhas: [{ id: 1, nome: 'Fictício F2 R1', canal: 'social', inicio: s, ...valores }],
+    total: { ...valores, investimento: 112.34 } });
+  await entrar(t.pg); await aba(t.pg, 'Campanhas');
+  const sec = t.pg.locator('section.campanhas-roi');
+  assert.match(await sec.locator('.gasto-vinculo').textContent(), /R\$\s12,34.*10\/11\/2026.*entra no total.*ROAS.*suspenso/);
+  assert.match(await sec.locator('.camp-resumo .card', { hasText: 'Investimento' }).textContent(), /R\$\s112,34/);
+  assert.match(await sec.locator('.camp-resumo .card', { hasText: 'Retorno (ROAS)' }).textContent(), /Vínculo pendente/);
+  assert.doesNotMatch(await sec.textContent(), /1,50/);
   await t.c.close();
 }
 // Aba Campanhas: campanha em conflito de identidade avisa e não mostra retorno

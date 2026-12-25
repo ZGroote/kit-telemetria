@@ -436,21 +436,29 @@ type PeriodoNegocios = { configurado: boolean; recebido_em?: string | null; comp
   sem_origem: { fechamentos: number; receita: number }; codigo_sem_origem: { fechamentos: number; receita: number };
   maturacao: { janela_dias: number | null; em_maturacao: boolean | null; abertos: number; observacoes?: number } };
 type PeriodoComCampanhas = { cobertura: CoberturaCampanhas; campanhas: MetricaCampanha[] | null; sem_campanha?: SemCampanha[] | null; contatos_configurados?: boolean; negocios?: PeriodoNegocios; visao?: 'safra' | 'calendario'; toque?: 'ultimo' | 'primeiro'; conflitos?: ConflitoCampanha[] | null };
-type InvestimentoCampanha = { campanha: number | string; valor: number | string; rateado: boolean };
+type InvestimentoCampanha = { campanha: number | string | null; valor: number | string; rateado: boolean };
+type GastoPendenteVinculo = { dia: string; centavos: number | string; candidatos: (number | string)[] };
+const diasPendentesVinculo = (xs: GastoPendenteVinculo[]) => [...new Set(xs.map((x) => x.dia))].sort();
+const valorPendenteVinculo = (xs: GastoPendenteVinculo[]) => xs.reduce((s, x) => s + Number(x.centavos), 0) / 100;
 // duas campanhas com a mesma chave, sem decisão, e visitas do período que não foram para nenhuma (SQL campanhas_tabela)
 export type ConflitoCampanha = { chave: string; campanhas: (number | string)[]; visitas: number };
 // Dias de gasto conferidos por campanha (SQL investimento_cobertura): previstos = vigência no período até ontem
 export type CoberturaGasto = { campanha: number | string; previstos: number; verificados: number; pendentes?: string[] | null; anuncios?: boolean; conferido_em?: string | null;
   fontes?: string[]; fontes_pendentes?: string[]; conflitos?: string[]; conta_nao_identificada?: string[] };
-type EstadoGasto = 'completa' | 'parcial' | 'pendente' | 'conflito' | 'sem_dias' | 'desconhecida';
-export function coberturaDoGasto(x: CoberturaGasto | undefined) {
+type EstadoGasto = 'completa' | 'parcial' | 'pendente' | 'conflito' | 'pendente_vinculo' | 'sem_dias' | 'desconhecida';
+export function coberturaDoGasto(x: CoberturaGasto | undefined, gastosPendentes: GastoPendenteVinculo[] = []) {
   if (!x) return { estado: 'desconhecida' as EstadoGasto, dias_previstos: null, dias_verificados: null, dias_pendentes: null,
     pendentes: [] as string[], conflitos: [] as string[], conta_nao_identificada: [] as string[], origem: null };
-  const previstos = Number(x.previstos) || 0, verificados = Math.min(previstos, Number(x.verificados) || 0);
-  const conflitos = x.conflitos ?? [];
-  const estado: EstadoGasto = conflitos.length ? 'conflito' : previstos === 0 ? 'sem_dias' : verificados === previstos ? 'completa' : verificados ? 'parcial' : 'pendente';
-  return { estado, dias_previstos: previstos, dias_verificados: verificados, dias_pendentes: previstos - verificados, pendentes: x.pendentes ?? [],
+  const previstos = Number(x.previstos) || 0, pendentes = x.pendentes ?? [], conflitos = x.conflitos ?? [];
+  const vinculosPendentes = diasPendentesVinculo(gastosPendentes);
+  const jaPendentes = new Set([...pendentes, ...conflitos]);
+  const antesVerificados = Math.min(previstos, Number(x.verificados) || 0);
+  const verificados = Math.max(0, antesVerificados - vinculosPendentes.filter((dia) => !jaPendentes.has(dia)).length);
+  const estado: EstadoGasto = vinculosPendentes.length ? 'pendente_vinculo' : conflitos.length ? 'conflito'
+    : previstos === 0 ? 'sem_dias' : verificados === previstos ? 'completa' : verificados ? 'parcial' : 'pendente';
+  return { estado, dias_previstos: previstos, dias_verificados: verificados, dias_pendentes: previstos - verificados, pendentes,
     conflitos, conta_nao_identificada: x.conta_nao_identificada ?? [],
+    ...(vinculosPendentes.length ? { vinculos_pendentes: vinculosPendentes, valor_pendente_vinculo: valorPendenteVinculo(gastosPendentes) } : {}),
     origem: x.anuncios ? 'anuncios' : 'lancamentos', ...(x.conferido_em ? { conferido_em: x.conferido_em } : {}),
     ...(x.fontes?.length ? { fontes: x.fontes, fontes_pendentes: x.fontes_pendentes ?? [] } : {}) };
 }
@@ -465,8 +473,15 @@ const dinheiro = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 // - sem campanha cadastrada não quer dizer de graça: essas linhas não têm investimento nem entram no custo;
 // - gasto observado não é gasto completo: retorno, custo por ganho e custo por contato só com todos os dias previstos
 //   da campanha conferidos (cobertura); sem a cobertura (null), nenhum deles. Um dia sem gasto só vale zero conferido.
-export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComCampanhas, investimentos: InvestimentoCampanha[], cobertura: CoberturaGasto[] | null = null) {
+export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComCampanhas, investimentos: InvestimentoCampanha[], cobertura: CoberturaGasto[] | null = null,
+  gastosPendentes: GastoPendenteVinculo[] = []) {
   const coberturas = new Map((cobertura ?? []).map((x) => [String(x.campanha), x] as const));
+  const pendentesPorCampanha = new Map<string, GastoPendenteVinculo[]>();
+  for (const gasto of gastosPendentes) for (const id of gasto.candidatos) {
+    const chave = String(id), pendentes = pendentesPorCampanha.get(chave) ?? [];
+    pendentes.push(gasto);
+    pendentesPorCampanha.set(chave, pendentes);
+  }
   // campanha num conflito de identidade com visitas sem destino: a receita dela pode estar faltando, então sem retorno
   const conflitos = new Map<string, ConflitoCampanha>();
   for (const k of periodo.conflitos ?? []) if (Number(k.visitas) > 0) for (const id of k.campanhas) conflitos.set(String(id), k);
@@ -504,7 +519,7 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
   };
   const linhas = campanhas.map((c) => {
     const m = metricas.get(String(c.id)), custo = custos.get(String(c.id));
-    const cob = coberturaDoGasto(coberturas.get(String(c.id))), conferido = gastoConferido(cob);
+    const cob = coberturaDoGasto(coberturas.get(String(c.id)), pendentesPorCampanha.get(String(c.id))), conferido = gastoConferido(cob);
     // todos os dias previstos conferidos e nenhum lançamento: zero comprovado (a importação não achou gasto), não "não lançado"
     const investimento = custo ? dinheiro(custo.valor) : cob.estado === 'completa' ? 0 : null;
     const conflito = conflitos.get(String(c.id));
@@ -524,7 +539,7 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
   const totalContatos = !contam ? null : somaNula(linhas.map((x) => x.contatos));
   const totalPos = !contam ? null : somaNula(linhas.map((x) => x.contatos_pos_campanha));
   const semInvestimento = linhas.filter((x) => x.investimento == null).length;
-  const totalInvestimento = dinheiro(linhas.reduce((s, x) => s + (x.investimento ?? 0), 0));
+  const totalInvestimento = dinheiro(linhas.reduce((s, x) => s + (x.investimento ?? 0), custos.get('null')?.valor ?? 0));
   // sem campanha cadastrada (orgânico, direto, utm não cadastrada…): visitas e contatos por origem, sem custo
   // sem campanha: cada origem com os negócios dela; "outras" (além das 50 maiores) leva o total menos as listadas
   const ZERO_NEG: ResumoNegocio = { fechamentos: 0, receita: 0, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } };
@@ -551,14 +566,15 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
   const fechTotal = disponivel ? linhas.reduce((s, x) => s + ((x as ComNegocio).fechamentos ?? 0), 0) : null;
   const recTotal = disponivel ? dinheiro(linhas.reduce((s, x) => s + ((x as ComNegocio).receita ?? 0), 0)) : null;
   // cobertura do gasto somada: o total só tem retorno e custos com o gasto de todas as campanhas conferido
-  const cobs = linhas.map((x) => x.cobertura_investimento), gastoTodo = cobs.every(gastoConferido);
+  const cobs = linhas.map((x) => x.cobertura_investimento), gastoTodo = !custos.has('null') && gastosPendentes.length === 0 && cobs.every(gastoConferido);
   const somaDias = (k: 'dias_previstos' | 'dias_verificados') => cobs.some((x) => x[k] == null) ? null : cobs.reduce((s, x) => s + (x[k] ?? 0), 0);
   const previstosTotal = somaDias('dias_previstos'), verificadosTotal = somaDias('dias_verificados');
   const conflitosGasto = cobs.flatMap((x) => x.conflitos);
-  const coberturaTotal = { estado: (conflitosGasto.length ? 'conflito' : cobs.some((x) => x.estado === 'desconhecida') ? 'desconhecida' : gastoTodo ? (previstosTotal ? 'completa' : 'sem_dias')
+  const coberturaTotal = { estado: (gastosPendentes.length ? 'pendente_vinculo' : conflitosGasto.length ? 'conflito' : cobs.some((x) => x.estado === 'desconhecida') ? 'desconhecida' : gastoTodo ? (previstosTotal ? 'completa' : 'sem_dias')
       : verificadosTotal ? 'parcial' : 'pendente') as EstadoGasto,
     dias_previstos: previstosTotal, dias_verificados: verificadosTotal, dias_pendentes: previstosTotal != null && verificadosTotal != null ? previstosTotal - verificadosTotal : null,
     dias_conflito: conflitosGasto.length, conflitos: [...new Set(conflitosGasto)].sort(),
+    ...(gastosPendentes.length ? { vinculos_pendentes: diasPendentesVinculo(gastosPendentes), valor_pendente_vinculo: valorPendenteVinculo(gastosPendentes) } : {}),
     campanhas_pendentes: linhas.filter((x) => !gastoConferido(x.cobertura_investimento)).map((x) => x.id) };
   const emConflito = linhas.filter((x) => x.identidade).map((x) => x.id);
   const invTotal = eficiencia && completa && semInvestimento === 0 && gastoTodo && !emConflito.length ? totalInvestimento : null;

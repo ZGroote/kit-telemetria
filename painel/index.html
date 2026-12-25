@@ -710,7 +710,8 @@ function semProvaDoGasto(d) {
   }
   if (recalcular && linhas.every((c) => Number.isInteger(c.cobertura_investimento?.dias_verificados))) {
     const verificados = linhas.reduce((s, c) => s + c.cobertura_investimento.dias_verificados, 0);
-    d.total.cobertura_investimento = { estado: verificados ? 'parcial' : 'pendente', dias_previstos: dias * linhas.length,
+    const anterior = d.total.cobertura_investimento;
+    d.total.cobertura_investimento = { ...anterior, estado: anterior?.estado === 'pendente_vinculo' ? anterior.estado : verificados ? 'parcial' : 'pendente', dias_previstos: dias * linhas.length,
       dias_verificados: verificados, dias_pendentes: dias * linhas.length - verificados };
   }
   for (const x of [...linhas, d.total]) {
@@ -3340,12 +3341,14 @@ function abaCampanhas(projeto, per, n, feitas) {
     const pctTxt = (v) => num(100 * v, 0) + '%', retTxt = (v) => `${moeda(v)} ${T('por', 'per')} ${moeda(1)}`;
     // Cobertura do gasto: com dia de campanha sem gasto conferido, o investimento é só o observado e o servidor não manda
     // retorno nem custos. Sem o campo (servidor antigo), nada muda na tela.
-    const gastoConflito = (x) => x.cobertura_investimento?.estado === 'conflito';
+    const gastoConflito = (x) => x.cobertura_investimento?.estado === 'conflito' || !!x.cobertura_investimento?.conflitos?.length;
+    const gastoSemVinculo = (x) => x.cobertura_investimento?.estado === 'pendente_vinculo';
     const diasSemGasto = (x) => {
       const k = x.cobertura_investimento;
+      if (gastoSemVinculo(x)) return x === tot ? linhas.reduce((s, c) => s + diasSemGasto(c), 0) : k.pendentes?.length ?? 0;
       return (k?.dias_pendentes ?? 0) - (k?.dias_conflito ?? k?.conflitos?.length ?? 0);
     };
-    const gastoFalta = (x) => ['parcial', 'pendente'].includes(x.cobertura_investimento?.estado) || (gastoConflito(x) && diasSemGasto(x) > 0);
+    const gastoFalta = (x) => ['parcial', 'pendente'].includes(x.cobertura_investimento?.estado) || ((gastoConflito(x) || gastoSemVinculo(x)) && diasSemGasto(x) > 0);
     const tc = tot.cobertura_investimento;
     let datasRestantes = 31;
     const listarDatas = (datas, total) => {
@@ -3387,6 +3390,12 @@ function abaCampanhas(projeto, per, n, feitas) {
         T(`${tot.campanhas_sem_investimento === 1 ? '1 campanha está' : tot.campanhas_sem_investimento + ' campanhas estão'} sem investimento lançado no período: os custos dela${tot.campanhas_sem_investimento === 1 ? '' : 's'} e os do total não aparecem. Lance em `,
           `${tot.campanhas_sem_investimento === 1 ? '1 campaign has' : tot.campanhas_sem_investimento + ' campaigns have'} no investment entered for the period, so their costs and the totals are not shown. Enter it in `),
         linkConfig(T('Configurações', 'Settings')), T(` (se foi de graça, lance ${moeda(0)}).`, ` (if it was free, enter ${moeda(0)}).`)),
+      gastoSemVinculo(tot) && h('p', { className: 'aviso gasto-vinculo', role: 'note' },
+        T(`${moeda(tc.valor_pendente_vinculo)} de gasto importado aguardam vínculo nos dias `, `${moeda(tc.valor_pendente_vinculo)} in imported spend awaits a campaign match on `),
+        listarDatas(tc.vinculos_pendentes, tc.vinculos_pendentes.length),
+        T('. O valor entra no total do período. O ROAS do total e das campanhas afetadas fica suspenso. Resolva o vínculo em ',
+          '. This spend is included in the period total. Total ROAS and ROAS for affected campaigns are on hold. Review the match in '),
+        linkConfig(T('Configurações → Atribuição', 'Settings → Attribution')), '.'),
       gastoConflito(tot) && h('p', { className: 'aviso gasto-conflito', role: 'note' },
         T('Conflito de investimento: há gasto digitado e importado nos mesmos dias. O retorno fica suspenso. ', 'Investment conflict: spend was entered and imported for the same days. Return is on hold. '),
         linhas.filter(gastoConflito).map((c) => {
@@ -3568,6 +3577,7 @@ function abaCampanhas(projeto, per, n, feitas) {
     // FIN-09: o que sustenta (ou suspende) o número fica no próprio cartão. Suspenso = falta prova, sem número;
     // provisório = há número, mas base pequena ou safra em maturação.
     const suspenso = !comReceita ? null : !safra ? T('suspenso: pela data da venda não há retorno', 'on hold: no return by sale date')
+      : gastoSemVinculo(tot) ? T('suspenso: gasto importado aguardando vínculo', 'on hold: imported spend awaiting a campaign match')
       : gastoConflito(tot) ? T('suspenso: conflito de investimento', 'on hold: investment conflict')
       : gastoFalta(tot) || tc?.estado === 'desconhecida' ? T('suspenso: gasto não conferido em todos os dias', 'on hold: spend not checked on every day')
       : tot.campanhas_em_conflito?.length ? T('suspenso: campanhas com a mesma utm_campaign', 'on hold: campaigns sharing a utm_campaign')
@@ -3575,7 +3585,7 @@ function abaCampanhas(projeto, per, n, feitas) {
       : tot.investimento == null ? T('suspenso: falta lançar investimento', 'on hold: investment missing') : null;
     const cobGasto = tc?.dias_previstos != null ? T(` · gasto conferido em ${num(tc.dias_verificados, 0)} de ${num(tc.dias_previstos, 0)} dias`, ` · spend checked on ${num(tc.dias_verificados, 0)} of ${num(tc.dias_previstos, 0)} days`) : '';
     const cartaoRetorno = neg && card(T('Retorno (ROAS)', 'Return (ROAS)'), tot.retorno != null ? til(tot.retorno, tot.incerto?.retorno, retTxt)
-      : gastoConflito(tot) ? T('Conflito de investimento', 'Investment conflict') : gastoFalta(tot) ? T('Sem cobertura', 'No coverage') : '—',
+      : gastoSemVinculo(tot) ? T('Vínculo pendente', 'Match pending') : gastoConflito(tot) ? T('Conflito de investimento', 'Investment conflict') : gastoFalta(tot) ? T('Sem cobertura', 'No coverage') : '—',
       tot.retorno == null && comReceita && (suspenso ? motivo(suspenso) : naoConclui), !comReceita && motivo(T('chega com os negócios do CRM', 'arrives with CRM deals')),
       tot.retorno != null && motivo(T(`${num(tot.fechamentos, 0)} negócios ganhos${safra && N(mat?.abertos) != null ? ` · ${num(mat.abertos, 0)} em aberto` : ''}${cobGasto}`,
         `${num(tot.fechamentos, 0)} won deals${safra && N(mat?.abertos) != null ? ` · ${num(mat.abertos, 0)} open` : ''}${cobGasto}`)),
@@ -3596,7 +3606,7 @@ function abaCampanhas(projeto, per, n, feitas) {
         cartaoRetorno,
         neg && card(T('Negócios ganhos', 'Won deals'), comReceita ? num(tot.fechamentos, 0) : '—'),
         card(T('Visitas com ação de contato', 'Visits with a contact action'), num(tot.contatos, 0)),
-        card(T('Custo por contato', 'Cost per contact'), til(tot.custo_por_contato, tot.incerto?.custo_por_contato, moeda), tot.custo_por_contato == null && motivo(tot.investimento == null ? T('sem investimento lançado', 'no investment entered') : gastoFalta(tot) || tc?.estado === 'desconhecida' ? T('gasto não conferido', 'spend not checked') : T('sem contatos', 'no contacts'))),
+        card(T('Custo por contato', 'Cost per contact'), til(tot.custo_por_contato, tot.incerto?.custo_por_contato, moeda), tot.custo_por_contato == null && motivo(tot.investimento == null ? T('sem investimento lançado', 'no investment entered') : gastoFalta(tot) || gastoSemVinculo(tot) || tc?.estado === 'desconhecida' ? T('gasto não conferido', 'spend not checked') : T('sem contatos', 'no contacts'))),
         cartaoMaturacao),
       // com base pequena a campanha de maior retorno não é "a melhor": é só o que se observou até agora
       melhor && (() => {
@@ -3621,6 +3631,7 @@ function abaCampanhas(projeto, per, n, feitas) {
         h('strong', null, c.retorno != null ? til(c.retorno, c.incerto?.retorno, (v) => num(v, 2) + '×') : '—'),
         h('span', null, c.retorno != null && c.incerto?.retorno && N(c.retorno) > 0 ? selo('med', T('◐ Base pequena', '◐ Small base'))
           : N(c.retorno) === 0 ? selo('ruim', T('✕ Sem receita atribuída', '✕ No attributed revenue'))
+          : gastoSemVinculo(c) ? selo('med', T('◐ Vínculo pendente', '◐ Match pending'))
           : gastoConflito(c) ? selo('med', T('◐ Conflito de investimento', '◐ Investment conflict'))
           : c.retorno == null && (gastoFalta(c) || c.cobertura_investimento?.estado === 'desconhecida') ? selo('med', T('◐ Gasto não conferido', '◐ Spend not checked'))
           : c.retorno == null && N(c.investimento) === 0 ? selo('', T('Investimento zero', 'Zero investment'))
@@ -3906,7 +3917,9 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
       !r ? T('ligado; ainda não puxou (puxa sozinho a cada 6 h quando o site recebe visitas).', 'on; not pulled yet (pulls by itself every 6 h while the site gets visits).')
         : r.erro ? h('span', { className: 'ruim' }, T('erro na última vez: ', 'error last time: ') + r.erro + dicaCredencial(id, r))
         : [T(`${num(r.campanhas, 0)} campanhas com gasto, ${num(r.lancados, 0)} lançamentos novos ou corrigidos`, `${num(r.campanhas, 0)} campaigns with spend, ${num(r.lancados, 0)} new or corrected entries`),
-          r.sem_par?.length ? h('span', { className: 'med' }, T(`. Sem campanha no kit com esse nome em utm_campaign: ${r.sem_par.join(', ')}`, `. No kit campaign with this name as utm_campaign: ${r.sem_par.join(', ')}`)) : '',
+          r.sem_par?.length ? h('span', { className: 'med' }, r.ambiguos?.length
+            ? T(`. Campanhas sem vínculo confirmado: ${r.sem_par.join(', ')}`, `. Campaigns without a confirmed match: ${r.sem_par.join(', ')}`)
+            : T(`. Sem campanha no kit com esse nome em utm_campaign: ${r.sem_par.join(', ')}`, `. No kit campaign with this name as utm_campaign: ${r.sem_par.join(', ')}`)) : '',
           r.dias_com_manual?.length ? h('span', { className: 'med' }, T(`. Não lançou em ${r.dias_com_manual.map(diaBR).join(', ')}: já há lançamento manual da campanha nesses dias.`, `. Skipped ${r.dias_com_manual.map(diaBR).join(', ')}: there is already a manual entry for the campaign on those days.`)) : '', '.',
           anuncioParado(resAn.em) && h('span', { className: 'med' }, T(` A última vez foi em ${diaBR(resAn.em.slice(0, 10))}: puxa a cada 6 h quando o site recebe visitas; sem visitas ou com o servidor parado, fica para trás. Use "Puxar agora".`, `last run on ${diaBR(resAn.em.slice(0, 10))}: it pulls every 6 h while the site gets visits; with no visits or the server down it falls behind. Use "Pull now".`))]);
   };
@@ -3967,7 +3980,8 @@ function montarAtribuicao(caixa, dados, qs, n, avisos = {}) {
     pendAn.length > 0 && h('ul', { className: 'id-anuncios' }, pendAn.map((x) => {
       const sel = escolha(x.candidatos || todas, null, T('Escolha a campanha', 'Choose the campaign'));
       return h('li', { className: 'med' }, h('strong', null, `${nomePlat(x.plataforma)} · ${x.nome}`), ` (${moeda(x.valor)}) `,
-        x.candidatos ? T('serve a mais de uma campanha do kit: não foi lançado. ', 'matches more than one kit campaign: not entered. ')
+        x.candidatos?.length === 1 ? T('mais de um anúncio disputa esse vínculo: não foi lançado. ', 'more than one ad matches this campaign: not entered. ')
+          : x.candidatos ? T('serve a mais de uma campanha do kit: não foi lançado. ', 'matches more than one kit campaign: not entered. ')
           : T('sem campanha do kit com esse nome: não foi lançado. ', 'no kit campaign with this name: not entered. '),
         T('Ligar a ', 'Link to '), sel, ' ', h('button', { type: 'button', className: 'mini', onclick: () => sel.value && decidir({ vinculo: { plataforma: x.plataforma, externo: x.id, nome: x.nome, campanha: Number(sel.value) } }) }, T('Ligar', 'Link')));
     })),

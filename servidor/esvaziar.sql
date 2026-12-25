@@ -6,7 +6,7 @@
 -- gasto, visita ou negócio o banco não é novo e isto apagaria dados.
 do $$
 declare
-  kit text[] := array['alertas_estado', 'anuncio_vinculos', 'anuncios_estado', 'campanha_apelidos', 'campanha_decisoes',
+  kit text[] := array['alertas_estado', 'anuncio_gasto_pendente', 'anuncio_vinculos', 'anuncios_estado', 'campanha_apelidos', 'campanha_decisoes',
     'campanhas', 'coleta_mudancas', 'conversoes_enviadas', 'eventos', 'investimento_conferido', 'investimentos', 'limites', 'negocios',
     'negocios_codigos', 'negocios_estado', 'negocios_historico', 'projetos', 'sais', 'visitas_metas', 'visitas_origem'];
   t text; tem boolean;
