@@ -7,7 +7,7 @@
 [![Essential tab of the dashboard: summary with changes, visits by day against the previous period, and points of attention](docs/painel.png)](https://zgroote.github.io/kit-telemetria/)
 
 - **Real privacy:** no cookies, no IP stored, and no personal data by default.
-- **Conversion and forms:** shows how many visits reach each funnel step and where people stop on each form field.
+- **Conversion and forms:** shows reach and progression through the funnel and where people stop in each form.
 - **Campaigns and return on your own data:** spend → contacts → CRM deals → revenue and return per $ (ROAS) by campaign.
 
 | Option | What you get and the trade-off |
@@ -25,7 +25,7 @@
 
 - **Privacy by default.** No cookies and no IP stored: to count visitors, the server uses a daily hash calculated with a random salt that is wiped the next day. In the default configuration, no one is tracked across days.
 - **Your data, your database.** Everything lives in a Postgres database that belongs to you. You can query via SQL, export to CSV, or read via the API ([guide, in Portuguese](docs/api.md): Google Sheets, Excel, Metabase, Looker Studio).
-- **Answers, not just numbers.** Goals and conversion rates by source, a funnel highlighting the largest gap between steps, buttons that appeared on screen that nobody clicked ("Ninguém clicou" / nobody clicked), and page sections that nobody reaches.
+- **Answers, not just numbers.** Goals and conversion rates by source, the largest drop in progression between SDK steps, buttons that appeared on screen that nobody clicked ("Ninguém clicou" / nobody clicked), and page sections that nobody reaches.
 - **Knows where visitors came from, even when apps hide it.** Clicking a bio link on Instagram opens the website inside the app's in-app browser, which often arrives as "direct". The kit recognizes this case, as well as `utm` parameters, ads (`gclid`, `fbclid`…), search engines, social networks, and AI tools like ChatGPT.
 - **Speed measured the way Google measures it.** LCP, INP, and CLS at p75, per site and per page, with zero configuration.
 - **Lightweight and dependency-free.** A single script file, compatible with plain HTML, WordPress, React, Next.js, and Vue (route changes count as new pages automatically).
@@ -37,7 +37,7 @@
     <td rowspan="2"><img src="docs/painel-celular.png" alt="Mobile dashboard"></td>
   </tr>
   <tr>
-    <td><img src="docs/painel-funil.png" alt="Funnel with the gap between steps and the largest gap marked"></td>
+    <td><img src="docs/painel-funil.png" alt="Screenshot of an earlier version of the funnel view"></td>
   </tr>
 </table>
 
@@ -48,7 +48,7 @@
 | **Audience** | Visits, unique daily visitors, pages viewed, active time, visits that left after the first page, devices, browsers, and network quality |
 | **Acquisition** | Source and medium (search, social, paid, email, AI, referral, direct), `utm` campaigns, conversion by source and by landing page |
 | **Content** | Pages with time, scroll depth, and exits; reach of each page section; most clicked (with the destination domain of links) and "Ninguém clicou" (nobody clicked) |
-| **Conversion** | Goals with conversion rate and total value, funnel with the largest gap between steps highlighted and the time between steps, funnel by landing page, and forms: where people stop, the most common validation failure per field, a comparison with the previous period, and what to fix |
+| **Conversion** | Goals with conversion rate and total value, funnel reach and progression, the largest progression drop between SDK steps, time for confirmed advances, reach by landing page, and form field analysis |
 | **Quality** | LCP, INP, and CLS at p75 per page and per device × network, load time, JavaScript errors, and failed assets |
 | **Heatmap** | Where people click on each page, by device, including outside buttons, overlaid on the website page, which scrolls along with the map |
 | **Compare** | Two periods of your choice side by side, each with its own filters or a saved segment (a named filter combination kept in the browser), showing length, filters, and what is incomplete on each side. When the key opens more than one site, it also compares visits, contacts, and cost per contact site by site, never adding up different currencies |
@@ -65,6 +65,8 @@
 | **Optional** | Returning visitor recognition (browser token or device fingerprinting), disabled by default and only with explicit consent |
 
 ## How it works
+
+In the funnel, **reach** counts visits that did a step in any order. **Progression** counts visits that completed every step through that point in order. Both use the visits in the report summary. Each advance rate uses progression through the previous step as its denominator. The table includes the transition from the site visit to the first SDK step. The largest-drop highlight compares transitions between SDK steps with at least 30 eligible visits.
 
 ```
 your website ── telemetria.js ──POST──> "coletar" function ──> "eventos" table (Postgres)

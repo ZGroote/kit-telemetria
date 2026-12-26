@@ -224,6 +224,38 @@ const entrar = async (pg, servidor = 'abc123', chave = 'k1') => {
 };
 
 const aba = async (pg, nome) => { await pg.click(`#abas a:text-is("${nome}")`); await pg.waitForTimeout(100); };
+
+// F3 R2 (fictício): 30 fizeram a→b→c, 30 só a, 40 só b, 20 só c e 20 só abriram a página.
+{
+  const salvo = { resumo: REL.resumo, funil_base: REL.funil_base, funil: REL.funil, funil_transicoes: REL.funil_transicoes, funil_sequencia: REL.funil_sequencia };
+  Object.assign(REL, {
+    resumo: { ...REL.resumo, sessoes: 140 },
+    funil_base: 140,
+    funil: [['visitou o site', -1, 140, 140, 80], ['a', 1, 60, 60, 30], ['b', 2, 70, 30, 0], ['c', 3, 50, 30, 0]]
+      .map(([etapa, ordem, alcance, progressao, pararam]) => ({ etapa, ordem, sessoes: alcance, alcance, progressao, pararam })),
+    funil_transicoes: [{ i: 2, de: 'a', para: 'b', elegiveis: 60, avancos: 30 }, { i: 3, de: 'b', para: 'c', elegiveis: 30, avancos: 30 }],
+    funil_sequencia: { passos: 3, visitas: 30, declarado: true }
+  });
+  const t = await abrir();
+  try {
+    await entrar(t.pg);
+    const atencao = t.pg.locator('section', { has: t.pg.getByRole('heading', { name: 'Pontos de atenção', exact: true }) });
+    const verTodos = atencao.getByText(/^Ver todos/);
+    if (await verTodos.isVisible()) await verTodos.click();
+    const titulo = 'Maior queda na progressão do funil:';
+    const alerta = (await atencao.locator('li strong').filter({ hasText: titulo }).textContent()).split(titulo)[1].trim();
+    await aba(t.pg, 'Conversão');
+    const secao = t.pg.locator('section', { has: t.pg.getByRole('heading', { name: 'Funil', exact: true }) });
+    const cartao = await secao.locator('.card').filter({ hasText: 'Maior queda na progressão' }).textContent();
+    assert.deepEqual([alerta, cartao], ['a → b', '50%Maior queda na progressãoa → b'],
+      'F3 R2: a queda de 80 em 140 até o primeiro passo aparece na tabela e fica fora dos destaques');
+    assert.match(await secao.locator('tbody tr').nth(1).textContent(), /42,9% \(60 de 140\)/);
+    assert.match(await secao.locator('.cv-perda.cv-pior').textContent(), /30 de 60 avançaram \(50%\)/);
+  } finally {
+    Object.assign(REL, salvo);
+    await t.c.close();
+  }
+}
 const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent));
 
 // 1) entrada: chave errada volta para a entrada com aviso; certa mostra o relatório
@@ -516,7 +548,7 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.match(await atencao.locator('li').first().textContent(), /✕/, 'o mais grave primeiro, com ícone além da cor');
   if (await atencao.getByText(/^Ver todos/).isVisible()) await atencao.getByText(/^Ver todos/).click();
   const todos = await atencao.locator('li').allTextContents();
-  assert.ok(todos.some((x) => /Menor avanço no funil: iniciou o pagamento → comprou/.test(x)) && todos.some((x) => /LCP de/.test(x)) && todos.some((x) => /O mais comum:/.test(x)));
+  assert.ok(todos.some((x) => /Maior queda na progressão do funil: iniciou o pagamento → comprou/.test(x)) && todos.some((x) => /LCP de/.test(x)) && todos.some((x) => /O mais comum:/.test(x)));
 
   const pedidosCamp = t.pedidos.filter((p) => p.params.campanhas === '1').length;
   assert.equal(pedidosCamp, 1, 'a Essencial consulta as campanhas uma vez');
@@ -677,26 +709,28 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   await t2.c.close();
 }
 
-// 8b) Conversão e Conteúdo: funil visual com a maior diferença marcada por texto, atritos do formulário com "Piorou" e
-//     retenção das partes das páginas mais abertas
+// 8b) Conversão e Conteúdo: alcance e progressão do funil, atritos do formulário e retenção das páginas.
 {
   const t = await abrir(); await entrar(t.pg); await aba(t.pg, 'Conversão');
   const funilSec = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Funil$/ }) });
-  // FUN-02..04: com o funil medido em sequência, o destaque é o menor avanço, com denominador e recorte
-  assert.deepEqual(await funilSec.locator('.cards .card span').allTextContents(), ['Menor avanço entre passos', 'Fizeram todos os passos na ordem', 'No último passo']);
-  // o total de visitas da demonstração muda com o dia (30 dias até hoje): vem do próprio relatório
-  const V = REL.resumo.sessoes, Vtxt = V.toLocaleString('pt-BR'), pctTodos = (100 * 104 / V).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
-  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  assert.match(await funilSec.locator('.cards').textContent(), new RegExp(`18,1%Menor avanço entre passosiniciou o pagamento → comprou \\(112 de 620\\)104Fizeram todos os passos na ordem${esc(pctTodos)}% das ${esc(Vtxt)} visitas.*118 de ${esc(Vtxt)} visitas, em qualquer ordem`));
+  assert.deepEqual(await funilSec.locator('.cards .card span').allTextContents(), ['Maior queda na progressão', 'Progressão · chegaram ao fim', 'Alcance do último passo']);
+  assert.match(await funilSec.textContent(), /82,4%Maior queda na progressão.*104Progressão · chegaram ao fim.*118Alcance do último passo/);
+  assert.match(await funilSec.textContent(), /Base: [\d.]+ visitas do resumo/);
   assert.equal(await funilSec.locator('.cv-passo').count(), 5);
-  assert.equal(await funilSec.locator('.cv-perda.cv-pior').count(), 1);
-  const piorTxt = await funilSec.locator('.cv-perda.cv-pior').textContent();
-  assert.match(piorTxt, /✕ menor avanço · 112 de 620 fizeram este passo depois do anterior \(18,1%\) · 508 sem avanço observado · 6 chegaram aqui sem o passo anterior · 3 min 30 s desde o passo anterior \(mediana de 112\)/);
-  assert.ok(!/−|perd|abandon/i.test(piorTxt.split('Ver por')[0]), 'nada de perda inferida');
-  await funilSec.locator('.cv-perda.cv-pior summary').click();
-  assert.match(await funilSec.locator('.cv-perda.cv-pior details').textContent(), /Origem: google 56 de 279 \(20,1%\).*Aparelho: celular 62 de 434.*Denominador: visitas que chegaram ao passo anterior.*o funil mostra onde, não o motivo/);
-  // o primeiro passo (visitou o site → viu um produto) é alcance: não há "antes" para medir
-  assert.ok(!(await funilSec.locator('.cv-perda').first().getAttribute('class')).includes('cv-medido'));
+  assert.doesNotMatch((await funilSec.locator('.cv-passo span').allTextContents()).join(' '), /−|perd|abandon/i, 'alcance sem perda inferida');
+  const primeiraPassagem = funilSec.locator('.cv-perda').first();
+  assert.match(await primeiraPassagem.textContent(), /Progressão: 3\.900 de [\d.]+ avançaram/);
+  assert.doesNotMatch(await primeiraPassagem.getAttribute('class'), /cv-pior/, 'a abertura do site fica fora do destaque');
+  const destaque = funilSec.locator('.cv-perda.cv-pior');
+  assert.equal(await destaque.count(), 1);
+  assert.match(await destaque.textContent(), /✕ maior queda na progressão · Progressão: 104 de 590 avançaram \(17,6%\) · 3 min 30 s desde o passo anterior \(mediana de 104 avanços\)/);
+  await destaque.locator('summary').click();
+  assert.match(await destaque.locator('details').textContent(), /Origem: google 52 de 266.*Aparelho: celular 57 de 413.*Denominador: visitas que fizeram a sequência até o passo anterior/);
+  const linhasFunil = await funilSec.locator('tbody tr').evaluateAll(rows => rows.map(tr => Array.from(tr.cells, td => td.textContent)));
+  assert.deepEqual(linhasFunil.at(-2), ['iniciou o pagamento', '620', '590', '50% (590 de 1.180)', '486']);
+  assert.deepEqual(linhasFunil.at(-1), ['comprou', '118', '104', '17,6% (104 de 590)', '0']);
+  const entradas = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Como chegaram ao funil$/ }) });
+  assert.match(await entradas.locator('thead').textContent(), /Base de visitas.*Progressão · chegaram ao fim/);
 
   const atr = t.pg.locator('.cv-atritos .card');
   assert.equal(await atr.count(), 4);
@@ -718,19 +752,17 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   assert.deepEqual(await ret.locator('.cv-ret').first().locator('.cv-parte > span').allTextContents(), ['topo', 'destaques', 'depoimentos'], 'da mais vista para a menos vista');
   assert.match(await ret.locator('.cv-ret').first().textContent(), /depoimentos33%7 s de permanência/);
   await t.c.close();
-  // passo seguinte com mais visitas (10 → 20, alcance e não sequência): nada de "−-10" nem "20 de 10".
-  // Servidor anterior (sem funil_transicoes): só o alcance, como antes
-  const salvoFunil = REL.funil, salvoTrans = [REL.funil_transicoes, REL.funil_sequencia];
+  // Servidor com o formato antigo: pares já medidos, mas só o alcance tem a base adequada.
+  const salvoFunil = REL.funil, salvoBase = REL.funil_base, salvoTrans = [REL.funil_transicoes, REL.funil_sequencia];
   REL.funil = [{ etapa: 'Produto', ordem: 1, sessoes: 10 }, { etapa: 'Carrinho', ordem: 2, sessoes: 20 }];
-  delete REL.funil_transicoes; delete REL.funil_sequencia;
+  delete REL.funil_base;
   const tf = await abrir(); await entrar(tf.pg); await aba(tf.pg, 'Conversão');
   const secF = tf.pg.locator('section', { has: tf.pg.locator('h2', { hasText: /^Funil$/ }) });
-  assert.doesNotMatch(await secF.textContent(), /−-|20 de 10/);
-  assert.match(await secF.locator('.cv-perda').textContent(), /^\+10 · \+100% sobre o passo anterior/);
-  assert.deepEqual(await secF.locator('.cards .card span').allTextContents(), ['No último passo'], 'sem diferença para menos, sem os cartões de diferença');
-  assert.match(await secF.locator('.cards').textContent(), /^20No último passovisitas, mais que as 10 do primeiro passo$/);
-  assert.match(await secF.locator('table').textContent(), /200% \(20 contra 10\)/);
-  REL.funil = salvoFunil; [REL.funil_transicoes, REL.funil_sequencia] = salvoTrans; await tf.c.close();
+  assert.equal(await secF.locator('.cv-perda').count(), 0);
+  assert.deepEqual(await secF.locator('.cards .card span').allTextContents(), ['Alcance do último passo']);
+  assert.match(await secF.textContent(), /Este servidor ainda não informa a progressão/);
+  assert.doesNotMatch(await secF.locator('table').textContent(), /Taxa de avanço|Progressão até aqui/);
+  REL.funil = salvoFunil; REL.funil_base = salvoBase; await tf.c.close();
 
   // auditoria F03/F04: passos deduzidos (servidor novo sem a lista) avisam e levam às Configurações, onde a lista é salva
   REL.funil_sequencia = { ...salvoTrans[1], declarado: false };

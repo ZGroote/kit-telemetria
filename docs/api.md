@@ -94,13 +94,14 @@ medições ficam nesse valor ou melhor. Tempos em segundos (`_s`) ou milissegund
 | `nunca_clicados` | `caminho`, `alvo`: apareceram na tela e ninguém clicou. |
 | `mapa_calor` | `caminho`, `disp`, `x` (% da largura), `y` (px desde o topo), `n` (cliques na célula). Só sem `&mapa=0`: com `&mapa=0` o relatório não calcula o mapa, e `&mapa=1` devolve só `mapa_calor` e `alturas` (o painel pede assim ao abrir a aba Mapa). |
 | `alturas` | `caminho`, `disp`, `altura` (px da página), `cliques`. Como `mapa_calor`. |
-| `funil` | `etapa`, `ordem`, `sessoes` (alcance: visitas que chegaram ao passo, em qualquer ordem). |
-| `funil_transicoes` | Um item por par de passos seguidos: `de`, `para`, `elegiveis` (chegaram a `de`), `avancos` (fizeram `para` depois de `de`, no relógio do navegador; empate no mesmo segundo conta como depois), `sem_avanco`, `ordem_desconhecida` (script antigo, sem relógio), `sem_anterior` (chegaram a `para` sem `de` antes), `mediana_s` e `n_tempo`, e `por` (`fonte`, `entrada`, `disp`: as 5 maiores, com `valor`, `elegiveis`, `avancos`). Vale a 1ª vez de cada passo na visita; só os passos dentro do período. |
-| `funil_sequencia` | `passos`, `visitas` (fizeram todos na ordem), `ordem_desconhecida`. |
+| `funil_base` | Visitas do resumo após os mesmos filtros, igual a `resumo.sessoes`. A presença do campo indica a semântica de progressão acumulada. |
+| `funil` | `etapa`, `ordem`, `alcance` (fez o passo em qualquer ordem, também disponível como `sessoes`), `progressao` (fez todos até aqui em ordem) e `pararam` (a progressão confirmada terminou aqui, sem completar o funil). O primeiro passo, “visitou o site”, vale a base inteira nas duas medidas. |
+| `funil_transicoes` | Pares de etapas do SDK, com `i` (ordem de destino), `de`, `para`, `elegiveis` (progressão até `de`), `avancos` (progressão até `para`), `sem_avanco` (diferença, incluindo ordem desconhecida), `ordem_desconhecida` (elegíveis que fizeram `para` sem relógio suficiente para confirmar o avanço), `sem_anterior` (alcance de `para` fora da progressão até `para`), `mediana_s` e `n_tempo` dos avanços, e `por` (`fonte`, `entrada`, `disp`: os 5 maiores recortes por base elegível, com `valor`, `elegiveis`, `avancos`). A taxa de avanço é `avancos / elegiveis` quando a base é positiva. |
+| `funil_sequencia` | `passos` é o número de etapas do SDK, `declarado` indica ordem definida nas configurações e `visitas` é a progressão até o último passo. A soma de `funil[].pararam` mais `visitas` dá `funil_base`. `ordem_desconhecida` conta visitas que fizeram todas as etapas do SDK mas têm relógio ausente, quando há pelo menos duas etapas. |
 
 | `tempo_etapas` | `etapa`, `mediana_s` (desde o passo anterior), `n`. |
-| `funil_por_entrada` | `entrada`, `etapa`, `ordem`, `sessoes`. |
-| `entradas_funil` | `entrada`, `origem`, `sessoes`, `chegaram_ao_fim`. |
+| `funil_por_entrada` | Alcance por página de entrada, com `entrada`, `etapa`, `ordem` e `sessoes`. “Visitou o site” traz a base daquela página. |
+| `entradas_funil` | `entrada`, `origem`, `sessoes` (visitas do resumo no grupo) e `chegaram_ao_fim` (progressão até o fim). As bases somam `funil_base` e as conclusões somam `funil_sequencia.visitas`. |
 | `campos` | `caminho`, `campo`, `chegaram`, `erros`, `pararam`. |
 | `campos_anterior` | O mesmo `campos` no período anterior. |
 | `campos_erros` | `caminho`, `campo`, `erro` (motivo da validação do navegador, como `valueMissing` ou `typeMismatch`), `n`. |
@@ -116,6 +117,8 @@ Campo sem dado vem `null` (por exemplo, `visitantes` de visitas da versão 1, qu
 vazias vêm `[]`. Nenhum campo traz o código do visitante, IP ou qualquer coisa que identifique alguém: só contagens.
 O cabeçalho `x-chave-tipo` da resposta diz o que a chave pode: `leitura` ou `completa`.
 
+No funil, o servidor conta a primeira ocorrência de cada etapa do SDK no período. Empates no relógio do navegador contam em ordem. A partir da segunda etapa do SDK, relógio ausente impede confirmar a passagem. Etapas declaradas que ninguém fez aparecem com zero. Sem declaração, a ordem é deduzida dos eventos do período. Quando só existe o passo “visitou o site”, a progressão termina nele para toda a base.
+
 **Por que um campo vem vazio.** `null` ou `[]` quase sempre é uma destas causas, não "zero":
 
 | Campo | Vazio quando |
@@ -125,7 +128,7 @@ O cabeçalho `x-chave-tipo` da resposta diz o que a chave pode: `leitura` ou `co
 | `vitals`, `lcp_p75_ms`… | Velocidade desligada. `inp_p75_ms` só existe quando alguém toca ou clica. |
 | `erros` | Erros desligados. |
 | `goals`, `conversoes`, `taxa_conversao` | Metas desligadas, ou o site não chama `Telemetria.goal`. |
-| `funil`, `funil_*`, `tempo_etapas` | O site não chama `Telemetria.etapa`. |
+| `funil_transicoes`, `tempo_etapas` | O período não tem pares de etapas do SDK para a medida. |
 | `campos*` | Nenhum formulário com campo que tenha `name`, `id` ou `data-tel`. |
 | `pessoas` | "Reconhecer quem volta" desligado. |
 | `mapa_calor`, `alturas` | Pedido com `&mapa=0`, ou cliques desligados. |

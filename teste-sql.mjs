@@ -791,6 +791,25 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   await db.exec(`insert into eventos(projeto,sessao,pv,tipo,caminho,dados,criado) values ${linhas.join(',')}`);
   const r = (await um(`select relatorio_periodo('funil', now() - interval '1 day', now()) x`)).x;
   assert.deepEqual(r.funil.filter((x) => x.ordem >= 0).map((x) => [x.etapa, x.sessoes]), [['produto', 60], ['reserva', 50]], 'alcance de 60 e 50');
+  // Fixture fictícia: 40 visitas reservaram sem ver produto. Contam no alcance, mas só 10 concluíram o funil.
+  assert.equal(r.entradas_funil.reduce((n, x) => n + x.chegaram_ao_fim, 0), 10, 'F3: chegaram ao fim exige progressão, mesmo por entrada e origem');
+  const conferirFunil = (rel, medidas) => {
+    const { funil, funil_base: base, funil_sequencia: { visitas: fim }, entradas_funil: entradas } = rel;
+    assert.equal(base, rel.resumo.sessoes);
+    assert.equal(funil[0].alcance, base);
+    assert.equal(funil[0].progressao, base);
+    assert.deepEqual(funil.map(x => [x.alcance, x.progressao, x.pararam]), medidas);
+    for (const [i, passo] of funil.entries()) {
+      assert.ok(passo.progressao <= passo.alcance && passo.alcance <= base);
+      if (i) assert.ok(passo.progressao <= funil[i - 1].progressao);
+    }
+    assert.equal(funil.reduce((n, x) => n + x.pararam, fim), base);
+    assert.equal(entradas.reduce((n, x) => n + x.sessoes, 0), base);
+    assert.equal(entradas.reduce((n, x) => n + x.chegaram_ao_fim, 0), fim);
+  };
+  conferirFunil(r, [[100, 100, 40], [60, 60, 50], [50, 10, 0]]);
+  const filtrado = (await um(`select relatorio('funil', now() - interval '1 day', now(), null, 'google') x`)).x;
+  conferirFunil(filtrado, [[70, 70, 40], [30, 30, 30], [40, 0, 0]]);
   const t = r.funil_transicoes[0];
   assert.deepEqual([t.de, t.para, t.elegiveis, t.avancos, t.sem_avanco, t.sem_anterior, t.ordem_desconhecida, +t.mediana_s, t.n_tempo],
     ['produto', 'reserva', 60, 10, 50, 40, 0, 30, 10], 'avanço 10/60, 50 sem avanço observado, 40 entradas sem a etapa anterior');
@@ -801,16 +820,18 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   // repetição, empate, volta ao anterior, script antigo (sem seg) e três passos
   const ev = (s, nome, ordem, seg) => `('funil2','${s}','p${s}','etapa','/','${JSON.stringify(seg == null ? { nome, ordem } : { nome, ordem, seg })}',now() - interval '1 hour')`;
   await db.exec(`insert into eventos(projeto,sessao,pv,tipo,caminho,dados,criado) values
-    ${['s1', 's2', 's3', 's4'].map((s) => `('funil2','${s}','p${s}','view','/','{"entrada":1}',now() - interval '2 hours')`).join(',')},
+    ${['s1', 's2', 's3', 's4', 's5'].map((s) => `('funil2','${s}','p${s}','view','/','{"entrada":1}',now() - interval '2 hours')`).join(',')},
     ${ev('s1', 'a', 1, 5)}, ${ev('s1', 'b', 2, 5)}, ${ev('s1', 'c', 3, 6)},
-    ${ev('s2', 'b', 2, 3)}, ${ev('s2', 'a', 1, 8)},
+    ${ev('s2', 'b', 2, 3)}, ${ev('s2', 'a', 1, 8)}, ${ev('s2', 'c', 3, 4)},
     ${ev('s3', 'a', 1, null)}, ${ev('s3', 'b', 2, 9)},
     ${ev('s4', 'a', 1, 2)}, ${ev('s4', 'a', 1, 7)}, ${ev('s4', 'b', 2, 4)}, ${ev('s4', 'c', 3, 1)}`);
   const r2 = (await um(`select relatorio_periodo('funil2', now() - interval '1 day', now()) x`)).x;
   const [ab, bc] = r2.funil_transicoes;
-  // s1 empate = avanço; s4 vale a 1ª vez de "a" (2 < 4); s2 fez "b" antes de "a": sem avanço e sem o anterior; s3 sem relógio
-  assert.deepEqual([ab.elegiveis, ab.avancos, ab.sem_avanco, ab.ordem_desconhecida, ab.sem_anterior], [4, 2, 1, 1, 1]);
-  assert.deepEqual([bc.de, bc.para, bc.elegiveis, bc.avancos, bc.sem_avanco, bc.sem_anterior], ['b', 'c', 4, 1, 3, 1], 's4 fez "c" antes de "b"');
+  // s1 empate; s4 primeira vez de "a"; s2 fez b→c sem prefixo válido; s3 sem relógio; s5 só abriu a página.
+  conferirFunil(r2, [[5, 5, 1], [4, 4, 2], [4, 2, 1], [3, 1, 0]]);
+  assert.deepEqual([ab.elegiveis, ab.avancos, ab.sem_avanco, ab.ordem_desconhecida, ab.sem_anterior], [4, 2, 2, 1, 2]);
+  assert.deepEqual([bc.de, bc.para, bc.elegiveis, bc.avancos, bc.sem_avanco, bc.sem_anterior], ['b', 'c', 2, 1, 1, 2], 'só s1 e s4 fizeram a→b');
+  assert.deepEqual(bc.por.entrada.map(x => [x.elegiveis, x.avancos]), [[2, 1]]);
   assert.deepEqual(r2.funil_sequencia, { passos: 3, visitas: 1, ordem_desconhecida: 0, declarado: false }, 'só s1 fez a, b e c na ordem');
 
   // auditoria F03/F04: 100 abriram o tour, 40 a planta, 5 agendaram; uma visita mandou uma etapa "x" de outro fluxo
@@ -825,17 +846,22 @@ assert.equal((await um('select count(*)::int n from sais')).n, 1);
   lin3.push(ev3(100, 'x', 9));
   await db.exec(`insert into eventos(projeto,sessao,pv,tipo,caminho,dados,criado) values ${lin3.join(',')}`);
   const r3 = async () => (await um(`select relatorio_periodo('funil3', now() - interval '1 day', now()) x`)).x;
-  assert.deepEqual((await r3()).funil_sequencia, { passos: 4, visitas: 0, ordem_desconhecida: 0, declarado: false }, 'deduzido: a etapa "x" virou passo e zerou');
+  const deduzido = await r3();
+  assert.deepEqual(deduzido.funil_sequencia, { passos: 4, visitas: 0, ordem_desconhecida: 0, declarado: false }, 'deduzido: a etapa "x" virou passo e zerou');
+  conferirFunil(deduzido, [[100, 100, 0], [100, 100, 60], [40, 40, 35], [5, 5, 5], [1, 0, 0]]);
   await db.exec(`update projetos set funil = '["tour","planta","agendou"]' where id = 'funil3'`);
   let d3 = await r3();
   assert.deepEqual(d3.funil_sequencia, { passos: 3, visitas: 5, ordem_desconhecida: 0, declarado: true }, 'declarado: "x" fica de fora');
+  conferirFunil(d3, [[100, 100, 0], [100, 100, 60], [40, 40, 35], [5, 5, 0]]);
   // ninguém agendou (ou o site parou de mandar): o passo continua lá, com 0, e o funil não "melhora"
   await db.exec(`delete from eventos where projeto = 'funil3' and dados->>'nome' = 'agendou'`);
   d3 = await r3();
   assert.deepEqual(d3.funil_sequencia, { passos: 3, visitas: 0, ordem_desconhecida: 0, declarado: true });
   assert.deepEqual(d3.funil.filter((x) => x.ordem >= 0).map((x) => [x.etapa, x.sessoes]), [['tour', 100], ['planta', 40], ['agendou', 0]]);
   assert.deepEqual(d3.funil_transicoes.map((t) => [t.de, t.para, t.elegiveis, t.avancos]), [['tour', 'planta', 100, 40], ['planta', 'agendou', 40, 0]]);
-  assert.equal(d3.entradas_funil[0].chegaram_ao_fim, 0, 'chegar ao fim = fazer o último passo declarado');
+  conferirFunil(d3, [[100, 100, 0], [100, 100, 60], [40, 40, 40], [0, 0, 0]]);
+  await db.exec("update projetos set funil = '[]' where id = 'funil3'; delete from eventos where projeto = 'funil3' and tipo = 'etapa'");
+  conferirFunil(await r3(), [[100, 100, 0]]);
 }
 
 // PERF-03: relatorio_mapa dá o mesmo que a consulta anterior (join com as aberturas), em ordem estável

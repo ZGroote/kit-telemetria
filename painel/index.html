@@ -1817,6 +1817,14 @@ function resultadoComparar(lados, rel, hoje) {
 
 // ---- Relatório: busca e desenha a aba atual ----
 let seq = 0;
+// Servidores anteriores devolvem alcance e podem devolver pares isolados, sem o prefixo da F3.
+function passagensFunil(r, funil) {
+  if (N(r.funil_base) == null) return [];
+  return funil.slice(1).map((f, j) => {
+    const de = funil[j], medido = r.funil_transicoes?.find((t) => t.i === f.ordem);
+    return { ...medido, de: de.etapa, para: f.etapa, elegiveis: de.progressao, avancos: f.progressao, pararam: de.pararam };
+  });
+}
 async function carregar() {
   const projeto = $('projeto').value, per = periodo(), n = ++seq;
   Estudio.ativar(false);
@@ -1847,21 +1855,17 @@ async function carregar() {
   const maxDia = Math.max(0, ...L('por_dia').map((d) => N(d.sessoes) || 0));
   const maxFonte = Math.max(0, ...L('fontes').map((d) => N(d.sessoes) || 0));
   const funil = [...L('funil')].sort((x, y) => N(x.ordem) - N(y.ordem));
-  const topoFunil = N(funil[0]?.sessoes) || 0;
-  // um passo depois pode ter mais visitas (alcance: chega-se a ele sem passar pelo anterior); as barras usam o maior
-  const maxFunil = Math.max(0, ...funil.map((f) => N(f.sessoes) || 0));
-  const pctPasso = (a, b) => N(a) > N(b) && N(b) ? `${pctCurto(a, b)} (${num(a, 0)} ${T('contra', 'vs.')} ${num(b, 0)})` : pct(a, b);   // nunca "20 de 10"
-  let pior = -1, menor = 1;   // maior diferença proporcional entre passos seguidos (alcance, não sequência)
-  funil.forEach((f, i) => { const p = i && N(funil[i - 1].sessoes); if (p > 0 && N(f.sessoes) / p < menor) { menor = N(f.sessoes) / p; pior = i; } });
-  // Funil em sequência (servidor com funil_transicoes): entre dois passos, quem fez o segundo DEPOIS do primeiro. Aí o
-  // destaque é o menor avanço medido (com base), não a diferença de alcance. Sem o campo (servidor anterior), só alcance.
-  const trans = L('funil_transicoes'), seqF = r.funil_sequencia;
-  const transDe = (i) => i > 1 ? trans.find((t) => t.de === funil[i - 1].etapa && t.para === funil[i].etapa) : null;
-  const taxaAv = (t) => N(t.elegiveis) ? N(t.avancos) / N(t.elegiveis) : null;
-  if (trans.length) {
-    pior = -1; let m = 2;
-    funil.forEach((f, i) => { const t = transDe(i); if (t && N(t.elegiveis) >= BASE && taxaAv(t) < m) { m = taxaAv(t); pior = i; } });
-  }
+  const baseFunil = N(r.funil_base) ?? N(s.sessoes);
+  const temProgressao = N(r.funil_base) != null;
+  const passagens = passagensFunil(r, funil), seqF = r.funil_sequencia;
+  const passagensSDK = passagens.slice(1); // a abertura é o passo sintético
+  let pior = -1, menor = 1;
+  passagensSDK.forEach((t, i) => {
+    if (N(t.elegiveis) >= BASE && t.avancos / t.elegiveis < menor) {
+      menor = t.avancos / t.elegiveis;
+      pior = i + 2;
+    }
+  });
   const v = r.vitals || {};
   const vit = (titulo, val, txt, bom, ruim, k) => {
     const fx = faixa(val, bom, ruim), teto = ruim * 1.5, pBom = 100 * bom / teto, pRuim = 100 * ruim / teto;
@@ -1884,8 +1888,8 @@ async function carregar() {
       poucas && h('small', { className: 'med' }, T(`pista: menos de ${BASE} amostras`, `hint: fewer than ${BASE} samples`)));
   };
   const fpe = L('funil_por_entrada');
-  const celFunil = (en, et) => N(fpe.find((x) => x.entrada === en && x.etapa === et)?.sessoes) || 0;
-  const entradasFunil = [...new Set(fpe.map((x) => x.entrada))].sort((x, y) => celFunil(y, funil[0]?.etapa) - celFunil(x, funil[0]?.etapa)).slice(0, 15);
+  const celFunil = (en, f) => N(fpe.find((x) => x.entrada === en && (temProgressao ? x.ordem === f?.ordem : x.etapa === f?.etapa))?.sessoes) || 0;
+  const entradasFunil = [...new Set(fpe.map((x) => x.entrada))].sort((x, y) => celFunil(y, funil[0]) - celFunil(x, funil[0])).slice(0, 15);
   const taxaConv = (x) => N(x.sessoes) ? 100 * N(x.conversoes) / N(x.sessoes) : null;
 
   const cfg = { ...Object.fromEntries(coleta.map(([id]) => [id, true])), identificar: 'off', ...(r.config || {}) };
@@ -1944,72 +1948,41 @@ async function carregar() {
       h('button', { type: 'button', className: 'link', onclick: () => { gravar('tel-passos', '1'); caixa.remove(); } }, T('Dispensar', 'Dismiss')));
     return caixa;
   };
-  // Funil visual: barra por passo (largura = % do início), e entre os passos a diferença e o tempo mediano. O relatório
-  // conta as visitas que chegaram a cada passo (alcance), não a sequência: a diferença entre dois passos não prova que
-  // alguém desistiu, então nada aqui fala em perda ou abandono. A maior diferença leva ✕ e o texto, não só a cor.
   const funilVisual = () => {
-    if (funil.length < 2 || !topoFunil) return '';
+    if (funil.length < 2) return '';
     const ultimo = funil.at(-1);
-    let maiorAbs = -1, nAbs = 0;   // só diferença para menos: passo com mais visitas que o anterior não é "diferença"
-    funil.forEach((f, i) => { if (i) { const d = (N(funil[i - 1].sessoes) || 0) - (N(f.sessoes) || 0); if (d > nAbs) { nAbs = d; maiorAbs = i; } } });
-    const perda = (i) => (N(funil[i - 1].sessoes) || 0) - (N(funil[i].sessoes) || 0);
-    const entre = (i) => { const p = perda(i), base = funil[i - 1].sessoes;
-      return p > 0 ? T(`−${num(p, 0)} · −${pctCurto(p, base)} do passo anterior`, `−${num(p, 0)} · −${pctCurto(p, base)} vs. the previous step`)
-        : p < 0 ? T(`+${num(-p, 0)}${N(base) ? ` · +${pctCurto(-p, base)}` : ''} sobre o passo anterior (há quem chegue aqui sem passar por ele)`, `+${num(-p, 0)}${N(base) ? ` · +${pctCurto(-p, base)}` : ''} vs. the previous step (some visits reach it without the previous one)`)
-        : T('igual ao passo anterior', 'same as the previous step'); };
-    const maisQueTopo = (N(ultimo.sessoes) || 0) > topoFunil;
-    // medido em sequência: o texto entre os passos diz quem avançou, quem não avançou e quem chegou sem o anterior
-    const medido = (t) => {
-      const pequena = N(t.elegiveis) < BASE;
-      return [T(`${num(t.avancos, 0)} de ${num(t.elegiveis, 0)} fizeram este passo depois do anterior (${pctCurto(t.avancos, t.elegiveis)})`,
-          `${num(t.avancos, 0)} of ${num(t.elegiveis, 0)} did this step after the previous one (${pctCurto(t.avancos, t.elegiveis)})`),
-        pequena ? T(' · base pequena', ' · small base') : '',
-        T(` · ${num(t.sem_avanco, 0)} sem avanço observado`, ` · ${num(t.sem_avanco, 0)} with no observed progress`),
-        N(t.sem_anterior) > 0 ? T(` · ${num(t.sem_anterior, 0)} chegaram aqui sem o passo anterior`, ` · ${num(t.sem_anterior, 0)} got here without the previous step`) : '',
-        N(t.ordem_desconhecida) > 0 ? T(` · ${num(t.ordem_desconhecida, 0)} sem ordem conhecida (script antigo)`, ` · ${num(t.ordem_desconhecida, 0)} with unknown order (old script)`) : '',
-        t.mediana_s != null ? T(` · ${seg(t.mediana_s)} desde o passo anterior (mediana de ${num(t.n_tempo, 0)})`, ` · ${seg(t.mediana_s)} from the previous step (median of ${num(t.n_tempo, 0)})`) : ''];
-    };
-    // FUN-04: abrir a passagem mostra o recorte das visitas que chegaram ao passo anterior (mesmos filtros do painel)
     const recorte = (t) => {
+      if (!t.por || !t.elegiveis) return '';
       const dims = [['fonte', T('Origem', 'Source'), (v) => v], ['entrada', T('Página de entrada', 'Landing page'), caminhoNome], ['disp', T('Aparelho', 'Device'), dispositivoNome]];
       return h('details', { className: 'cv-recorte' }, h('summary', null, T('Ver por origem, página de entrada e aparelho', 'See by source, landing page, and device')),
-        dims.map(([k, nome, fmt]) => (t.por?.[k] || []).length > 0 && h('p', null, h('strong', null, nome + ': '),
+        dims.map(([k, nome, fmt]) => (t.por[k] || []).length > 0 && h('p', null, h('strong', null, nome + ': '),
           t.por[k].map((x) => `${fmt(x.valor)} ${num(x.avancos, 0)} ${T('de', 'of')} ${num(x.elegiveis, 0)} (${pctCurto(x.avancos, x.elegiveis)})${N(x.elegiveis) < BASE ? T(', base pequena', ', small base') : ''}`).join(' · '))),
-        h('p', { className: 'dica' }, T('Denominador: visitas que chegaram ao passo anterior no período. O formulário aparece em "Atritos no formulário", com os mesmos filtros. Por que alguém não seguiu depende de investigar a página: o funil mostra onde, não o motivo.',
-          'Denominator: visits that reached the previous step in the period. The form is under "Form friction", with the same filters. Why someone did not continue needs a look at the page: the funnel shows where, not why.')));
+        h('p', { className: 'dica' }, T('Denominador: visitas que fizeram a sequência até o passo anterior, neste recorte.',
+          'Denominator: visits in this segment that completed the sequence through the previous step.')));
     };
-    const cards = trans.length ? h('div', { className: 'cards' },
-      pior > 0 && card(T('Menor avanço entre passos', 'Lowest progress between steps'), pctCurto(transDe(pior).avancos, transDe(pior).elegiveis),
-        h('small', null, `${funil[pior - 1].etapa} → ${funil[pior].etapa} (${num(transDe(pior).avancos, 0)} ${T('de', 'of')} ${num(transDe(pior).elegiveis, 0)})`)),
-      seqF && card(T('Fizeram todos os passos na ordem', 'Did every step in order'), num(seqF.visitas, 0),
-        h('small', null, T(`${pctCurto(seqF.visitas, topoFunil)} das ${num(topoFunil, 0)} visitas`, `${pctCurto(seqF.visitas, topoFunil)} of ${num(topoFunil, 0)} visits`)
-          + (N(seqF.ordem_desconhecida) > 0 ? T(`; ${num(seqF.ordem_desconhecida, 0)} fizeram todos sem ordem conhecida`, `; ${num(seqF.ordem_desconhecida, 0)} did all with unknown order`) : ''))),
-      card(T('No último passo', 'At the last step'), maisQueTopo ? num(ultimo.sessoes, 0) : pctCurto(ultimo.sessoes, topoFunil), h('small', null, maisQueTopo
-        ? T(`visitas, mais que as ${num(topoFunil, 0)} do primeiro passo`, `visits, more than the ${num(topoFunil, 0)} at the first step`)
-        : T(`${num(ultimo.sessoes, 0)} de ${num(topoFunil, 0)} visitas, em qualquer ordem`, `${num(ultimo.sessoes, 0)} of ${num(topoFunil, 0)} visits, in any order`))))
-    : h('div', { className: 'cards' },
-      pior > 0 && card(T('Maior diferença entre passos', 'Largest gap between steps'), pctCurto(perda(pior), funil[pior - 1].sessoes), h('small', null, `${funil[pior - 1].etapa} → ${funil[pior].etapa}`)),
-      maiorAbs > 0 && card(T('Maior diferença em visitas', 'Largest gap in visits'), num(perda(maiorAbs), 0), h('small', null, T(`a menos em ${funil[maiorAbs].etapa} que em ${funil[maiorAbs - 1].etapa}`, `fewer at ${funil[maiorAbs].etapa} than at ${funil[maiorAbs - 1].etapa}`))),
-      card(T('No último passo', 'At the last step'), maisQueTopo ? num(ultimo.sessoes, 0) : pctCurto(ultimo.sessoes, topoFunil), h('small', null, maisQueTopo
-        ? T(`visitas, mais que as ${num(topoFunil, 0)} do primeiro passo`, `visits, more than the ${num(topoFunil, 0)} at the first step`)
-        : T(`${num(ultimo.sessoes, 0)} de ${num(topoFunil, 0)} visitas`, `${num(ultimo.sessoes, 0)} of ${num(topoFunil, 0)} visits`))));
+    const cards = h('div', { className: 'cards' },
+      pior > 0 && card(T('Maior queda na progressão', 'Largest progression drop'), pctCurto(passagens[pior - 1].pararam, passagens[pior - 1].elegiveis),
+        h('small', null, `${funil[pior - 1].etapa} → ${funil[pior].etapa}`)),
+      temProgressao && card(T('Progressão · chegaram ao fim', 'Progression · reached the end'), num(ultimo.progressao, 0),
+        h('small', null, T(`${pctCurto(ultimo.progressao, baseFunil)} da base do funil`, `${pctCurto(ultimo.progressao, baseFunil)} of the funnel population`))),
+      card(T('Alcance do último passo', 'Reach of the final step'), num(ultimo.sessoes, 0),
+        h('small', null, T(`${pctCurto(ultimo.sessoes, baseFunil)} da base do funil`, `${pctCurto(ultimo.sessoes, baseFunil)} of the funnel population`))));
     const passos = h('ol', { className: 'cv-funil' }, funil.map((f, i) => {
-      const t = L('tempo_etapas').find((x) => x.etapa === f.etapa), tr = transDe(i);
-      if (tr) return [h('li', { className: 'cv-perda cv-medido' + (i === pior ? ' cv-pior' : '') },
-          i === pior && h('strong', { className: 'ruim' }, '✕ ' + T('menor avanço', 'lowest progress') + ' · '), medido(tr), recorte(tr)),
+      const t = passagens[i - 1];
+      const alcance = N(f.alcance ?? f.sessoes);
+      return [t && t.elegiveis > 0 && h('li', { className: 'cv-perda cv-medido' + (i === pior ? ' cv-pior' : '') },
+          i === pior && h('strong', { className: 'ruim' }, '✕ ' + T('maior queda na progressão', 'largest progression drop') + ' · '),
+          T(`Progressão: ${num(t.avancos, 0)} de ${num(t.elegiveis, 0)} avançaram (${pctCurto(t.avancos, t.elegiveis)})`,
+            `Progression: ${num(t.avancos, 0)} of ${num(t.elegiveis, 0)} advanced (${pctCurto(t.avancos, t.elegiveis)})`),
+          t.elegiveis < BASE ? T(' · base pequena', ' · small base') : '',
+          N(t.ordem_desconhecida) > 0 && T(` · ${num(t.ordem_desconhecida, 0)} sem ordem conhecida`, ` · ${num(t.ordem_desconhecida, 0)} with unknown order`),
+          t.mediana_s != null && T(` · ${seg(t.mediana_s)} desde o passo anterior (mediana de ${num(t.n_tempo, 0)} avanços)`,
+            ` · ${seg(t.mediana_s)} since the previous step (median across ${num(t.n_tempo, 0)} advances)`),
+          recorte(t)),
         h('li', { className: 'cv-passo' },
-          h('div', null, h('strong', null, f.etapa), h('span', null, `${num(f.sessoes, 0)} · ${pctCurto(f.sessoes, topoFunil)}`)),
-          h('div', { className: 'cv-trilho' }, h('i', { style: `width:${Math.max(N(f.sessoes) ? 0.5 : 0, 100 * (N(f.sessoes) || 0) / maxFunil)}%` })))];
-      return [i > 0 && h('li', { className: 'cv-perda' + (i === pior ? ' cv-pior' : ''), 'aria-hidden': 'true' },
-
-          i === pior && h('strong', { className: 'ruim' }, '✕ ' + T('maior diferença', 'largest gap') + ' · '),
-          entre(i),
-          t && T(` · ${seg(t.mediana_s)} desde o passo anterior`, ` · ${seg(t.mediana_s)} from the previous step`)),
-        h('li', { className: 'cv-passo' },
-          h('div', null, h('strong', null, f.etapa), h('span', null, `${num(f.sessoes, 0)} · ${pctCurto(f.sessoes, topoFunil)}`)),
-          h('div', { className: 'cv-trilho' }, h('i', { style: `width:${Math.max(N(f.sessoes) ? 0.5 : 0, 100 * (N(f.sessoes) || 0) / maxFunil)}%` })))];
+          h('div', null, h('strong', null, f.etapa), h('span', null, T(`Alcance: ${num(alcance, 0)}`, `Reach: ${num(alcance, 0)}`))),
+          h('div', { className: 'cv-trilho' }, h('i', { style: `width:${baseFunil ? 100 * alcance / baseFunil : 0}%` })))];
     }));
-    // servidor com passos declarados (auditoria F03/F04): sem a lista, os passos saem do que aconteceu no período
     const deduzido = seqF?.declarado === false && h('p', { className: 'dica', role: 'note' },
       T('Passos deduzidos do que aconteceu no período: um passo que ninguém fez some daqui (e o funil parece melhorar), e uma etapa de outro fluxo vira passo. Declare os passos em ',
         'Steps inferred from what happened in the period: a step nobody did disappears from here (and the funnel looks better), and a step from another flow becomes required. Declare the steps in '),
@@ -2069,20 +2042,14 @@ async function carregar() {
     const pocos = N(s.sessoes) == null || N(s.sessoes) < BASE;
     let conferindo = true;   // a consulta das campanhas ainda não voltou: "nada fora do normal" ainda não vale
     const nomeDaAba = (id) => { const a = ABAS.find(([x]) => x === id); return T(a[1], a[2]); };
-    if (pior > 0 && transDe(pior)) {
-      const t = transDe(pior);
-      itens.push(['med', T(`Menor avanço no funil: ${t.de} → ${t.para}`, `Lowest funnel progress: ${t.de} → ${t.para}`),
-        T(`Só ${num(t.avancos, 0)} de ${num(t.elegiveis, 0)} visitas fizeram "${t.para}" depois de "${t.de}" (${pctCurto(t.avancos, t.elegiveis)}). Por que as outras não seguiram não aparece aqui: veja origem, página e aparelho no funil e o formulário.`,
-          `Only ${num(t.avancos, 0)} of ${num(t.elegiveis, 0)} visits did "${t.para}" after "${t.de}" (${pctCurto(t.avancos, t.elegiveis)}). Why the others did not continue is not shown here: check source, page, and device in the funnel, and the form.`),
+    if (pior > 0) {
+      const t = passagens[pior - 1];
+      itens.push(['med', T(`Maior queda na progressão do funil: ${t.de} → ${t.para}`, `Largest funnel progression drop: ${t.de} → ${t.para}`),
+        T(`${num(t.pararam, 0)} de ${num(t.elegiveis, 0)} visitas (${pctCurto(t.pararam, t.elegiveis)}) fizeram a sequência até “${t.de}” e ficaram sem avanço confirmado.`,
+          `${num(t.pararam, 0)} of ${num(t.elegiveis, 0)} visits (${pctCurto(t.pararam, t.elegiveis)}) completed the sequence through “${t.de}” and had no confirmed advance.`),
         'conversao', { titulo: T('Funil', 'Funnel'), sel: '.cv-pior' }, T('Ver no funil', 'See in the funnel')]);
-    } else if (pior > 0) {
-      const de = funil[pior - 1], para = funil[pior], perdidos = (N(de.sessoes) || 0) - (N(para.sessoes) || 0);
-      if (N(de.sessoes) >= BASE && perdidos > 0) itens.push(
-['med', T(`Maior diferença no funil: ${de.etapa} → ${para.etapa}`, `Largest funnel gap: ${de.etapa} → ${para.etapa}`),
-        T(`${num(perdidos, 0)} visitas a menos no passo seguinte (${pctCurto(perdidos, de.sessoes)}). O funil conta quem chegou a cada passo, não quem desistiu.`, `${num(perdidos, 0)} fewer visits at the next step (${pctCurto(perdidos, de.sessoes)}). The funnel counts who reached each step, not who gave up.`), 'conversao',
-        { titulo: T('Funil', 'Funnel'), sel: '.cv-pior' }, T('Ver no funil', 'See in the funnel')]);
     }
-    if (funil.length < 2 || topoFunil < BASE) semBase.push(T('funil', 'funnel'));
+    if (!passagensSDK.some((t) => N(t.elegiveis) >= BASE)) semBase.push(T('funil', 'funnel'));
     const comBase = L('campos').filter((c) => N(c.chegaram) >= BASE);
     const piorou = comBase.map((c) => { const b = L('campos_anterior').find((x) => x.caminho === c.caminho && x.campo === c.campo);
       return [c, b && N(b.chegaram) >= BASE ? abandono(c) - abandono(b) : null]; }).filter(([, d]) => d >= 5).sort((x, y) => y[1] - x[1])[0];
@@ -2313,17 +2280,22 @@ async function carregar() {
         'How many visits came (volume) and how many of them completed any goal (rate) change for different reasons: read them separately. The rate is compared in percentage points (pp) with the previous period of the same length.'),
         h('div', { className: 'cards' }, ...['visitas', 'taxa'].map((id) => numerosResumo.find(([x]) => x === id)[2]()))),
       metas(),
-      bloco(T('Funil', 'Funnel'), T('Das visitas ao site, quantas chegaram a cada passo, contadas em cada um (não em sequência). Em vermelho, a maior diferença entre passos seguidos: comece a investigar por ali.', 'How many site visits reached each step, counted at each step (not in sequence). In red, the largest gap between consecutive steps: start investigating there.'),
+      bloco(T('Funil', 'Funnel'), T(`Base: ${num(baseFunil, 0)} visitas do resumo. Alcance conta quem fez cada passo em qualquer ordem. Progressão conta quem fez todos os passos até ali, em ordem.`,
+        `Population: ${num(baseFunil, 0)} visits from the summary. Reach counts visits that did each step in any order. Progression counts visits that did every step through that point in order.`),
         funilVisual(),
-        tabela(funil, [[T('Passo', 'Step'), (f) => funil.indexOf(f) === pior ? T(`${f.etapa} (maior diferença)`, `${f.etapa} (largest gap)`) : f.etapa], ['', (f) => barra(f.sessoes, maxFunil)],
-          [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('% do início', '% of start'), (f) => pctPasso(f.sessoes, topoFunil), 1, (f) => razao(f.sessoes, topoFunil)],
-          [T('% da etapa anterior', '% of previous step'), (f) => funil.indexOf(f) ? pctPasso(f.sessoes, funil[funil.indexOf(f) - 1].sessoes) : '—', 1],
-          [T('Tempo desde o passo anterior', 'Time from previous step'), (f) => { const t = L('tempo_etapas').find((x) => x.etapa === f.etapa);
-            return t ? T(`${seg(t.mediana_s)} (n ${num(t.n, 0)})`, `${seg(t.mediana_s)} (n ${num(t.n, 0)})`) : '—'; }, 1]],
-          (f) => funil.indexOf(f) === pior ? 'queda' : '')),
-      funil.length < 2 ? '' : bloco(T('Funil por página de entrada', 'Funnel by landing page'), T('O mesmo funil separado pela página por onde a visita entrou: % das visitas que entraram por ali e chegaram em cada passo.', 'The same funnel split by landing page: the share of visits from each page that reached each step.'),
-        tabela(entradasFunil, [[T('Entrou por', 'Landed on'), (en) => caminhoNome(en)], ...funil.map((f, i) => [f.etapa,
-          (en) => i ? pct(celFunil(en, f.etapa), celFunil(en, funil[0].etapa)) : num(celFunil(en, f.etapa), 0), 1])])),
+        !temProgressao && h('p', { className: 'dica' }, T('Este servidor ainda não informa a progressão.', 'This server does not report progression yet.')),
+        tabela(funil, [[T('Passo', 'Step'), (f) => f.etapa],
+          [T('Alcance', 'Reach'), (f) => num(f.alcance ?? f.sessoes, 0), 1],
+          ...(temProgressao ? [
+            [T('Progressão até aqui', 'Progression through this step'), (f) => num(f.progressao, 0), 1],
+            [T('Taxa de avanço', 'Progression rate'), (f) => { const t = passagens[funil.indexOf(f) - 1]; return t ? pct(t.avancos, t.elegiveis) : '—'; }, 1],
+            [T('Pararam aqui na sequência', 'Stopped here in sequence'), (f) => num(f.pararam, 0), 1]
+          ] : [])], (f) => funil.indexOf(f) === pior ? 'queda' : ''),
+        temProgressao && h('p', { className: 'dica' }, T('Pararam aqui são as visitas cujo último passo em ordem foi este. Inclui avanço sem ordem confirmada. Quem chegou ao fim é contado à parte.',
+          'Stopped here means this was the last step completed in order. This includes advances with unverified order. Visits that reached the end are counted separately.'))),
+      funil.length < 2 ? '' : bloco(T('Funil por página de entrada', 'Funnel by landing page'), T('Alcance de cada passo em qualquer ordem, como percentual da base de visitas daquela página de entrada.', 'Reach of each step in any order, as a share of all visits from that landing page.'),
+        tabela(entradasFunil, [[T('Entrou por', 'Landed on'), (en) => caminhoNome(en)], ...funil.map((f, i) => [i ? f.etapa : T('Base de visitas', 'Visit population'),
+          (en) => i ? pct(celFunil(en, f), celFunil(en, funil[0])) : num(celFunil(en, f), 0), 1])])),
       bloco(T('Formulário', 'Forms'), T(`Até qual campo as visitas chegaram (só o nome do campo, nunca o que foi digitado). Pararam aqui = último campo de quem não converteu. Recusa = motivo da validação do navegador. Antes = "pararam aqui" no período anterior, só com ${BASE} ou mais em cada período (p.p. = pontos percentuais).`, `How far visitors got in the form (field names only; typed values are never collected). Stopped here is the last field reached by visitors who did not convert. Error is the browser validation reason. Previous is the stopped-here rate in the previous period, only when both periods have at least ${BASE} observations (pp = percentage points).`),
         sugestoes.length ? h('ul', { className: 'sugestoes' }, sugestoes.map((t) => h('li', null, t)))
           : L('campos').length ? h('p', { className: 'vazio' }, T(`Sem sugestão ainda: elas aparecem quando ${BASE} visitas chegam a um campo e 10% ou mais param nele.`, `No suggestions yet: they appear when ${BASE} visits reach a field and at least 10% stop there.`)) : '',
@@ -2334,9 +2306,12 @@ async function carregar() {
         tabela(L('campos'), [[T('Página', 'Page'), (c) => caminhoNome(c.caminho)], [T('Campo', 'Field'), (c) => c.campo], [T('Chegaram', 'Reached'), (c) => num(c.chegaram, 0), 1],
           [T('Pararam aqui', 'Stopped here'), (c) => pct(c.pararam, c.chegaram), 1, (c) => razao(c.pararam, c.chegaram)], [T('Antes', 'Previous'), comparar, 1], [T('Erros', 'Errors'), (c) => num(c.erros, 0), 1],
           [T('Recusa mais comum', 'Most common error'), (c) => { const e = recusa(c); return e ? `${recusaNome(e.erro)} (${pct(e.n, c.erros)})` : '—'; }]]))),
-      bloco(T('Como chegaram ao funil', 'Funnel entry points'), T('Visitas que entraram no funil: por qual página entraram no site, de onde vieram e quantas foram até o último passo.', 'Visits entering the funnel: landing page, source, and how many reached the final step.'),
-        tabela(L('entradas_funil'), [[T('Entrou por', 'Landed on'), (x) => caminhoNome(x.entrada)], [T('Veio de', 'Source'), (x) => meioNome(x.origem)], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1],
-          [T('Chegaram ao fim', 'Reached the end'), (x) => pct(x.chegaram_ao_fim, x.sessoes), 1, (x) => razao(x.chegaram_ao_fim, x.sessoes)]]))],
+      funil.length < 2 ? '' : bloco(T('Como chegaram ao funil', 'Funnel entry points'),
+        temProgressao ? T('As visitas do resumo, por página de entrada e origem. Chegaram ao fim = fizeram todos os passos em ordem.', 'Visits from the summary by landing page and source. Reached the end means they did every step in order.')
+          : T('Página de entrada e origem das visitas com alguma etapa registrada.', 'Landing page and source of visits with a recorded step.'),
+        tabela(L('entradas_funil'), [[T('Entrou por', 'Landed on'), (x) => caminhoNome(x.entrada)], [T('Veio de', 'Source'), (x) => meioNome(x.origem)], [T('Base de visitas', 'Visit population'), (x) => num(x.sessoes, 0), 1],
+          [temProgressao ? T('Progressão · chegaram ao fim', 'Progression · reached the end') : T('Alcance do último passo', 'Reach of the final step'),
+            (x) => pct(x.chegaram_ao_fim, x.sessoes), 1, (x) => razao(x.chegaram_ao_fim, x.sessoes)]]))],
     campanhas: () => [abaCampanhas(projeto, per, n, feitas)],
     qualidade: () => {
       const nota = (val, bom, ruim) => { val = N(val); return val == null || val <= bom ? 0 : val <= ruim ? 1 + (val - bom) / (ruim - bom) : 2 + (val - ruim) / ruim; };
@@ -2726,6 +2701,13 @@ function gerarDemo() {
   const por_dia_anterior = por_dia.map((d, i) => { const a = new Date(hoje); a.setDate(a.getDate() - 60 + i);
     return { dia: dataIso(a), sessoes: Math.round(d.sessoes * (0.8 + rnd() * 0.16)), visitantes: Math.round(d.visitantes * 0.88) }; });
   const sessoes = por_dia.reduce((t, d) => t + d.sessoes, 0), visitantes = por_dia.reduce((t, d) => t + d.visitantes, 0);
+  const nomesFunil = [T('visitou o site', 'visited the site'), T('viu um produto', 'viewed a product'), T('adicionou ao carrinho', 'added to cart'),
+    T('iniciou o pagamento', 'started checkout'), T('comprou', 'purchased')];
+  const alcance = [sessoes, 3900, 1300, 620, 118], progressao = [sessoes, 3900, 1180, 590, 104];
+  const funil = nomesFunil.map((etapa, ordem) => ({ etapa, ordem, sessoes: alcance[ordem], alcance: alcance[ordem],
+    progressao: progressao[ordem], pararam: progressao[ordem] - (progressao[ordem + 1] ?? progressao[ordem]) }));
+  const repartir = (n) => [Math.round(n * 0.5), Math.floor(n * 0.3), n - Math.round(n * 0.5) - Math.floor(n * 0.3)];
+  const entradasFunil = ['/', T('/produtos/camiseta-basica', '/products/basic-shirt'), T('/produtos', '/products')];
   const iso = (dias, hora) => { const d = new Date(); d.setDate(d.getDate() - dias); d.setHours(hora, 12); return d.toISOString(); };
   return {
     projeto: 'demo', desde: iso(30, 0), ate: iso(0, 0), filtros: { caminho: null, fonte: null, disp: null },
@@ -2765,9 +2747,7 @@ function gerarDemo() {
       { dispositivo: 'celular', rede: '—', sessoes: 1900, conversoes: 41, lcp_p75_ms: 2400, inp_p75_ms: 180, cls_p75: 0.06, amostras: 1500, amostras_lcp: 1500, amostras_inp: 540, amostras_cls: 1455 },
       { dispositivo: 'celular', rede: '3g', sessoes: 420, conversoes: 3, lcp_p75_ms: 5200, inp_p75_ms: 380, cls_p75: 0.11, amostras: 380, amostras_lcp: 380, amostras_inp: 136, amostras_cls: 368 },
       { dispositivo: 'tablet', rede: '4g', sessoes: 25, conversoes: 1, lcp_p75_ms: 2200, inp_p75_ms: 150, cls_p75: 0.04, amostras: 20, amostras_lcp: 20, amostras_inp: 7, amostras_cls: 19 }],
-    funil_por_entrada: [['/', 4100, [0.45, 0.12, 0.05, 0.012]], [T('/produtos/camiseta-basica', '/products/basic-shirt'), 2300, [0.9, 0.3, 0.15, 0.035]], [T('/produtos', '/products'), 1700, [0.8, 0.22, 0.1, 0.02]]]
-      .flatMap(([entrada, n, t]) => [{ entrada, etapa: T('visitou o site', 'visited the site'), ordem: 0, sessoes: n },
-        ...[T('viu um produto', 'viewed a product'), T('adicionou ao carrinho', 'added to cart'), T('iniciou o pagamento', 'started checkout'), T('comprou', 'purchased')].map((etapa, i) => ({ entrada, etapa, ordem: i + 1, sessoes: Math.round(n * t[i]) }))]),
+    funil_por_entrada: entradasFunil.flatMap((entrada, i) => funil.map(({ etapa, ordem, alcance }) => ({ entrada, etapa, ordem, sessoes: repartir(alcance)[i] }))),
     tempo_etapas: [{ etapa: T('viu um produto', 'viewed a product'), mediana_s: 24, n: 3900 }, { etapa: T('adicionou ao carrinho', 'added to cart'), mediana_s: 95, n: 1300 },
       { etapa: T('iniciou o pagamento', 'started checkout'), mediana_s: 140, n: 620 }, { etapa: T('comprou', 'purchased'), mediana_s: 210, n: 118 }],
     config: { identificar: 'id' }, site: null,   // reconhece quem volta: combina com o bloco "Quem volta" da demonstração
@@ -2809,20 +2789,20 @@ function gerarDemo() {
     cliques: [{ caminho: '/', alvo: 'Ver produtos', cliques: 2100, sessoes: 1800 }, { caminho: '/produtos/camiseta-basica', alvo: 'Comprar', cliques: 1250, sessoes: 1100 },
       { caminho: '/', alvo: 'WhatsApp', destino: 'wa.me', cliques: 760, sessoes: 640 }, { caminho: '/carrinho', alvo: 'Finalizar compra', cliques: 560, sessoes: 520 }],
     nunca_clicados: [{ caminho: '/', alvo: 'Blog' }, { caminho: '/produtos', alvo: T('Ordenar por avaliação', 'Sort by rating') }],
-    funil: [{ etapa: T('visitou o site', 'visited the site'), ordem: 0, sessoes }, { etapa: T('viu um produto', 'viewed a product'), ordem: 1, sessoes: 3900 }, { etapa: T('adicionou ao carrinho', 'added to cart'), ordem: 2, sessoes: 1300 },
-      { etapa: T('iniciou o pagamento', 'started checkout'), ordem: 3, sessoes: 620 }, { etapa: T('comprou', 'purchased'), ordem: 4, sessoes: 118 }],
+    funil, funil_base: sessoes,
     funil_transicoes: (() => {
       const por = (e, a) => ({ fonte: [{ valor: 'google', elegiveis: Math.round(e * 0.45), avancos: Math.round(a * 0.5) }, { valor: 'instagram', elegiveis: Math.round(e * 0.35), avancos: Math.round(a * 0.3) }, { valor: 'direto', elegiveis: Math.round(e * 0.2), avancos: Math.round(a * 0.2) }],
         entrada: [{ valor: '/', elegiveis: Math.round(e * 0.5), avancos: Math.round(a * 0.45) }, { valor: '/produtos/camiseta-basica', elegiveis: Math.round(e * 0.5), avancos: Math.round(a * 0.55) }],
         disp: [{ valor: 'celular', elegiveis: Math.round(e * 0.7), avancos: Math.round(a * 0.55) }, { valor: 'computador', elegiveis: Math.round(e * 0.3), avancos: Math.round(a * 0.45) }] });
-      const p = (de, para, elegiveis, avancos, sem_anterior, mediana_s) => ({ de, para, elegiveis, avancos, sem_avanco: elegiveis - avancos, ordem_desconhecida: 0, sem_anterior, mediana_s, n_tempo: avancos, por: por(elegiveis, avancos) });
-      return [p(T('viu um produto', 'viewed a product'), T('adicionou ao carrinho', 'added to cart'), 3900, 1180, 120, 95),
-        p(T('adicionou ao carrinho', 'added to cart'), T('iniciou o pagamento', 'started checkout'), 1300, 590, 30, 140),
-        p(T('iniciou o pagamento', 'started checkout'), T('comprou', 'purchased'), 620, 112, 6, 210)];
+      return [95, 140, 210].map((mediana_s, j) => {
+        const i = j + 2, elegiveis = progressao[i - 1], avancos = progressao[i];
+        return { i, de: nomesFunil[i - 1], para: nomesFunil[i], elegiveis, avancos, sem_avanco: elegiveis - avancos,
+          ordem_desconhecida: 0, sem_anterior: alcance[i] - avancos, mediana_s, n_tempo: avancos, por: por(elegiveis, avancos) };
+      });
     })(),
     funil_sequencia: { passos: 4, visitas: 104, ordem_desconhecida: 0, declarado: true },
-    entradas_funil: [{ entrada: '/', origem: 'google', sessoes: 760, chegaram_ao_fim: 41 }, { entrada: '/produtos/camiseta-basica', origem: 'instagram', sessoes: 520, chegaram_ao_fim: 38 },
-      { entrada: '/produtos', origem: 'direto', sessoes: 340, chegaram_ao_fim: 39 }],
+    entradas_funil: entradasFunil.map((entrada, i) => ({ entrada, origem: ['google', 'instagram', 'direto'][i],
+      sessoes: repartir(sessoes)[i], chegaram_ao_fim: repartir(progressao.at(-1))[i] })),
     goals: [{ nome: T('Compra concluída', 'Purchase completed'), vezes: 118, sessoes: 112, taxa: 112 / sessoes * 100, valor: 18432.9 }, { nome: T('Pediu orçamento', 'Requested a quote'), vezes: 54, sessoes: 49, taxa: 49 / sessoes * 100, valor: null },
       { nome: T('Clicou no WhatsApp', 'Clicked WhatsApp'), vezes: 170, sessoes: 150, taxa: 150 / sessoes * 100, valor: null }],
     eventos: [{ nome: T('adicionou_ao_carrinho', 'added_to_cart'), vezes: 1480, sessoes: 1300 }, { nome: T('cupom_aplicado', 'coupon_applied'), vezes: 210, sessoes: 205 }, { nome: T('newsletter_inscricao', 'newsletter_signup'), vezes: 96, sessoes: 96 }],
@@ -2976,7 +2956,7 @@ const MANUAL = [
   ['painel',['Meu painel','My dashboard'],[
     ['Abra o menu junto ao título para criar, importar ou duplicar painéis. Em Personalizar painel, edite, reorganize e adicione cartões. Salve no navegador ou exporte um arquivo JSON.','Open the title menu to create or copy a dashboard. Use Personalizar painel to edit. Layouts stay in this browser and can be exported as JSON.'],
     ['Um cartão pode ter período e filtros próprios (ao editar o cartão), por exemplo WhatsApp, só do Instagram, nos últimos 7 dias. O que você não escolher segue o topo, e o recorte que vale fica escrito no cartão. Não vale para cartões de campanhas.','A card can have its own period and filters (when editing the card), for example WhatsApp, only from Instagram, over the last 7 days. Whatever you leave alone follows the top, and the scope in use is written on the card. This does not apply to campaign cards.'],
-    ['Os filtros de página, fonte e dispositivo não se aplicam às campanhas, que usam o último toque por data da visita. O funil mostra alcance, sem inferir a sequência.','Campaigns ignore page, source and device filters and use last touch by visit date. Steps show reach, not a verified sequence.']]],
+    ['Os filtros de página, fonte e dispositivo não se aplicam às campanhas, que usam o último toque por data da visita. No cartão de funil, escolha alcance por etapa ou progressão em sequência.','Campaigns ignore page, source and device filters and use last touch by visit date. In the funnel card, choose reach per step or progression in sequence.']]],
 
   ['comecar', ['Primeiros passos', 'Getting started'], [
     ['O painel mostra o que acontece no seu site sem cookies e sem guardar IP. No topo, escolha o site, o período e, se quiser, filtre por página, fonte ou aparelho: o filtro vale para todas as abas, menos Campanhas, que mostra o projeto inteiro. No celular, os filtros ficam no botão Filtros (com quantos estão ligados), e Atualizar, Configurações, idioma e este manual ficam no ⋮.',
@@ -3022,11 +3002,10 @@ const MANUAL = [
     ['Use para decidir o que subir ou cortar: uma parte importante com pouco alcance está longe demais do topo; um botão em "Ninguém clicou" talvez não pareça clicável.',
       'Use it to decide what to move up or cut: an important section with low reach is too far down; a button under "No clicks" may not look clickable.']]],
   ['conversao', ['Aba Conversão', 'Conversion tab'], [
-    ['Metas são os objetivos do site (pedir orçamento, chamar no WhatsApp, comprar) e são marcadas no código do site. O funil mostra quantas visitas chegaram a cada passo e, entre dois passos, quantas fizeram o segundo depois do primeiro, quantas não avançaram e quantas chegaram sem o anterior. O menor avanço com base fica em vermelho como ponto de partida; abra a passagem para ver por origem, página e aparelho. O funil mostra onde, não por quê.',
-      'Goals are what you want visitors to do (request a quote, message you on WhatsApp, buy) and are marked in the site code. The funnel shows how many visits reached each step and, between two steps, how many did the second after the first, how many did not continue, and how many arrived without the previous one. The lowest progress with enough base is in red as a starting point; open the step to see it by source, page, and device. The funnel shows where, not why.'],
-
-    ['Acima do funil: o menor avanço entre passos seguidos, quantas visitas fizeram todos os passos na ordem e quantas chegaram ao último passo em qualquer ordem. Entre os passos: quem avançou, sem avanço, quem chegou sem o anterior e o tempo mediano. Com um servidor anterior, só o alcance de cada passo e a diferença entre eles (que não prova desistência).',
-      'Above the funnel: the lowest progress between consecutive steps, how many visits did every step in order, and how many reached the last step in any order. Between the steps: who progressed, no progress, who arrived without the previous step, and the median time. With an older server, only each step\'s reach and the gap between them (which does not prove anyone gave up).'],
+    ['Alcance conta as visitas que fizeram cada passo em qualquer ordem. Progressão exige que a visita faça todos os passos até ali, em ordem. Os dois usam a base de visitas do resumo.',
+      'Reach counts visits that did each step in any order. Progression requires visits to complete all steps through that point in order. Both use the visit population from the summary.'],
+    ['O destaque de maior queda considera as passagens entre etapas enviadas pelo SDK. A taxa usa as visitas que fizeram a sequência até o passo anterior. A tabela inclui o avanço da visita ao site até a primeira etapa e mostra onde a progressão parou. Com servidor anterior, o painel mostra o alcance.',
+      'The largest drop is highlighted among transitions between steps reported by the SDK. Each rate uses the visits that completed the sequence through the previous step. The table includes the transition from the site visit to the first step and shows where progression stopped. With an older server, the dashboard shows reach.'],
 
     ['Atritos no formulário: um cartão por campo, com quantos pararam ali, o período anterior e a diferença em pontos percentuais. Campos com 30 visitas ou mais vêm sempre antes; "Ordenar" troca entre maior taxa de abandono, mais pessoas perdidas e maior piora. "Piorou" marca o campo que subiu 5 p.p. ou mais: um problema novo, mesmo que outro campo ainda tenha mais abandono.',
       'Form friction: one card per field, with how many stopped there, the previous period, and the difference in percentage points. Fields with 30 or more visits always come first; "Sort" switches between highest drop-off rate, most people lost, and biggest increase. "Got worse" marks a field that rose 5 pp or more: a new problem, even if another field still has more drop-off.'],
@@ -4294,7 +4273,7 @@ const tipos = {
   valor:[T('Indicador','Metric'),'Gauge',T('Um número do relatório, com objetivo opcional','One metric with an optional target')],
   serie:[T('Evolução diária','Daily trend'),'ChartSpline',T('Visitas ou visitantes diários, em linha ou barras','Visits or daily visitors in a line or bar chart')],
   lista:[T('Ranking','Top items'),'ChartBar',T('Fontes, páginas, metas, eventos ou campanhas, em barras, composição, dispersão ou tabela','Sources, pages, goals, events or campaigns as bars, composition, scatter or table')],
-  alcance:[T('Funil','Funnel'),'Funnel',T('Alcance de cada etapa ou avanço de um passo para o outro','Reach of each step or advance from one step to the next')],
+  alcance:[T('Funil','Funnel'),'Funnel',T('Alcance de cada etapa ou progressão em sequência','Reach per step or progression in sequence')],
   calculo:[T('Fórmula','Formula'),'Percent',T('Combine até seis indicadores em uma conta','Calculate a value from up to six metrics')],
   alertas:[T('Pontos de atenção','Points of attention'),'TriangleAlert',T('Formulários, qualidade, erros e campanhas (só na tela, não envia aviso)','Forms, quality, errors and campaigns (on screen only, sends nothing)')],
   aparelhos:[T('Dispositivos','Devices'),'ChartPie',T('Distribuição das visitas por dispositivo','Visits by device')],
@@ -4471,7 +4450,8 @@ function metricas({r,s,a,L,cfg},camp) {
   for(const [campo,chave,grupo] of [['goals','meta',T('Metas','Goals')],['eventos','evento',T('Eventos','Events')],['funil','etapa',T('Etapas','Steps')]]) {
     for (const x of L(campo)) {
       const nome = x.nome??x.etapa;
-      if(metricaValida(chave+':'+nome)) add(chave+':'+nome,nome,cfg.metas?x.sessoes:null,null,'n','Target',cfg.metas?T('Visitas · ','Visits · ')+grupo:T('Coleta desligada','Collection off'),grupo);
+      const base = chave==='etapa' ? T(`Alcance · base de ${num(s.sessoes,0)} visitas do resumo`,`Reach · population of ${num(s.sessoes,0)} visits from the summary`) : T('Visitas · ','Visits · ')+grupo;
+      if(metricaValida(chave+':'+nome)) add(chave+':'+nome,nome,cfg.metas?x.sessoes:null,null,'n','Target',cfg.metas?base:T('Coleta desligada','Collection off'),grupo);
     }
   }
   const t=camp?.total,crm=camp?.negocios,ok=camp?.cobertura?.estado==='completa',completo=ok && crm?.completo===true;
@@ -4539,7 +4519,7 @@ const definicao=(k)=>{
   const [tipo,...resto]=String(k).split(':'),nome=resto.join(':');
   const [o,de]=DEFINICOES[k]||(tipo==='meta'?[T(`Visitas que cumpriram a meta "${nome}".`,`Visits that completed the goal "${nome}".`),T('relatório · goals','report · goals')]
     :tipo==='evento'?[T(`Visitas com o acontecimento "${nome}" (não prova o resultado, só a ação).`,`Visits with the event "${nome}" (proves the action, not the outcome).`),T('relatório · eventos','report · eventos')]
-    :tipo==='etapa'?[T(`Visitas que chegaram ao passo "${nome}", contadas nele.`,`Visits that reached the step "${nome}", counted there.`),T('relatório · funil','report · funil')]:['','']);
+    :tipo==='etapa'?[T(`Alcance do passo "${nome}": visitas da base do resumo que fizeram este passo em qualquer ordem.`,`Reach of step "${nome}": visits from the summary population that did this step in any order.`),T('relatório · funil','report · funil')]:['','']);
   return o&&T(`${o} Fonte: ${de}.`,`${o} Source: ${de}.`);
 };
 function conta(c){
@@ -4696,20 +4676,22 @@ function dispersao(linhas,media){
 }
 function alcance(c) {
   if(c.sequencia)return sequencia(c);
-  const f=[...estado.ctx.L('funil')].sort((a,b)=>a.ordem-b.ordem);
+  const {L,s}=estado.ctx,f=[...L('funil')].sort((a,b)=>a.ordem-b.ordem);
   const dados=(c.etapas??f.map(x=>'etapa:'+x.etapa)).map(k=>[met(k).nome,met(k).v]);
-  return div('e-bloco',cabecalho(c,'conversao'),nota(T('Visitas em cada etapa','Visits per step')),barras(dados,'n',true),nota(T('Alcance independente. Uma visita pode começar em qualquer etapa. As barras não medem progressão.','Independent reach. Visits can start at any step. Bars do not measure progression.')));
+  return div('e-bloco',cabecalho(c,'conversao'),
+    nota(T(`Alcance por etapa · base de ${num(s.sessoes,0)} visitas do resumo`,`Reach per step · population of ${num(s.sessoes,0)} visits from the summary`)),
+    barras(dados,'n',true),nota(T('Cada barra conta visitas à ação em qualquer ordem.','Each bar counts visits to the action in any order.')));
 }
-// Funil em sequência: de quem fez um passo, quantos fizeram o seguinte DEPOIS (funil_transicoes, contado pelo servidor)
 function sequencia(c){
-  const {L,r,cfg}=estado.ctx,pares=L('funil_transicoes'),todos=r.funil_sequencia;
-  if(!cfg.metas||!pares.length)return div('e-bloco',cabecalho(c,'conversao'),semDados(!cfg.metas?T('Coleta desligada','Collection off'):r.funil_transicoes?T('Nenhum par de passos medido neste período.','No pair of steps measured in this period.'):T('Este servidor ainda não mede a sequência. Use o alcance por etapa.','This server does not measure the sequence yet. Use reach per step.')));
+  const {L,r,cfg}=estado.ctx,funil=[...L('funil')].sort((a,b)=>a.ordem-b.ordem),pares=passagensFunil(r,funil);
+  if(!cfg.metas||!pares.length)return div('e-bloco',cabecalho(c,'conversao'),semDados(!cfg.metas?T('Coleta desligada','Collection off'):N(r.funil_base)!=null?T('Nenhuma etapa do funil neste período.','No funnel steps in this period.'):T('Este servidor ainda não mede a sequência.','This server does not measure the sequence yet.')));
   const taxa=t=>N(t.elegiveis)?100*N(t.avancos)/N(t.elegiveis):null;
-  return div('e-bloco',cabecalho(c,'conversao',verValores(c,()=>tabela(pares,[[T('De','From'),t=>t.de],[T('Para','To'),t=>t.para],[T('Fizeram o primeiro','Did the first'),t=>num(t.elegiveis,0),1,t=>t.elegiveis],[T('Avançaram','Advanced'),t=>num(t.avancos,0),1,t=>t.avancos],[T('Avanço','Advance rate'),t=>fmt(taxa(t),'%'),1,taxa],[T('Tempo mediano','Median time'),t=>seg(t.mediana_s),1,t=>t.mediana_s]]))),
-    nota(todos?T(`${num(todos.visitas,0)} visitas fizeram os ${num(todos.passos,0)} passos na ordem`,`${num(todos.visitas,0)} visits did all ${num(todos.passos,0)} steps in order`):T('Avanço entre passos','Advance between steps')),
+  const fim=funil.at(-1).progressao, base=num(r.funil_base,0);
+  return div('e-bloco',cabecalho(c,'conversao',verValores(c,()=>tabela(pares,[[T('De','From'),t=>t.de],[T('Para','To'),t=>t.para],[T('Progressão até o anterior','Progression through previous step'),t=>num(t.elegiveis,0),1,t=>t.elegiveis],[T('Progressão até aqui','Progression through this step'),t=>num(t.avancos,0),1,t=>t.avancos],[T('Taxa de avanço','Progression rate'),t=>fmt(taxa(t),'%'),1,taxa],[T('Tempo mediano de avanço','Median advance time'),t=>seg(t.mediana_s),1,t=>t.mediana_s]]))),
+    nota(T(`Progressão · ${num(fim,0)} de ${base} visitas do resumo chegaram ao fim em ordem`,`Progression · ${num(fim,0)} of ${base} visits from the summary reached the end in order`)),
     div('e-barras',pares.map(t=>div('e-barra',linha(txt(`${t.de} → ${t.para}`),forte((N(t.elegiveis)<BASE&&taxa(t)!=null?'~':'')+fmt(taxa(t),'%'))),barra(taxa(t)||0),
       nota([T(`${num(t.avancos,0)} de ${num(t.elegiveis,0)} visitas`,`${num(t.avancos,0)} of ${num(t.elegiveis,0)} visits`),N(t.mediana_s)!=null&&T('mediana ','median ')+seg(t.mediana_s),N(t.ordem_desconhecida)>0&&T(`${num(t.ordem_desconhecida,0)} sem ordem conhecida`,`${num(t.ordem_desconhecida,0)} with unknown order`)].filter(Boolean).join(' · '))))),
-    nota(T('Cada barra: de quem fez o primeiro passo, quantos fizeram o seguinte depois.','Each bar: of those who did the first step, how many did the next one afterwards.')+(todos?.declarado===false?T(' Passos deduzidos do que aconteceu no período: declare-os em Configurações.',' Steps inferred from what happened in the period: declare them in Settings.'):'')));
+    nota(T('Cada taxa usa como base as visitas que fizeram a sequência até o passo anterior.','Each rate uses visits that completed the sequence through the previous step.')+(r.funil_sequencia?.declarado===false?T(' Passos deduzidos do que aconteceu no período.',' Steps inferred from the events in this period.'):'')));
 }
 // Partes de um todo: [nome, valor, resto?]. Cores fixas por posição, longe do destaque do cartão; o resto é neutro.
 function rosca(itens,unidade){
@@ -4989,10 +4971,10 @@ function configurar(tipo,i){
   if(tipo==='alcance'){
     const auto=opcaoCheck(T('Seguir as etapas enviadas pelo site','Use steps reported by the website'),!c.etapas);
     const lista=espaco(),etapas=c.etapas?.slice()??['visitas','conversoes'];
-    const modo=opcoes({alcance:T('Alcance: visitas em cada etapa','Reach: visits at each step'),sequencia:T('Sequência: quem avançou de um passo para o outro','Sequence: who moved from one step to the next')},c.sequencia?'sequencia':'alcance'),seq=()=>modo.value==='sequencia',explica=nota('');
+    const modo=opcoes({alcance:T('Alcance: visitas em cada etapa','Reach: visits at each step'),sequencia:T('Progressão: visitas em sequência','Progression: visits in sequence')},c.sequencia?'sequencia':'alcance'),seq=()=>modo.value==='sequencia',explica=nota('');
     const refazer=()=>{
       auto.el.hidden=seq();lista.hidden=auto.input.checked||seq();
-      explica.textContent=seq()?T('Usa os passos do funil do site, na ordem deles, contados pelo servidor.','Uses the site funnel steps, in their order, counted by the server.'):T('Cada barra conta visitas de forma independente. Para medir novas ações, envie a meta, a etapa ou o evento pelo SDK.','Each bar counts visits independently. To measure new actions, send goals, steps or events using the SDK.');
+      explica.textContent=seq()?T('Cada avanço exige a sequência desde o início do funil.','Each advance requires the sequence from the beginning of the funnel.'):T('Cada barra conta visitas de forma independente. Para medir novas ações, envie a meta, a etapa ou o evento pelo SDK.','Each bar counts visits independently. To measure new actions, send goals, steps or events using the SDK.');
       lista.replaceChildren(...etapas.map((k,j)=>{
         const select=selecaoMetrica(k,k=>dinamica.test(k)||k==='visitas'||k==='conversoes');
         select.ariaLabel=T('Etapa ','Step ')+(j+1);select.onchange=()=>etapas[j]=select.value;

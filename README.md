@@ -7,7 +7,7 @@
 [![Aba Visão geral do painel: resumo com a variação, gráfico das visitas por dia contra o período anterior e pontos de atenção](docs/painel.png)](https://zgroote.github.io/kit-telemetria/)
 
 - **Privacidade de verdade:** sem cookies, sem guardar IP e sem dado pessoal por padrão (ver [Privacidade](#7-privacidade-lgpd--gdpr)).
-- **Conversão e formulário:** mostra quantas visitas chegam a cada passo do funil e onde as pessoas param em cada campo do formulário.
+- **Conversão e formulário:** mostra o alcance e a progressão do funil e onde as pessoas param no formulário.
 - **Campanhas e retorno nos seus dados:** investimento → contatos → negócios do CRM → receita e retorno por R$ (ROAS) em cada campanha.
 
 | Alternativa | O que entrega e o que cobra em troca |
@@ -26,7 +26,7 @@
 - **Privacidade por padrão.** Sem cookies e sem guardar IP: para contar pessoas, o servidor usa um código diário
   calculado com um sal aleatório que é apagado no dia seguinte. Na configuração padrão, ninguém é seguido entre dias.
 - **Seus dados, seu banco.** Tudo fica num Postgres que é seu. Dá para consultar em SQL, exportar CSV ou ler pela API ([guia](docs/api.md): Google Planilhas, Excel, Metabase, Looker Studio).
-- **Respostas, não só números.** Metas e taxa de conversão por fonte, funil com a maior diferença entre passos,
+- **Respostas, não só números.** Metas e taxa de conversão por fonte, funil com a maior queda na progressão entre etapas do SDK,
   botões que apareceram na tela e ninguém clicou, partes da página que ninguém alcança.
 - **Sabe de onde a visita veio, mesmo quando o app esconde.** Quem toca no link da bio do Instagram abre o site no
   navegador do próprio app, que muitas vezes chega como "direto". O kit reconhece esse caso, além de `utm`, anúncios
@@ -44,7 +44,7 @@
     <td rowspan="2"><img src="docs/painel-celular.png" alt="Painel no celular"></td>
   </tr>
   <tr>
-    <td><img src="docs/painel-funil.png" alt="Funil com a diferença entre os passos e a maior diferença marcada"></td>
+    <td><img src="docs/painel-funil.png" alt="Captura de uma versão anterior da tela do funil"></td>
   </tr>
 </table>
 
@@ -55,7 +55,7 @@
 | **Audiência** | Visitas, visitantes únicos do dia, páginas abertas, tempo ativo, saída na 1ª página, aparelhos, navegadores e qualidade da rede |
 | **Origem** | Fonte e meio (busca, social, pago, e-mail, IA, indicação, direto), campanhas `utm`, conversão por fonte e por página de entrada |
 | **Conteúdo** | Páginas com tempo, rolagem e saídas; alcance de cada parte da página; mais clicados (com o domínio de destino dos links) e "ninguém clicou" |
-| **Conversão** | Metas com taxa e valor somado, funil com a maior diferença entre passos em destaque e o tempo entre os passos, funil por página de entrada e o formulário: onde as pessoas param, a recusa mais comum de cada campo, a comparação com o período anterior e o que corrigir |
+| **Conversão** | Metas com taxa e valor somado, alcance e progressão no funil, maior queda entre etapas do SDK, tempo dos avanços medidos, alcance por página de entrada e análise dos campos do formulário |
 | **Qualidade** | LCP, INP e CLS em p75 por página e por aparelho × rede, tempo de carga, erros de JavaScript e arquivos que não carregaram |
 | **Mapa de calor** | Onde as pessoas clicam em cada página, por aparelho, inclusive fora de botões, sobre a página do site, que rola junto com o mapa |
 | **CRM** | O CRM avisa o que a visita virou (proposta, contrato) e com que valor; entra como meta da visita, por fonte e campanha |
@@ -408,7 +408,7 @@ de novo. Chamar `goal` duas vezes são duas metas.
 window.Telemetria?.etapa('carrinho', 1);
 window.Telemetria?.etapa('pagamento', 2);
 ```
-O painel mostra quantas visitas chegaram a cada passo e a maior diferença entre passos seguidos (cada passo é contado à parte, então a diferença aponta onde investigar, não prova abandono).
+O **alcance** conta quantas visitas fizeram o passo em qualquer ordem. A **progressão** conta quantas fizeram todos os passos até ali, em ordem. Ambas usam as visitas do resumo como população. A tabela mostra a passagem de “visitou o site” para a primeira etapa. O destaque de maior queda compara somente as passagens entre etapas enviadas pelo SDK.
 Declare os passos em **Configurações → Opções técnicas → Passos do funil** (um por linha, em ordem, com o mesmo nome do
 `etapa`). Sem a lista, os passos são deduzidos do que aconteceu no período: um passo que ninguém fez some do funil (e
 ele parece melhorar quando ninguém conclui), e uma etapa de outro fluxo vira passo obrigatório. Com a lista, todos os
@@ -629,7 +629,7 @@ Toda tabela tem **Exportar CSV**, que abre certo no Excel.
 | **p75** | 75% das visitas ficam nesse valor ou melhor (mais rápido); só 25% ficam piores. É a medida usada pelo Google. |
 | **Aberturas × Visitas (Páginas)** | Aberturas conta cada carregamento (recarregar conta de novo); Visitas conta visitas diferentes. O funil conta visitas. |
 | **Partes da página: alcance** | Em quantas aberturas a pessoa chegou a ver aquela parte. |
-| **Funil** | Quantas visitas chegaram a cada passo e, entre dois passos seguidos, quantas fizeram o segundo **depois** do primeiro (pelo relógio do navegador), quantas não avançaram, quantas chegaram ao segundo sem passar pelo primeiro e a mediana do tempo entre eles. Destaque para o menor avanço com base (30 visitas ou mais) e quantas fizeram todos os passos na ordem. Cada passagem abre por origem, página de entrada e aparelho, com o denominador. Vale a primeira vez de cada passo; visita com o script antigo (sem relógio) fica como "ordem desconhecida". O funil mostra onde, não por quê. O **funil por página de entrada** repete o alcance para cada página por onde as visitas entraram. |
+| **Funil** | Usa as visitas do resumo. **Alcance** conta quem fez o passo em qualquer ordem. **Progressão** conta quem fez todos os passos até ali em ordem. A taxa de avanço usa a progressão até o passo anterior como base. O destaque de maior queda considera as passagens entre etapas do SDK com 30 visitas elegíveis ou mais. O total de visitas que pararam em cada passo, mais as que chegaram ao fim, soma a base. As passagens medidas mostram tempo e recortes por origem, entrada e aparelho. O **funil por página de entrada** mostra alcance sobre as visitas daquela página. |
 | **Formulário** | Chegaram = visitas que entraram no campo; Erros = recusas da validação do navegador; Pararam aqui = último campo alcançado por quem não enviou o formulário depois dele (numa página sem envio registrado, por quem não atingiu meta); Antes = o mesmo no período anterior (só com 30 ou mais nos dois); Recusa mais comum = o motivo (campo em branco, formato…), nunca o valor. As sugestões listam até 3 campos com 30 visitas ou mais e 10% ou mais parando neles. |
 | **Rede** | Qualidade estimada da conexão (`4g` = boa, mesmo no wi-fi; `3g`/`2g` = lenta). Só Chrome, Edge e Android informam; os outros aparecem como "—". |
 | **Ninguém clicou** | Botões e links que apareceram de fato na tela (pelo menos metade visível) e não tiveram nenhum clique. Botão de rodapé que ninguém alcançou não entra. |
@@ -1065,8 +1065,8 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 - Negócios: `POST ?projeto=loja&negocio=1` recebe um negócio; `POST ?projeto=loja&negocios=1` recebe `{ negocios: [...] }` (até 200; os dois aceitam também a `RESULTADO_CHAVE`); `GET ?projeto=loja&negocios=1` lista os 200 mais recentes. Negócios do CRM (receita) documenta payload, estágios, origem medida/declarada, safra/calendário e toque.
 
 O JSON traz `resumo`, `anterior`, `pessoas` (null se a identificação opcional estiver desligada), `por_dia`, `fontes`, `campanhas`, `dispositivos`, `paginas`, `vitals`,
-`secoes`, `cliques`, `nunca_clicados`, `funil`, `entradas_funil`, `goals`, `eventos`, `erros`, `entradas`, `funil_por_entrada`,
-`tempo_etapas`, `funil_transicoes` (avanço medido entre passos seguidos), `funil_sequencia`, `campos`, `campos_anterior`, `campos_erros` (motivo das recusas por campo), `por_aparelho`, `localidade` (fuso e idioma), `valor_por_fonte`, `mapa_calor` (células de cliques),
+`secoes`, `cliques`, `nunca_clicados`, `funil_base`, `funil`, `entradas_funil`, `goals`, `eventos`, `erros`, `entradas`, `funil_por_entrada`,
+`tempo_etapas`, `funil_transicoes` (avanço na progressão entre etapas do SDK), `funil_sequencia`, `campos`, `campos_anterior`, `campos_erros` (motivo das recusas por campo), `por_aparelho`, `localidade` (fuso e idioma), `valor_por_fonte`, `mapa_calor` (células de cliques),
 `alturas`, `eventos_props`, `config` (modo do projeto) e `site`. O mapa (`mapa_calor`, `alturas`) é a parte mais cara: com `&mapa=0` ele não é calculado, e `&mapa=1` devolve só ele (o painel abre assim).
 
 

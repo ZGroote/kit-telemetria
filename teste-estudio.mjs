@@ -264,7 +264,7 @@ try{
     // funil em sequência: 1.180 dos 3.900 que viram um produto
     await bot('Adicionar cartão',r).click();await r.getByText('Funil',{exact:true}).click();await dlg.getByLabel('Como contar').selectOption('sequencia');
     assert.ok(!(await dlg.getByLabel('Seguir as etapas enviadas pelo site').isVisible()));await bot('Adicionar ao painel',r).click();
-    assert.match(await ult.innerText(),/Funil em sequência[^]*104 visitas fizeram os 4 passos na ordem[^]*30,26%[^]*1\.180 de 3\.900 visitas/);
+    assert.match(await ult.innerText(),/Funil em sequência[^]*Progressão · 104 de [\d.]+ visitas do resumo chegaram ao fim em ordem[^]*30,26%[^]*1\.180 de 3\.900 visitas[^]*104 de 590 visitas/);
     // destaque violeta não repete a cor de duas fatias (defeito anterior)
     const rosca=r.locator('.e-donut').first();assert.equal(new Set(await rosca.locator('.e-bolinha').evaluateAll(l=>l.map(x=>getComputedStyle(x).backgroundColor))).size,3);
     await bot('Salvar painel',r).click();
@@ -278,8 +278,8 @@ try{
       await dlg.locator('input[type=file]').setInputFiles({name:'x.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...base,cartoes:[c]}))});
       await dlg.locator('.e-erro').filter({hasText:msg}).waitFor();await r.keyboard.press('Escape');
     }
-    // metas desligadas e servidor sem funil_transicoes: aviso, nunca zero inventado
-    await r.evaluate(()=>{REL.config={...REL.config,metas:false};delete REL.funil_transicoes;carregar();});
+    // Metas desligadas e servidor com pares isolados, sem a progressão por prefixo.
+    await r.evaluate(()=>{REL.config={...REL.config,metas:false};delete REL.funil_base;carregar();});
     await r.getByText('A conversão precisa de visitas e de metas ligadas.').waitFor();
     await r.evaluate(()=>{REL.config={...REL.config,metas:true};carregar();});await r.getByText(/Este servidor ainda não mede a sequência/).waitFor();
     assert.deepEqual(erros,[]);await r.close();
