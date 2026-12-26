@@ -531,6 +531,42 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   assert.equal(R.erroEmIngles('receita: valores diferentes em receita e amount'), 'receita: different values in receita and amount');
   assert.equal(R.erroEmIngles('mensagem desconhecida'), 'mensagem desconhecida', 'sem tradução, fica como está');
 }
+// F5: o roteador real chama somente a RPC pedida quando mapa é explícito.
+{
+  const { registerHooks } = await import('node:module');
+  const chamadas = [];
+  let atender;
+  globalThis.Deno = {
+    env: { get: (k) => k === 'RELATORIO_CHAVE' ? 'ficticio-f5' : undefined },
+    serve: (handler) => { atender = handler; },
+    banco: { rpc: async (nome) => {
+      chamadas.push(nome);
+      return { data: {}, error: null };
+    } },
+  };
+  const modulo = 'data:text/javascript,export const createClient = () => globalThis.Deno.banco';
+  const hooks = registerHooks({
+    resolve(especificador, contexto, proximo) {
+      return proximo(especificador.startsWith('npm:@supabase/supabase-js@') ? modulo : especificador, contexto);
+    },
+  });
+  try {
+    await import('./supabase/functions/relatorio/index.ts');
+    for (const [mapa, esperada] of [['0', 'relatorio'], ['1', 'relatorio_mapa']]) {
+      chamadas.length = 0;
+      const req = new Request(`https://ficticio.invalid/relatorio?projeto=ficticio-f5&mapa=${mapa}`, {
+        headers: { 'x-chave': 'ficticio-f5' },
+      });
+      assert.equal((await atender(req)).status, 200);
+      assert.deepEqual(chamadas, [esperada], `F5: RPCs de mapa=${mapa}`);
+    }
+  } finally {
+    hooks.deregister();
+    delete globalThis.Deno;
+  }
+  console.log('ok — F5: mapa=0 chama só relatorio, mapa=1 chama só relatorio_mapa');
+}
+
 // Anúncios: segredos por projeto, par pelo nome (utm_campaign), soma por dia, correção e lançamento manual
 {
   const A = await import(new URL('./supabase/functions/_shared/anuncios.ts', import.meta.url));

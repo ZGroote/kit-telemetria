@@ -22,6 +22,75 @@ for (const f of readdirSync(PASTA).filter((f) => f.endsWith('.sql')).sort()) awa
 const um = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const porteiro = (proj, ip, ua, n = 1) => um('select * from porteiro($1,$2,$3,$4,200,1000)', [proj, ip, ua, n]);
 
+// F5: o plano do filtro de caminho e as respostas com a definição anterior.
+{
+  const desde = '2026-12-10T00:00:00Z', ate = '2026-12-12T00:00:00Z';
+  const assinatura = 'public.eventos_filtrados(text,timestamptz,timestamptz,text,text,text)';
+  await db.exec("begin; set local work_mem = '64kB'");
+  try {
+    for (const tamanho of [6000, 12000]) {
+      const projeto = `ficticio-f5-${tamanho}`;
+      await db.query('insert into projetos (id, nome) values ($1, $1)', [projeto]);
+      // A abertura marcada chega depois da página interna, que tem outra fonte e outro aparelho.
+      await db.query(`insert into eventos (projeto, sessao, pv, tipo, caminho, dados, criado)
+        select $1, 'sessao-' || s, 'pv-' || s || '-' || e.pv, e.tipo, e.caminho, e.dados,
+          $2::timestamptz + (s * 3 + e.ordem) * interval '1 second'
+        from generate_series(1, $3::int / 3) s
+        cross join lateral (values
+          (2, 1, 'view', '/entrada', jsonb_build_object('entrada', 1,
+            'fonte', case when s % 5 < 2 then 'instagram' else 'google' end,
+            'disp', case when s % 7 < 3 then 'celular' else 'computador' end)),
+          (1, 2, 'view', case when s % 3 = 0 then '/alvo' else '/outra' end,
+            '{"fonte":"direto","disp":"tablet"}'::jsonb),
+          (3, 2, 'clique', case when s % 3 = 0 then '/alvo' else '/outra' end,
+            jsonb_build_object('x', s % 100, 'y', s % 600, 'h', 700 + s % 200, 'el', 'botao'))
+        ) e(ordem, pv, tipo, caminho, dados)`, [projeto, desde, tamanho]);
+    }
+    await db.exec('analyze eventos');
+    // EXPLAIN da chamada mostraria só Function Scan. Planeja o corpo SQL com o caminho conhecido.
+    const { prosrc } = await um('select prosrc from pg_proc where oid = $1::regprocedure', [assinatura]);
+    const parametros = {
+      p_projeto: '$1::text', p_desde: '$2::timestamptz', p_ate: '$3::timestamptz',
+      p_caminho: '$4::text', p_fonte: '$5::text', p_disp: '$6::text',
+    };
+    const corpo = prosrc.replace(/\bp_(?:projeto|desde|ate|caminho|fonte|disp)\b/g, (p) => parametros[p]);
+    const plano = await um('explain (analyze, timing off, format json) ' + corpo,
+      ['ficticio-f5-12000', desde, ate, '/entrada', null, null]);
+    const nos = [plano['QUERY PLAN'][0].Plan];
+    let maxVarreduras = 0;
+    for (const no of nos) {
+      if (no['CTE Name'] === 'base') maxVarreduras = Math.max(maxVarreduras, no['Actual Loops']);
+      nos.push(...(no.Plans ?? []));
+    }
+    assert.ok(maxVarreduras <= 1, `F5: CTE base deve ser lido no máximo uma vez por nó do plano (observado: ${maxVarreduras})`);
+    console.log(`ok — F5: filtro de caminho em 12.000 eventos (máximo de ${maxVarreduras} passagem pelo CTE por nó)`);
+
+    const filtros = [
+      [null, null, null], ['/entrada', null, null], ['/alvo', null, null], ['/ausente', null, null],
+      [null, 'instagram', null], [null, null, 'celular'], ['/alvo', 'instagram', 'celular'],
+    ];
+    const consultar = async (filtro) => {
+      const args = ['ficticio-f5-6000', desde, ate, ...filtro];
+      const { rows: eventos } = await db.query('select * from eventos_filtrados($1,$2,$3,$4,$5,$6) order by id', args);
+      const relatorios = await um('select relatorio($1,$2,$3,$4,$5,$6) relatorio, relatorio_mapa($1,$2,$3,$4,$5,$6) mapa', args);
+      return { eventos, ...relatorios };
+    };
+    const atual = [];
+    for (const filtro of filtros) atual.push(await consultar(filtro));
+    // Restaura apenas a função original dentro da transação, mantendo dados, instante e funções chamadoras.
+    const origem = readFileSync(new URL('20261219000000_entrada_e_metas.sql', PASTA), 'utf8');
+    const anterior = origem.match(/create or replace function public\.eventos_filtrados\([\s\S]*?\$\$;/);
+    assert.ok(anterior, 'F5: definição de eventos_filtrados na migração anterior');
+    await db.exec(anterior[0]);
+    for (const [i, filtro] of filtros.entries()) {
+      assert.deepEqual(atual[i], await consultar(filtro), `F5: conteúdo e ordem para ${JSON.stringify(filtro)}`);
+    }
+    console.log('ok — F5: eventos, relatório e mapa equivalentes em sete recortes');
+  } finally {
+    await db.exec('rollback');
+  }
+}
+
 // ---- porteiro: código do visitante e limite ----
 const a = await porteiro('teste', '1.1.1.1', 'Chrome');
 assert.equal((await porteiro('teste', '1.1.1.1', 'Chrome')).visitante, a.visitante, 'mesmo dia, mesma pessoa = mesmo código');
