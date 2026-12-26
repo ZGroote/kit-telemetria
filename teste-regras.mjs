@@ -279,6 +279,25 @@ assert.deepEqual(R.limpar(R.TIPOS.view, { entrada: 1 }), { entrada: 1 }, 'a marc
   const comOutras = montar(cams, { ...periodo, sem_campanha: [{ fonte: 'instagram', meio: 'social', campanha: null, visitas: 9, contatos: 2 },
     { fonte: 'outras', meio: null, campanha: null, visitas: 4, contatos: 1, origens: 7 }] }, []);
   assert.equal(comOutras.sem_campanha[1].origens, 7);
+  const venda = (fechamentos, receita) => ({ fechamentos, receita, perdidos: 0, abertos: 0, assistidos: { negocios: 0, receita: 0 } });
+  const visoes = ['safra', 'calendario'];
+  const resultados = visoes.map((visao) => montar(cams, { ...periodo, visao, sem_campanha: [
+      { fonte: 'ficticia', meio: 'social', campanha: null, visitas: 9, contatos: 2 },
+      { fonte: 'outras', meio: null, campanha: null, visitas: 4, contatos: 1, origens: 7 },
+    ], negocios: { configurado: true, recebido_em: '2026-12-01T00:00Z', completo: true,
+      campanhas: { 1: venda(1, 12.34) }, sem_campanha: venda(5, 56.78),
+      sem_campanha_origens: [{ fonte: 'ficticia', meio: 'social', campanha: null, ...venda(2, 23.45) }],
+      declarados: [{ campanha: null, canal: 'social', fechamentos: 1, receita: 8.90 }],
+      sem_origem: venda(1, 90.12), codigo_sem_origem: venda(1, 34.56) } }, []));
+  assert.deepEqual(resultados.map(({ total_sem_campanha: t }) => [t.fechamentos, Math.round(t.receita * 100)]), [[5, 5678], [5, 5678]]);
+  for (const [i, r] of resultados.entries()) {
+    const visao = visoes[i];
+    assert.equal(r.sem_campanha.reduce((s, x) => s + x.fechamentos, 0), 5);
+    assert.equal(r.sem_campanha.reduce((s, x) => s + Math.round(x.receita * 100), 0), 5678);
+    assert.deepEqual(r.reconciliacao_receita, visao === 'safra'
+      ? { base: 'safra_com_origem_medida', campanhas: 12.34, sem_campanha: 56.78, total: 69.12 }
+      : { base: 'fechados_no_periodo', campanhas: 12.34, sem_campanha: 56.78, declarada: 8.90, codigo_sem_origem: 34.56, sem_origem: 90.12, total: 202.70 });
+  }
   assert.deepEqual(comOutras.total_sem_campanha, { visitas: 13, contatos: 3 }, 'subtotal sem campanha');
   assert.deepEqual(R.datasPeriodoCampanhas(null, null, '1', new Date('2026-12-10T03:00:00.000Z')), { desde: '2026-12-10', ate: '2026-12-10' }, 'à 0h00 em ponto, "1 dia" é hoje');
   assert.deepEqual(R.datasPeriodoCampanhas('2026-11-01', '2026-12-01', null), { desde: '2026-11-01', ate: '2026-11-30' }, 'datas puras = dias de São Paulo (ate exclusivo)');

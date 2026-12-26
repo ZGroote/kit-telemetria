@@ -22,6 +22,36 @@ for (const f of readdirSync(PASTA).filter((f) => f.endsWith('.sql')).sort()) awa
 const um = async (sql, p = []) => (await db.query(sql, p)).rows[0];
 const porteiro = (proj, ip, ua, n = 1) => um('select * from porteiro($1,$2,$3,$4,200,1000)', [proj, ip, ua, n]);
 
+// F6a Correção 1: cada pv válido é contado uma vez e somente a sua origem recebe valor.
+{
+  const projeto = 'ficticio-f6a-pv';
+  await db.query('insert into projetos (id,nome) values ($1,$1)', [projeto]);
+  await db.query(`insert into eventos (projeto,sessao,pv,tipo,caminho,dados,criado) values
+    ($1,'a','pv-a','view','/','{"fonte":"ficticia-a","fuso":"Ficticio A"}','2026-11-10 12:00Z'),
+    ($1,'a','pv-a','view','/','{"entrada":1,"fonte":"ficticia-b","fuso":"Ficticio B"}','2026-11-10 12:01Z'),
+    ($1,'b',null,'view','/','{"fonte":"ficticia-c","fuso":"Ficticio C"}','2026-11-10 12:02Z'),
+    ($1,'a','pv-a','goal','/','{"nome":"ficticia","props":{"valor":12.34}}','2026-11-10 12:03Z'),
+    ($1,'b',null,'goal','/','{"nome":"ficticia","props":{"valor":56.78}}','2026-11-10 12:04Z')`, [projeto]);
+  const r = (await um("select relatorio($1,'2026-11-10T03:00Z','2026-11-11T03:00Z') r", [projeto])).r;
+  assert.deepEqual({
+    sessoes: r.resumo.sessoes,
+    localidade: r.localidade.map((x) => [x.fuso, x.sessoes, x.conversoes]),
+    valor: r.valor_por_fonte.map((x) => [x.fonte, x.valor]),
+  }, { sessoes: 1, localidade: [['Ficticio A',1,1]], valor: [['ficticia-a',12.34]] });
+}
+// F6a Correção 1: o total de erros inclui as ocorrências depois do corte do ranking.
+{
+  const projeto = 'ficticio-f6a-erros';
+  await db.query('insert into projetos (id,nome) values ($1,$1)', [projeto]);
+  await db.query(`insert into eventos (projeto,sessao,pv,tipo,caminho,dados,criado)
+    select $1,'ficticio','pv-ficticio','erro','/',jsonb_build_object('msg','ficticio-'||m,'fonte','js'),
+      '2026-11-10T12:00Z'::timestamptz + (m*2+k)*interval '1 second'
+    from generate_series(1,60) m cross join generate_series(1,2) k`, [projeto]);
+  const r = (await um("select relatorio($1,'2026-11-10T03:00Z','2026-11-11T03:00Z') r", [projeto])).r;
+  assert.deepEqual([r.erros.length, r.erros.reduce((s, e) => s + e.vezes, 0), r.total_erros], [50,100,120]);
+}
+assert.match(readFileSync(new URL('./docs/api.md', import.meta.url), 'utf8'), /Uma visita pode cumprir várias metas/);
+assert.match(readFileSync(new URL('20270105000000_reconciliacao.sql', PASTA), 'utf8'), /centavos por origem à consulta/);
 // F5: o plano do filtro de caminho e as respostas com a definição anterior.
 {
   const desde = '2026-12-10T00:00:00Z', ate = '2026-12-12T00:00:00Z';
@@ -1189,6 +1219,56 @@ assert.ok(ajustes.includes('enable_nestloop=off') && ajustes.includes('jit=off')
   await res('negocio:2', 'meta');
   assert.equal((await um(`select count(*)::int n from conversoes_enviadas where chave = 'meta:a'`)).n, 0, 'recibo velho sai');
   assert.deepEqual([est.meta.enviadas, est.meta.recusadas, est.meta.ultimo_erro.length, est.google.enviadas, est.google.recusadas], [2, 1, 300, 1, 0]);
+}
+// F6a: reconciliação no recorte e no período anterior, com páginas internas e metas repetidas.
+{
+  const projeto = 'ficticio-f6a';
+  await db.exec(`
+    insert into projetos (id, nome, funil) values ('ficticio-f6a', 'Fictício F6a', '["entrou","concluiu"]');
+    insert into eventos (projeto, sessao, pv, tipo, caminho, dados, criado)
+    select 'ficticio-f6a', periodo || ':' || s, periodo || ':' || s || ':' || v.pv, v.tipo, v.caminho, v.dados,
+           '2026-11-01T12:00:00Z'::timestamptz + periodo * interval '1 day' + v.seg * interval '1 second'
+    from generate_series(0,1) periodo cross join generate_series(1,7) s
+    cross join lateral (values
+      ('a', 'view', '/entrada',
+       jsonb_build_object('entrada', 1, 'fonte', 'ficticia-' || s, 'meio', 'ficticio', 'disp', 'celular',
+                          'rede', '4g', 'campanha', case when s % 2 = 0 then 'ficticia' else '' end), 0),
+      ('b', 'view', '/interna', '{"disp":"tablet","rede":"wifi"}'::jsonb, 1),
+      ('b', 'goal', '/interna', '{"nome":"ficticia","props":{"valor":0.12}}'::jsonb, 2),
+      ('b', 'goal', '/interna', '{"nome":"ficticia","props":{"valor":0.03}}'::jsonb, 3),
+      ('b', 'goal', '/interna', '{"nome":"outra","props":{"valor":0.01}}'::jsonb, 4),
+      ('b', 'etapa', '/interna', '{"nome":"entrou","seg":5}'::jsonb, 5),
+      ('b', 'etapa', '/interna', '{"nome":"concluiu","seg":6}'::jsonb, 6)
+    ) v(pv, tipo, caminho, dados, seg)
+    where v.tipo <> 'etapa' or v.seg - 4 <= s;
+  `);
+  const total = (xs, campo) => xs.reduce((s, x) => s + (x[campo] ?? 0), 0);
+  const centavos = (xs) => xs.reduce((s, x) => s + Math.round((x.valor ?? 0) * 100), 0);
+  const ler = async (d, a, filtros) => (await um('select relatorio($1,$2,$3,$4,$5,$6) r',
+    [projeto, `2026-11-0${d}T03:00:00Z`, `2026-11-0${a}T03:00:00Z`, ...filtros])).r;
+  for (const filtros of [[null, null, null], ['/interna', null, 'celular'], ['/interna', 'ficticia-1', 'celular']]) {
+    const r = await ler(2, 3, filtros), ant = await ler(1, 2, filtros);
+    assert.deepEqual(r.anterior, ant.resumo);
+    assert.deepEqual(r.por_dia_anterior, ant.por_dia);
+    for (const x of [r, ant]) {
+      assert.equal(x.resumo.sessoes, filtros[1] ? 1 : 7);
+      for (const particao of ['fontes', 'entradas', 'dispositivos', 'por_dia', 'localidade'])
+        assert.equal(total(x[particao], 'sessoes'), x.resumo.sessoes, particao);
+      for (const particao of ['fontes', 'entradas'])
+        assert.equal(total(x[particao], 'conversoes'), x.resumo.conversoes, particao);
+      assert.equal(total(x.funil, 'pararam') + x.funil_sequencia.visitas, x.funil_base);
+      assert.equal(total(x.campanhas, 'sessoes') + x.sem_utm.sessoes, x.resumo.sessoes);
+      assert.equal(total(x.campanhas, 'conversoes') + x.sem_utm.conversoes, x.resumo.conversoes);
+      for (const meta of x.goals) {
+        const partes = x.metas_por_origem.filter((m) => m.nome === meta.nome);
+        assert.equal(total(partes, 'vezes'), meta.vezes);
+        assert.equal(total(partes, 'sessoes'), meta.sessoes);
+        assert.equal(centavos(partes), centavos([meta]));
+      }
+      assert.equal(centavos(x.valor_por_fonte), centavos(x.goals));
+    }
+  }
+  console.log('ok — F6a fictícia: partições no período e no anterior, filtros combinados, metas e progressão');
 }
 console.log('ok — banco v2 confere');
 

@@ -52,6 +52,21 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
 | `campanhas` | `1` | Em vez do relatório, a tabela de campanhas da aba Campanhas: investimento, contatos, negócios, receita e retorno de cada uma. Aceita `visao` (`safra`, padrão, ou `calendario`) e `toque` (`ultimo`, padrão, ou `primeiro`), com `dias` ou `desde`/`ate`; os filtros acima não valem aqui. Cada campanha e o total trazem `cobertura_investimento` (`estado`: `completa`, `parcial`, `pendente`, `conflito`, `pendente_vinculo`, `sem_dias` ou `desconhecida`; `dias_previstos`, `dias_verificados`, `dias_pendentes` e, na campanha, os primeiros `pendentes`): sem o gasto conferido em todos os dias, `retorno`, `custo_por_ganho` e `custo_por_contato` vêm `null`. `cobertura.metas_desde` é o primeiro dia inteiro com a medição de contatos de hoje (metas ligadas, mesma definição de contato); com `cobertura.metas_completa = false` (período começa antes), `contatos` e `custo_por_contato` vêm `null`. Em `pendente_vinculo`, `vinculos_pendentes` lista os dias e `valor_pendente_vinculo` informa o gasto aguardando vínculo. Esse gasto entra no `total.investimento` uma vez e fica fora das linhas por campanha até a decisão e a reimportação. O ROAS fica indisponível no total e nas campanhas candidatas. Uma resposta sem `cobertura_investimento` (servidor anterior) não prova o gasto: o painel trata retorno e custos como indisponíveis. O mesmo vale para campanha com `identidade.estado = "conflito"`
  (duas campanhas com a mesma chave de `utm_campaign` e visitas que não foram para nenhuma; o total lista em `campanhas_em_conflito`) e `contatos_metas` (as metas que o site conta como contato; servidor anterior não manda). Campos: README, seção 6, "Ler os dados por programa (API)". |
 
+Na resposta de campanhas, `investimento_por_origem` traz centavos digitados e importados. No total, o importado
+inclui `valor_pendente_vinculo` convertido em centavos. `cobertura_investimento.dias_campanha_verificados`
+conta os dias conferidos de cada campanha. No total, dois dias conferidos na mesma data em duas campanhas
+contam como dois dias de campanha. `datas_distintas_verificadas` lista cada data uma vez no recorte.
+`dias_verificados` e `verificados` continuam como aliases de compatibilidade dessas duas bases, respectivamente.
+`conta_nao_identificada` lista os dias legados que preservam o valor original e podem excluir o gasto da segunda
+conta da mesma plataforma. `total.receita` e `total.fechamentos` somam as linhas das campanhas cadastradas.
+`total_sem_campanha` agrega os negócios com origem medida sem campanha cadastrada.
+`reconciliacao_receita.total` soma as partes de receita do CRM no mesmo recorte. A safra soma campanhas cadastradas
+e sem campanha com origem medida, pela data da visita. O calendário soma essas duas partes pela data do fechamento
+e acrescenta a receita declarada, de código sem origem e sem origem. O CRM informa a cobertura dos negócios do período.
+As pendências com vínculo decidido anteriores à janela de 90 dias aparecem em
+`cobertura_investimento.fora_janela_importacao`, com data, campanha e centavos. Continuam no gasto observado
+e ficam fora das próximas janelas automáticas.
+
 Os três filtros se combinam. As datas são em UTC: `03:00:00Z` é meia-noite em Brasília. Os dias de `por_dia` são
 contados no fuso da função `fuso()` do banco (Brasília, se você não mudou).
 
@@ -83,6 +98,7 @@ medições ficam nesse valor ou melhor. Tempos em segundos (`_s`) ou milissegund
 | `fontes` | `fonte`, `meio`, `sessoes`, `visitantes`, `conversoes`. |
 | `valor_por_fonte` | `fonte`, `meio`, `valor`: a soma do valor das metas, inclusive as que o CRM informou. |
 | `campanhas` | `campanha`, `fonte`, `sessoes`, `conversoes`. |
+| `sem_utm` | `sessoes` e `conversoes` das visitas sem UTM de campanha. Somadas às linhas de `campanhas`, fecham com `resumo`. |
 | `entradas` | `entrada` (página por onde a visita entrou), `sessoes`, `conversoes`. |
 | `dispositivos` | `dispositivo`, `sistema`, `navegador`, `sessoes`. |
 | `por_aparelho` | `dispositivo`, `rede`, `sessoes`, `conversoes`, `lcp_p75_ms`, `inp_p75_ms`, `cls_p75`, `amostras_lcp`, `amostras_inp`, `amostras_cls` (medições de cada indicador) e `amostras` (= `amostras_lcp`, para painéis antigos). |
@@ -105,7 +121,9 @@ medições ficam nesse valor ou melhor. Tempos em segundos (`_s`) ou milissegund
 | `campos` | `caminho`, `campo`, `chegaram`, `erros`, `pararam`. |
 | `campos_anterior` | O mesmo `campos` no período anterior. |
 | `campos_erros` | `caminho`, `campo`, `erro` (motivo da validação do navegador, como `valueMissing` ou `typeMismatch`), `n`. |
-| `goals` | `nome`, `vezes`, `sessoes`, `taxa` (%), `valor`. |
+| `goals` | `nome`, `vezes`, `sessoes`, `taxa` (%), `valor`. Uma visita pode cumprir várias metas. |
+| `metas_por_origem` | `nome`, `fonte`, `meio`, `sessoes`, `vezes`, `valor` da meta. Para cada nome, as origens somam os valores de `goals`. |
+| `total_erros` | Ocorrências de erro no período e filtros selecionados, inclusive fora dos 50 grupos da lista `erros`. |
 | `eventos` | `nome`, `vezes`, `sessoes`. |
 | `eventos_props` | `nome`, `campo`, `valor`, `vezes`, `sessoes`. |
 | `erros` | `caminho`, `mensagem`, `fonte`, `vezes`, `sessoes`, `ultimo`. Os 50 mais frequentes. |
@@ -127,7 +145,7 @@ No funil, o servidor conta a primeira ocorrência de cada etapa do SDK no perío
 | `tempo_*`, `rolagem_media`, `secoes` | Tempo desligado. |
 | `vitals`, `lcp_p75_ms`… | Velocidade desligada. `inp_p75_ms` só existe quando alguém toca ou clica. |
 | `erros` | Erros desligados. |
-| `goals`, `conversoes`, `taxa_conversao` | Metas desligadas, ou o site não chama `Telemetria.goal`. |
+| `goals`, `metas_por_origem`, `conversoes`, `taxa_conversao` | Metas desligadas, ou o site não chama `Telemetria.goal`. |
 | `funil_transicoes`, `tempo_etapas` | O período não tem pares de etapas do SDK para a medida. |
 | `campos*` | Nenhum formulário com campo que tenha `name`, `id` ou `data-tel`. |
 | `pessoas` | "Reconhecer quem volta" desligado. |

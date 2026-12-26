@@ -437,17 +437,18 @@ type PeriodoNegocios = { configurado: boolean; recebido_em?: string | null; comp
   maturacao: { janela_dias: number | null; em_maturacao: boolean | null; abertos: number; observacoes?: number } };
 type PeriodoComCampanhas = { cobertura: CoberturaCampanhas; campanhas: MetricaCampanha[] | null; sem_campanha?: SemCampanha[] | null; contatos_configurados?: boolean; negocios?: PeriodoNegocios; visao?: 'safra' | 'calendario'; toque?: 'ultimo' | 'primeiro'; conflitos?: ConflitoCampanha[] | null };
 type InvestimentoCampanha = { campanha: number | string | null; valor: number | string; rateado: boolean };
-type GastoPendenteVinculo = { dia: string; centavos: number | string; candidatos: (number | string)[] };
+type GastoPendenteVinculo = { dia: string; centavos: number | string; candidatos: (number | string)[]; campanha_fora_janela?: number | null };
 const diasPendentesVinculo = (xs: GastoPendenteVinculo[]) => [...new Set(xs.map((x) => x.dia))].sort();
 const valorPendenteVinculo = (xs: GastoPendenteVinculo[]) => xs.reduce((s, x) => s + Number(x.centavos), 0) / 100;
 // duas campanhas com a mesma chave, sem decisão, e visitas do período que não foram para nenhuma (SQL campanhas_tabela)
 export type ConflitoCampanha = { chave: string; campanhas: (number | string)[]; visitas: number };
 // Dias de gasto conferidos por campanha (SQL investimento_cobertura): previstos = vigência no período até ontem
 export type CoberturaGasto = { campanha: number | string; previstos: number; verificados: number; pendentes?: string[] | null; anuncios?: boolean; conferido_em?: string | null;
-  fontes?: string[]; fontes_pendentes?: string[]; conflitos?: string[]; conta_nao_identificada?: string[] };
+  fontes?: string[]; fontes_pendentes?: string[]; conflitos?: string[]; conta_nao_identificada?: string[];
+  datas_verificadas?: string[]; centavos_por_origem?: { digitado: number; importado: number } };
 type EstadoGasto = 'completa' | 'parcial' | 'pendente' | 'conflito' | 'pendente_vinculo' | 'sem_dias' | 'desconhecida';
 export function coberturaDoGasto(x: CoberturaGasto | undefined, gastosPendentes: GastoPendenteVinculo[] = []) {
-  if (!x) return { estado: 'desconhecida' as EstadoGasto, dias_previstos: null, dias_verificados: null, dias_pendentes: null,
+  if (!x) return { estado: 'desconhecida' as EstadoGasto, dias_previstos: null, dias_verificados: null, dias_campanha_verificados: null, dias_pendentes: null,
     pendentes: [] as string[], conflitos: [] as string[], conta_nao_identificada: [] as string[], origem: null };
   const previstos = Number(x.previstos) || 0, pendentes = x.pendentes ?? [], conflitos = x.conflitos ?? [];
   const vinculosPendentes = diasPendentesVinculo(gastosPendentes);
@@ -456,8 +457,10 @@ export function coberturaDoGasto(x: CoberturaGasto | undefined, gastosPendentes:
   const verificados = Math.max(0, antesVerificados - vinculosPendentes.filter((dia) => !jaPendentes.has(dia)).length);
   const estado: EstadoGasto = vinculosPendentes.length ? 'pendente_vinculo' : conflitos.length ? 'conflito'
     : previstos === 0 ? 'sem_dias' : verificados === previstos ? 'completa' : verificados ? 'parcial' : 'pendente';
-  return { estado, dias_previstos: previstos, dias_verificados: verificados, dias_pendentes: previstos - verificados, pendentes,
+  const datas = x.datas_verificadas?.filter((dia) => !vinculosPendentes.includes(dia));
+  return { estado, dias_previstos: previstos, dias_verificados: verificados, dias_campanha_verificados: verificados, dias_pendentes: previstos - verificados, pendentes,
     conflitos, conta_nao_identificada: x.conta_nao_identificada ?? [],
+    ...(datas ? { verificados: datas, datas_distintas_verificadas: datas } : {}),
     ...(vinculosPendentes.length ? { vinculos_pendentes: vinculosPendentes, valor_pendente_vinculo: valorPendenteVinculo(gastosPendentes) } : {}),
     origem: x.anuncios ? 'anuncios' : 'lancamentos', ...(x.conferido_em ? { conferido_em: x.conferido_em } : {}),
     ...(x.fontes?.length ? { fontes: x.fontes, fontes_pendentes: x.fontes_pendentes ?? [] } : {}) };
@@ -519,7 +522,8 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
   };
   const linhas = campanhas.map((c) => {
     const m = metricas.get(String(c.id)), custo = custos.get(String(c.id));
-    const cob = coberturaDoGasto(coberturas.get(String(c.id)), pendentesPorCampanha.get(String(c.id))), conferido = gastoConferido(cob);
+    const prova = coberturas.get(String(c.id));
+    const cob = coberturaDoGasto(prova, pendentesPorCampanha.get(String(c.id))), conferido = gastoConferido(cob);
     // todos os dias previstos conferidos e nenhum lançamento: zero comprovado (a importação não achou gasto), não "não lançado"
     const investimento = custo ? dinheiro(custo.valor) : cob.estado === 'completa' ? 0 : null;
     const conflito = conflitos.get(String(c.id));
@@ -529,6 +533,7 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
     const pos = !contam ? null : m ? m.contatos_pos_campanha : 0;
     const base = { id: c.id, nome: c.nome, canal: c.canal, utm_campaign: c.utm_campaign, proxy: c.proxy, inicio: c.inicio, fim: c.fim,
       visitas, contatos, contatos_pos_campanha: pos, investimento, rateado: custo?.rateado ?? false, cobertura_investimento: cob,
+      ...(prova?.centavos_por_origem ? { investimento_por_origem: prova.centavos_por_origem } : {}),
       identidade: conflito ? { estado: 'conflito' as const, chave: conflito.chave, visitas_sem_destino: Number(conflito.visitas), campanhas: conflito.campanhas } : null,
       custo_por_contato: invConferido != null && completa && contatos != null && contatos > 0 ? dinheiro(invConferido / contatos) : null };
     if (!negocios) return base;
@@ -565,15 +570,48 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
   type ComNegocio = typeof linhas[number] & { fechamentos?: number | null; receita?: number | null };
   const fechTotal = disponivel ? linhas.reduce((s, x) => s + ((x as ComNegocio).fechamentos ?? 0), 0) : null;
   const recTotal = disponivel ? dinheiro(linhas.reduce((s, x) => s + ((x as ComNegocio).receita ?? 0), 0)) : null;
+  const particaoReceita = !disponivel || !negocios ? null : {
+    campanhas: recTotal ?? 0,
+    sem_campanha: Number(tot.receita),
+    ...(periodo.visao === 'calendario' ? {
+      declarada: dinheiro((negocios.declarados ?? []).reduce((s, x) => s + Number(x.receita), 0)),
+      codigo_sem_origem: Number(negocios.codigo_sem_origem?.receita ?? 0),
+      sem_origem: Number(negocios.sem_origem?.receita ?? 0),
+    } : {}),
+  };
+  const reconciliacao_receita = particaoReceita && {
+    base: periodo.visao === 'calendario' ? 'fechados_no_periodo' as const : 'safra_com_origem_medida' as const,
+    ...particaoReceita, total: dinheiro(Object.values(particaoReceita).reduce((s, x) => s + x, 0)),
+  };
   // cobertura do gasto somada: o total só tem retorno e custos com o gasto de todas as campanhas conferido
   const cobs = linhas.map((x) => x.cobertura_investimento), gastoTodo = !custos.has('null') && gastosPendentes.length === 0 && cobs.every(gastoConferido);
   const somaDias = (k: 'dias_previstos' | 'dias_verificados') => cobs.some((x) => x[k] == null) ? null : cobs.reduce((s, x) => s + (x[k] ?? 0), 0);
   const previstosTotal = somaDias('dias_previstos'), verificadosTotal = somaDias('dias_verificados');
+  const datasTotal = cobs.every((x) => 'datas_distintas_verificadas' in x)
+    ? [...new Set(cobs.flatMap((x) => 'datas_distintas_verificadas' in x ? x.datas_distintas_verificadas ?? [] : []))].sort() : null;
+  const foraJanela = new Map<string, { dia: string; campanha: number; centavos: number }>();
+  for (const p of gastosPendentes) {
+    if (p.campanha_fora_janela == null) continue;
+    const chave = `${p.dia}:${p.campanha_fora_janela}`;
+    const anterior = foraJanela.get(chave);
+    foraJanela.set(chave, { dia: p.dia, campanha: p.campanha_fora_janela, centavos: (anterior?.centavos ?? 0) + Number(p.centavos) });
+  }
   const conflitosGasto = cobs.flatMap((x) => x.conflitos);
+  const datasLegadas = [...new Set(cobs.flatMap((x) => x.conta_nao_identificada))].sort();
+  const investimentoPorOrigem = cobertura && linhas.every((x) => x.investimento_por_origem) ? {
+    digitado: linhas.reduce((s, x) => s + Number(x.investimento_por_origem?.digitado ?? 0), 0),
+    importado: linhas.reduce((s, x) => s + Number(x.investimento_por_origem?.importado ?? 0),
+      gastosPendentes.reduce((s, x) => s + Number(x.centavos), 0)),
+  } : null;
   const coberturaTotal = { estado: (gastosPendentes.length ? 'pendente_vinculo' : conflitosGasto.length ? 'conflito' : cobs.some((x) => x.estado === 'desconhecida') ? 'desconhecida' : gastoTodo ? (previstosTotal ? 'completa' : 'sem_dias')
       : verificadosTotal ? 'parcial' : 'pendente') as EstadoGasto,
-    dias_previstos: previstosTotal, dias_verificados: verificadosTotal, dias_pendentes: previstosTotal != null && verificadosTotal != null ? previstosTotal - verificadosTotal : null,
+    dias_previstos: previstosTotal, dias_verificados: verificadosTotal, dias_campanha_verificados: verificadosTotal,
+    dias_pendentes: previstosTotal != null && verificadosTotal != null ? previstosTotal - verificadosTotal : null,
     dias_conflito: conflitosGasto.length, conflitos: [...new Set(conflitosGasto)].sort(),
+    ...(datasLegadas.length ? { conta_nao_identificada: datasLegadas } : {}),
+    ...(datasTotal ? { verificados: datasTotal, datas_distintas_verificadas: datasTotal } : {}),
+    ...(foraJanela.size ? { fora_janela_importacao: [...foraJanela.values()],
+      tem_pendencias_na_janela: gastosPendentes.some((p) => p.campanha_fora_janela == null) } : {}),
     ...(gastosPendentes.length ? { vinculos_pendentes: diasPendentesVinculo(gastosPendentes), valor_pendente_vinculo: valorPendenteVinculo(gastosPendentes) } : {}),
     campanhas_pendentes: linhas.filter((x) => !gastoConferido(x.cobertura_investimento)).map((x) => x.id) };
   const emConflito = linhas.filter((x) => x.identidade).map((x) => x.id);
@@ -583,8 +621,9 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
   const negSaida = negocios && (disponivel ? negocios : { configurado: !!negocios.configurado, recebido_em: negocios.recebido_em ?? null,
     completo: false, completo_desde: negocios.completo_desde ?? null, completo_ate: negocios.completo_ate ?? null,
     campanhas: null, sem_campanha: null, sem_campanha_origens: null, cobertura: null, declarados: null, sem_origem: null, codigo_sem_origem: null, maturacao: null });
-  return { ...(negocios ? { visao: periodo.visao ?? 'safra', toque: periodo.toque ?? 'ultimo', negocios: negSaida } : {}), cobertura: periodo.cobertura, contatos_configurados: contatosConfigurados, campanhas: linhas, sem_campanha: semCampanha,
+  return { ...(negocios ? { visao: periodo.visao ?? 'safra', toque: periodo.toque ?? 'ultimo', negocios: negSaida, reconciliacao_receita } : {}), cobertura: periodo.cobertura, contatos_configurados: contatosConfigurados, campanhas: linhas, sem_campanha: semCampanha,
     total: { visitas: totalVisitas, contatos: totalContatos, contatos_pos_campanha: totalPos, investimento: totalInvestimento,
+      ...(investimentoPorOrigem ? { investimento_por_origem: investimentoPorOrigem } : {}),
       campanhas_sem_investimento: semInvestimento, cobertura_investimento: coberturaTotal, campanhas_em_conflito: emConflito,
       custo_por_contato: completa && semInvestimento === 0 && gastoTodo && !emConflito.length && totalContatos != null && totalContatos > 0 ? dinheiro(totalInvestimento / totalContatos) : null,
       ...(negocios ? { fechamentos: fechTotal, receita: recTotal,
@@ -593,7 +632,8 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
         // o total também marca base pequena (menos de 30), como as linhas
         incerto: { custo_por_contato: totalContatos == null || totalContatos < 30, custo_por_ganho: (fechTotal ?? 0) < 30, retorno: (fechTotal ?? 0) < 30, taxa_fechamento: false } } : {}) },
     total_sem_campanha: semCampanha && { visitas: semCampanha.reduce((s, x) => s + x.visitas, 0),
-      contatos: contam ? somaNula(semCampanha.map((x) => x.contatos)) : null } };
+      contatos: contam ? somaNula(semCampanha.map((x) => x.contatos)) : null,
+      ...(negocios ? { fechamentos: se(tot.fechamentos), receita: se(tot.receita) } : {}) } };
 }
 // Alertas de campanha, com a mesma conta do painel (montarCampanhas). Cada campanha em cada regra sai como ativa,
 // normal (avaliada e sem problema: o silêncio limpa) ou indeterminada (falta dado: nem avisa nem limpa, para a

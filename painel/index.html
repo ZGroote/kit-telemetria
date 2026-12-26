@@ -580,7 +580,7 @@ function ladoComparar(rel, desde, ate, hoje) {
     conversoes: { v: mede('metas', s.conversoes) }, taxa: { v: taxa(mede('metas', s.conversoes)), n: visitas },
     tempo: { v: mede('tempo', s.tempo_medio_sessao_s), n: visitas }, saida: { v: taxa(s.sairam_na_primeira_pagina), n: visitas },
     lcp: { v: N(v.lcp_p75_ms), n: am('lcp') }, inp: { v: N(v.inp_p75_ms), n: am('inp') }, cls: { v: N(v.cls_p75), n: am('cls') },
-    erros: { v: mede('erros', (rel.erros || []).reduce((t, e) => t + (N(e.vezes) || 0), 0)) } } };
+    erros: { v: mede('erros', totalErros(rel)) } } };
 }
 // Recorte próprio de um cartão (ED-08): { dias?, caminho?, fonte?, disp? }. Campo ausente segue o topo; '' tira o filtro
 // do topo. A ordem dos parâmetros é a de carregar(): recorte igual ao do topo dá o mesmo endereço, sem consulta a mais.
@@ -641,15 +641,18 @@ function linhaSite(camp, visitas) {
     : c.metas_completa === false ? (c.metas_desde ? T(`contatos medidos só desde ${diaBR(c.metas_desde)}`, `contacts measured only since ${diaBR(c.metas_desde)}`) : T('contatos não medidos no período', 'contacts not measured in this period'))
     : c.estado !== 'completa' ? (c.desde ? T(`origem das visitas guardada só desde ${diaBR(c.desde)}`, `visit sources stored only since ${diaBR(c.desde)}`) : T('origem das visitas incompleta', 'incomplete visit sources'))
     : t.contatos == null || sem?.contatos == null ? T('sem dado', 'no data') : '';
-  const gasto = ['parcial', 'pendente'].includes(ci.estado) ? T(`gasto conferido em ${num(ci.dias_verificados, 0)} de ${num(ci.dias_previstos, 0)} dias`, `spend checked on ${num(ci.dias_verificados, 0)} of ${num(ci.dias_previstos, 0)} days`)
+  const gasto = ['parcial', 'pendente'].includes(ci.estado) ? T(`gasto conferido em ${num(diasCampanhaVerificados(ci), 0)} de ${num(ci.dias_previstos, 0)} dias`, `spend checked on ${num(diasCampanhaVerificados(ci), 0)} of ${num(ci.dias_previstos, 0)} days`)
     : ci.estado === 'desconhecida' ? T('gasto sem conferência', 'spend not checked') : '';
   const custo = semContatos ? null : N(t.custo_por_contato), nenhuma = !(camp.campanhas || []).length;
+  const moeda = camp.moeda || 'BRL';
   return { visitas: N(visitas), contatos: semContatos ? null : N(t.contatos) + N(sem.contatos), semContatos,
-    investimento: nenhuma ? null : N(t.investimento), gasto: nenhuma ? T('nenhuma campanha cadastrada', 'no campaign registered') : gasto,
+    investimento: nenhuma && ci.estado !== 'pendente_vinculo' ? null : N(t.investimento),
+    gasto: [nenhuma ? T('nenhuma campanha cadastrada', 'no campaign registered') : gasto,
+      provaInvestimento(t, moeda), referenciaInvestimento(t)].filter(Boolean).join(' · '),
     custo, incerto: custo != null && N(t.contatos) < 30,
     semCusto: custo != null ? '' : semContatos || (nenhuma ? T('nenhuma campanha cadastrada', 'no campaign registered') : (t.campanhas_em_conflito || []).length ? T('duas campanhas com a mesma utm_campaign', 'two campaigns share the same utm_campaign')
       : gasto || (N(t.campanhas_sem_investimento) > 0 ? T('campanha sem investimento lançado', 'campaign with no spend entered') : N(t.contatos) === 0 ? T('nenhum contato vindo de campanha', 'no contacts from campaigns') : T('sem dado', 'no data'))),
-    moeda: camp.moeda || 'BRL', metas: Array.isArray(camp.contatos_metas) ? [...camp.contatos_metas].sort() : null };
+    moeda, metas: Array.isArray(camp.contatos_metas) ? [...camp.contatos_metas].sort() : null };
 }
 // tipo: soma (contagem; com durações diferentes compara a média por dia), media (tempo, velocidade) ou taxa (pontos
 // percentuais). base = o mínimo de observações para dizer que subiu ou caiu. sentido: 1 subiu, -1 caiu, 0 sem conclusão.
@@ -667,6 +670,7 @@ function diferencaComparar(tipo, a, b, diasA, diasB, base) {
 }
 
 const N = (v) => v == null || v === '' || !Number.isFinite(+v) ? null : +v;
+const totalErros = (r) => N(r.total_erros) ?? (r.erros || []).reduce((t, e) => t + (N(e.vezes) ?? 0), 0);
 const num = (v, d = 1) => N(v) == null ? '—' : N(v).toLocaleString(LOC, { maximumFractionDigits: d });
 // Porcentagem sempre com o n ao lado; "~" = menos de 30 na base (amostra pequena: pista, não conclusão).
 const pctCurto = (a, b) => N(b) ? num(100 * N(a) / N(b)) + '%' : '—';
@@ -689,6 +693,30 @@ function marcasEixo(max, n = 5) {
 const DIA_MS = 864e5;
 const diaLocal = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date(t));
 const somarDias = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+function provaInvestimento(x, cod = MOEDA) {
+  const p = x?.investimento_por_origem;
+  if (!p) return '';
+  return T(`Digitado: ${moedaEm(p.digitado / 100, cod)} · Importado: ${moedaEm(p.importado / 100, cod)}`,
+    `Entered: ${moedaEm(p.digitado / 100, cod)} · Imported: ${moedaEm(p.importado / 100, cod)}`);
+}
+const diasCampanhaVerificados = (k) => k?.dias_campanha_verificados ?? k?.dias_verificados;
+const datasConferidas = (k) => k?.datas_distintas_verificadas ?? k?.verificados;
+function referenciaInvestimento(x) {
+  const lista = datasConferidas(x?.cobertura_investimento);
+  if (!Array.isArray(lista)) return '';
+  const datas = lista.slice(0, 5).map(diaBR).join(', ') || T('nenhuma', 'none');
+  const resto = lista.length - 5;
+  if (resto > 0) return T(`Datas conferidas: ${datas} e mais ${num(resto, 0)}. Lista por campanha e total na aba Campanhas.`,
+    `Checked dates: ${datas} and ${num(resto, 0)} more. Campaigns tab has the full list by campaign and the total.`);
+  return T(`Datas conferidas: ${datas}. Total da aba Campanhas.`, `Checked dates: ${datas}. Campaigns tab total.`);
+}
+function referenciaReceita(d) {
+  const p = d?.reconciliacao_receita;
+  if (!p) return '';
+  const escopo = p.base === 'fechados_no_periodo' ? T('fechamentos do período', 'deals closed in the period')
+    : T('safra com origem medida', 'cohort with measured sources');
+  return T(`CRM · total da receita (${escopo}): ${moeda(p.total)}.`, `CRM · total revenue (${escopo}): ${moeda(p.total)}.`);
+}
 
 // A prova precisa cobrir o período da safra. Servidores antigos podiam dizer "completa" só dentro da vigência.
 function semProvaDoGasto(d) {
@@ -702,17 +730,17 @@ function semProvaDoGasto(d) {
       && Number.isInteger(k.dias_previstos) && k.dias_previstos < dias) {
       const fora = Array.from({ length: dias }, (_, i) => somarDias(p.desde, i)).filter((dia) => dia < c.inicio || (c.fim && dia > c.fim));
       const pendentes = [...new Set([...fora, ...(k.pendentes || [])])].sort();
-      const verificados = Math.min(k.dias_verificados, dias - pendentes.length);
+      const verificados = Math.min(diasCampanhaVerificados(k), dias - pendentes.length);
       c.cobertura_investimento = { ...k, estado: verificados ? 'parcial' : 'pendente',
-        dias_previstos: dias, dias_verificados: verificados, dias_pendentes: dias - verificados, pendentes };
+        dias_previstos: dias, dias_verificados: verificados, dias_campanha_verificados: verificados, dias_pendentes: dias - verificados, pendentes };
       recalcular = true;
     }
   }
-  if (recalcular && linhas.every((c) => Number.isInteger(c.cobertura_investimento?.dias_verificados))) {
-    const verificados = linhas.reduce((s, c) => s + c.cobertura_investimento.dias_verificados, 0);
+  if (recalcular && linhas.every((c) => Number.isInteger(diasCampanhaVerificados(c.cobertura_investimento)))) {
+    const verificados = linhas.reduce((s, c) => s + diasCampanhaVerificados(c.cobertura_investimento), 0);
     const anterior = d.total.cobertura_investimento;
     d.total.cobertura_investimento = { ...anterior, estado: anterior?.estado === 'pendente_vinculo' ? anterior.estado : verificados ? 'parcial' : 'pendente', dias_previstos: dias * linhas.length,
-      dias_verificados: verificados, dias_pendentes: dias * linhas.length - verificados };
+      dias_verificados: verificados, dias_campanha_verificados: verificados, dias_pendentes: dias * linhas.length - verificados };
   }
   for (const x of [...linhas, d.total]) {
     const k = x.cobertura_investimento ?? { estado: 'desconhecida' };
@@ -1196,7 +1224,8 @@ const larguraTexto = (txt) => {
   return regua2d.measureText(txt).width;
 };
 function graficoFontes(fontes, taxaSite, base) {
-  const pts = fontes.filter((f) => N(f.sessoes) >= base).sort((a, b) => N(b.sessoes) - N(a.sessoes)).slice(0, 10)
+  const selecionadas = fontes.filter((f) => N(f.sessoes) >= base).sort((a, b) => N(b.sessoes) - N(a.sessoes)).slice(0, 10);
+  const pts = selecionadas
     .map((f) => ({ f, x: N(f.sessoes), y: 100 * (N(f.conversoes) || 0) / N(f.sessoes) }));
   if (pts.length < 2) return '';
   const W = Math.max(300, Math.min(innerWidth, 1440) - 68), H = innerWidth < 600 ? 220 : 260, m = { e: 44, d: 16, t: 12, b: 34 }, pw = W - m.e - m.d, ph = H - m.t - m.b;
@@ -1246,7 +1275,10 @@ function graficoFontes(fontes, taxaSite, base) {
       g.addEventListener('pointerleave', caixa.esconder); g.addEventListener('blur', caixa.esconder);
       return g;
     }));
-  return caixa;
+  const plotadas = new Set(selecionadas);
+  const outras = fontes.reduce((n, f) => n + (plotadas.has(f) ? 0 : N(f.sessoes) ?? 0), 0);
+  return outras ? h('div', null, caixa, h('p', { className: 'dica' },
+    T(`Outras origens: ${num(outras, 0)} visitas fora do gráfico.`, `Other sources: ${num(outras, 0)} visits outside the chart.`))) : caixa;
 }
 // Visitas por dia: período atual (linha cheia) contra o anterior de mesma duração (tracejada), alinhados pelo dia do
 // período (1º dia com 1º dia). Dia sem visita não vem do banco: vira 0, mas só depois do 1º dia com dado de cada série;
@@ -1889,13 +1921,29 @@ async function carregar() {
   };
   const fpe = L('funil_por_entrada');
   const celFunil = (en, f) => N(fpe.find((x) => x.entrada === en && (temProgressao ? x.ordem === f?.ordem : x.etapa === f?.etapa))?.sessoes) || 0;
-  const entradasFunil = [...new Set(fpe.map((x) => x.entrada))].sort((x, y) => celFunil(y, funil[0]) - celFunil(x, funil[0])).slice(0, 15);
+  const porEntrada = [...new Set(fpe.map((x) => x.entrada))].sort((x, y) => celFunil(y, funil[0]) - celFunil(x, funil[0]));
+  const entradasFunil = porEntrada.slice(0, 15), restoEntradas = porEntrada.slice(15);
+  const outrasEntradas = Symbol();
+  if (restoEntradas.length) entradasFunil.push(outrasEntradas);
+  const totalEntrada = (en, f) => en === outrasEntradas
+    ? restoEntradas.reduce((n, x) => n + celFunil(x, f), 0) : celFunil(en, f);
   const taxaConv = (x) => N(x.sessoes) ? 100 * N(x.conversoes) / N(x.sessoes) : null;
 
   const cfg = { ...Object.fromEntries(coleta.map(([id]) => [id, true])), identificar: 'off', ...(r.config || {}) };
   const desligado = coleta.filter(([id]) => cfg[id] === false).map(([, t]) => t);
   const pseudo = !cfg.estrito && cfg.identificar !== 'off';
-  const valorFonte = (f) => L('valor_por_fonte').find((x) => x.fonte === f.fonte && x.meio === f.meio)?.valor;
+  const valorFonte = (f) => f.outras ? f.valor : L('valor_por_fonte').find((x) => x.fonte === f.fonte && x.meio === f.meio)?.valor;
+  const fontesOrdenadas = [...L('fontes')].sort((x, y) => N(y.sessoes) - N(x.sessoes));
+  const principaisFontes = fontesOrdenadas.slice(0, 5);
+  const outrasFontes = fontesOrdenadas.slice(5);
+  if (outrasFontes.length) {
+    const valores = outrasFontes.map(valorFonte).map(N).filter((x) => x != null);
+    principaisFontes.push({ outras: true, sessoes: outrasFontes.reduce((n, f) => n + (N(f.sessoes) ?? 0), 0),
+      conversoes: outrasFontes.reduce((n, f) => n + (N(f.conversoes) ?? 0), 0),
+      valor: valores.length ? valores.reduce((n, v) => n + v, 0) : null });
+  }
+  const utms = [...L('campanhas')];
+  if (N(r.sem_utm?.sessoes) > 0) utms.push({ ...r.sem_utm, semUtm: true });
 
   // Formulário acionável: abandono por campo, a recusa mais comum e a comparação com o período anterior.
   const recusa = (c) => L('campos_erros').find((x) => x.caminho === c.caminho && x.campo === c.campo);   // vem do mais comum
@@ -1923,11 +1971,20 @@ async function carregar() {
       T(' e abra o site uma vez com ', ' and open the site once with '), h('code', null, '?telemetria=off'),
       T(' em cada aparelho seu para não contar as suas visitas. ', ' on each of your devices so your visits are not counted. '),
       h('a', { href: 'https://github.com/ZGroote/kit-telemetria#de-onde-veio-a-visita', target: '_blank', rel: 'noopener' }, T('Saiba mais', 'Learn more')));
-  const metas = () => bloco(T('Metas', 'Goals'), T('Objetivos do site: quantas visitas cumpriram cada um.', 'Site goals: how many visits completed each one.'),
+  const sobreposicaoMetas = L('goals').reduce((n, g) => n + (N(g.sessoes) ?? 0), 0) - N(s.conversoes);
+  const visitasExtrasRede = L('por_aparelho').reduce((n, x) => n + (N(x.sessoes) ?? 0), 0) - N(s.sessoes);
+  const metas = () => bloco(T('Metas', 'Goals'), T('Uma visita pode cumprir várias metas. Cada cartão conta as visitas da sua meta.', 'A visit can complete several goals. Each card counts visits for its own goal.'),
+    sobreposicaoMetas > 0 && h('p', { className: 'dica' },
+      T(`A soma dos cartões tem ${num(sobreposicaoMetas, 0)} contagens a mais que “Visitas com alguma meta”. São visitas contadas em mais de uma meta.`,
+        `The cards add up to ${num(sobreposicaoMetas, 0)} more counts than “Visits with any goal”. These visits count toward several goals.`)),
     L('goals').length
       ? h('div', { className: 'cards' }, L('goals').map((g) => card(g.nome, num(g.sessoes, 0),
           h('small', null, T(`${num(g.vezes, 0)} vezes · ${pct(g.sessoes, s.sessoes)} das visitas`, `${num(g.vezes, 0)} times · ${pct(g.sessoes, s.sessoes)} of visits`)), N(g.valor) != null && h('small', null, T('valor somado: ', 'total value: ') + num(g.valor, 2)))))
-      : h('p', { className: 'vazio' }, T('Nenhuma meta registrada ainda.', 'No goals recorded yet.')));
+      : h('p', { className: 'vazio' }, T('Nenhuma meta registrada ainda.', 'No goals recorded yet.')),
+    L('metas_por_origem').length > 0 && h('details', null, h('summary', null, T('Metas por origem', 'Goals by source')),
+      tabela(L('metas_por_origem'), [[T('Meta', 'Goal'), (m) => m.nome], [T('Fonte', 'Source'), (m) => m.fonte],
+        [T('Meio', 'Medium'), (m) => meioNome(m.meio)], [T('Visitas com a meta', 'Visits with this goal'), (m) => num(m.sessoes, 0), 1],
+        [T('Vezes', 'Times'), (m) => num(m.vezes, 0), 1], [T('Valor das metas', 'Goal value'), (m) => num(m.valor, 2), 1]])));
   // Primeiros passos até o primeiro número útil: cada um fica feito sozinho quando aparece nos dados do período
   // (nada é medido sobre quem usa o painel). Some com os três feitos, com filtro ligado ou ao dispensar.
   const README_KIT = 'https://github.com/ZGroote/kit-telemetria#';
@@ -2072,8 +2129,8 @@ async function carregar() {
         T(`${nome} de ${fmt(pg[k])} no p75 (${ref}).`, `${nome} of ${fmt(pg[k])} at p75 (${ref}).`), 'qualidade',
         { titulo: T('Páginas que mais precisam de atenção', 'Pages needing attention'), sel: 'tr', chave: caminhoNome(pg.caminho) }, T('Ver a página', 'See the page'), pg.caminho]);
     }
-    const erros = [...L('erros')].sort((x, y) => N(y.vezes) - N(x.vezes)), nErros = erros.reduce((t, e) => t + (N(e.vezes) || 0), 0);
-    if (nErros > 0) itens.push([nErros >= 10 ? 'ruim' : 'med', T(`Erros no site: ${num(nErros, 0)} no período`, `Site errors: ${num(nErros, 0)} in this period`),
+    const erros = [...L('erros')].sort((x, y) => N(y.vezes) - N(x.vezes)), nErros = totalErros(r);
+    if (nErros > 0 && erros.length) itens.push([nErros >= 10 ? 'ruim' : 'med', T(`Erros no site: ${num(nErros, 0)} no período`, `Site errors: ${num(nErros, 0)} in this period`),
       T(`O mais comum: "${String(erros[0].mensagem).slice(0, 80)}" (${num(erros[0].vezes, 0)} vezes em ${caminhoNome(erros[0].caminho)}).`, `Most common: "${String(erros[0].mensagem).slice(0, 80)}" (${num(erros[0].vezes, 0)} times on ${caminhoNome(erros[0].caminho)}).`), 'qualidade',
       { titulo: T('Erros no site', 'Site errors'), sel: 'tr', chave: String(erros[0].mensagem).slice(0, 40) }, T('Ver o erro', 'See the error'), erros[0].caminho]);
 
@@ -2089,7 +2146,8 @@ async function carregar() {
         const pag = it[6], junto = pag && porPagina.get(pag);
         if (!junto) { const novo = [...it]; if (pag) porPagina.set(pag, novo); saida.push(novo); continue; }
         if (junto.length === 7) junto[1] = T(`Vários problemas em ${caminhoNome(pag)}`, `Several issues on ${caminhoNome(pag)}`);
-        junto.push(true); junto[2] = junto[2] + ' ' + it[2]; if (it[0] === 'ruim') junto[0] = 'ruim';
+        const total = it[4].titulo === T('Erros no site', 'Site errors') ? it[1] + '. ' : '';
+        junto.push(true); junto[2] = junto[2] + ' ' + total + it[2]; if (it[0] === 'ruim') junto[0] = 'ruim';
       }
       return saida.sort((x, y) => (x[0] === 'ruim' ? 0 : 1) - (y[0] === 'ruim' ? 0 : 1));
     };
@@ -2147,7 +2205,7 @@ async function carregar() {
     ['lcp', 'LCP', () => vit(T('LCP (conteúdo principal aparece)', 'LCP (main content rendered)'), v.lcp_p75_ms, ms(v.lcp_p75_ms), 2500, 4000, 'lcp')],
     ['inp', 'INP', () => vit(T('INP (resposta ao toque/clique)', 'INP (interaction response)'), v.inp_p75_ms, ms(v.inp_p75_ms), 200, 500, 'inp')],
     ['cls', 'CLS', () => vit(T('CLS (a página "pula")', 'CLS (page shift)'), v.cls_p75, num(v.cls_p75, 3), 0.1, 0.25, 'cls')],
-    ['erros', T('Erros no site', 'Site errors'), () => card(T('Erros no site', 'Site errors'), num(L('erros').reduce((t, e) => t + (N(e.vezes) || 0), 0), 0), h('small', null, T('JavaScript e arquivos que não carregaram', 'JavaScript and files that failed to load')))],
+    ['erros', T('Erros no site', 'Site errors'), () => card(T('Erros no site', 'Site errors'), num(totalErros(r), 0), h('small', null, T('JavaScript e arquivos que não carregaram', 'JavaScript and files that failed to load')))],
     ...L('goals').map((g) => ['meta:' + g.nome, T(`Meta: ${g.nome}`, `Goal: ${g.nome}`), () => card(g.nome, num(g.sessoes, 0), h('small', null, T(`${pct(g.sessoes, s.sessoes)} das visitas`, `${pct(g.sessoes, s.sessoes)} of visits`)))])];
   // Coleta desligada não é zero: o cartão diz por que está vazio
   const desligada = (id) => cfg[id] === false && h('small', { className: 'med' }, T('◐ coleta desligada nas configurações', '◐ collection turned off in settings'));
@@ -2216,7 +2274,7 @@ async function carregar() {
           card(T('Voltaram', 'Returned'), num(r.pessoas.voltaram, 0), h('small', null, T(`${pct(r.pessoas.voltaram, r.pessoas.pessoas)} das reconhecidas`, `${pct(r.pessoas.voltaram, r.pessoas.pessoas)} of recognized people`))),
           card(T('Visitas reconhecidas', 'Recognized visits'), num(r.pessoas.visitas_reconhecidas, 0), h('small', null, T(`${pct(r.pessoas.visitas_reconhecidas, s.sessoes)} das visitas`, `${pct(r.pessoas.visitas_reconhecidas, s.sessoes)} of visits`))))),
       bloco(T('Principais fontes', 'Top sources'), T('As 5 fontes com mais visitas. Clique numa fonte para filtrar o painel por ela. Valor = soma do valor das metas, inclusive as que o CRM informou.', 'The 5 sources with the most visits. Click a source to filter the dashboard. Value is the sum of goal values, including those reported by the CRM.'),
-        avisoDireto(), tabela([...L('fontes')].sort((x, y) => N(y.sessoes) - N(x.sessoes)).slice(0, 5), [[T('Fonte', 'Source'), (f) => linkFiltro('fonte', f.fonte)], [T('Meio', 'Medium'), (f) => meioNome(f.meio)],
+        avisoDireto(), tabela(principaisFontes, [[T('Fonte', 'Source'), (f) => f.outras ? T('Outras origens', 'Other sources') : linkFiltro('fonte', f.fonte)], [T('Meio', 'Medium'), (f) => f.outras ? '—' : meioNome(f.meio)],
           [T('Visitas', 'Visits'), (f) => num(f.sessoes, 0), 1], [T('Visitas com meta', 'Visits with a goal'), (f) => num(f.conversoes, 0), 1], [T('Taxa', 'Rate'), (f) => pct(f.conversoes, f.sessoes), 1, (f) => razao(f.conversoes, f.sessoes)],
           [T('Valor', 'Value'), (f) => num(valorFonte(f), 2), 1]]),
         L('fontes').length > 5 && h('a', { className: 'mais', href: '#origem' }, T(`Todas as ${L('fontes').length} fontes e as campanhas →`, `All ${L('fontes').length} sources and campaigns →`))),
@@ -2235,7 +2293,7 @@ async function carregar() {
           `Each point is a source with at least ${BASE} visits. Above the dashed line it converts better than the site average; further right, it brings more visits. A small source above the line may be worth more investment.`), g); })(),
       h('div', { className: 'duas' },
         bloco(T('Campanhas', 'Campaigns'), T('UTMs recebidas: o utm_campaign que chegou nos links, cadastrado ou não. Investimento, contatos e retorno das campanhas cadastradas ficam na aba Campanhas.', 'Received UTMs: the utm_campaign that arrived in links, registered or not. Investment, contacts, and return of registered campaigns are in the Campaigns tab.'),
-          tabela(L('campanhas'), [[T('Campanha', 'Campaign'), (c) => c.campanha], [T('Fonte', 'Source'), (c) => c.fonte], [T('Visitas', 'Visits'), (c) => num(c.sessoes, 0), 1],
+          tabela(utms, [[T('Campanha', 'Campaign'), (c) => c.semUtm ? T('Sem UTM de campanha', 'No campaign UTM') : c.campanha], [T('Fonte', 'Source'), (c) => c.semUtm ? '—' : c.fonte], [T('Visitas', 'Visits'), (c) => num(c.sessoes, 0), 1],
             [T('Visitas com meta', 'Visits with a goal'), (c) => num(c.conversoes, 0), 1], [T('Taxa', 'Rate'), (c) => pct(c.conversoes, c.sessoes), 1, (c) => razao(c.conversoes, c.sessoes)]])),
       bloco(T('Páginas de entrada', 'Landing pages'), T('Por qual página as visitas entraram no site e quantas converteram.', 'Which pages visitors landed on and how many converted.'),
           tabela(L('entradas'), [[T('Entrou por', 'Landed on'), (x) => caminhoNome(x.entrada)], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1],
@@ -2244,7 +2302,7 @@ async function carregar() {
         bloco(T('Aparelhos', 'Devices'), null,
           tabela(L('dispositivos'), [[T('Tipo', 'Type'), (d) => dispositivoNome(d.dispositivo)], [T('Sistema', 'Operating system'), (d) => d.sistema], [T('Navegador', 'Browser'), (d) => d.navegador], [T('Visitas', 'Visits'), (d) => num(d.sessoes, 0), 1]])),
         bloco(T('Fuso e idioma', 'Time zone and language'), T('Do navegador, sem IP: dá a região aproximada (um fuso do Brasil cobre vários estados).', 'From the browser, without IP: gives an approximate region (one Brazilian time zone spans several states).'),
-          tabela(L('localidade'), [[T('Fuso', 'Time zone'), (x) => x.fuso], [T('Idioma', 'Language'), (x) => x.idioma], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1], [T('Visitas com meta', 'Visits with a goal'), (x) => pct(x.conversoes, x.sessoes), 1, (x) => razao(x.conversoes, x.sessoes)]]))),
+          tabela(L('localidade'), [[T('Fuso', 'Time zone'), (x) => x.fuso], [T('Idioma', 'Language'), (x) => x.idioma], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1], [T('Taxa de visitas com meta', 'Share of visits with a goal'), (x) => pct(x.conversoes, x.sessoes), 1, (x) => razao(x.conversoes, x.sessoes)]]))),
       linksCurtos(r.site, L('paginas').map((p) => p.caminho))],
     conteudo: () => [
       // página escolhida no filtro: o que existe dela nesta aba e o mapa correspondente, num lugar só
@@ -2294,8 +2352,8 @@ async function carregar() {
         temProgressao && h('p', { className: 'dica' }, T('Pararam aqui são as visitas cujo último passo em ordem foi este. Inclui avanço sem ordem confirmada. Quem chegou ao fim é contado à parte.',
           'Stopped here means this was the last step completed in order. This includes advances with unverified order. Visits that reached the end are counted separately.'))),
       funil.length < 2 ? '' : bloco(T('Funil por página de entrada', 'Funnel by landing page'), T('Alcance de cada passo em qualquer ordem, como percentual da base de visitas daquela página de entrada.', 'Reach of each step in any order, as a share of all visits from that landing page.'),
-        tabela(entradasFunil, [[T('Entrou por', 'Landed on'), (en) => caminhoNome(en)], ...funil.map((f, i) => [i ? f.etapa : T('Base de visitas', 'Visit population'),
-          (en) => i ? pct(celFunil(en, f), celFunil(en, funil[0])) : num(celFunil(en, f), 0), 1])])),
+        tabela(entradasFunil, [[T('Entrou por', 'Landed on'), (en) => en === outrasEntradas ? T('Outras entradas', 'Other landing pages') : caminhoNome(en)], ...funil.map((f, i) => [i ? f.etapa : T('Base de visitas', 'Visit population'),
+          (en) => i ? pct(totalEntrada(en, f), totalEntrada(en, funil[0])) : num(totalEntrada(en, f), 0), 1])])),
       bloco(T('Formulário', 'Forms'), T(`Até qual campo as visitas chegaram (só o nome do campo, nunca o que foi digitado). Pararam aqui = último campo de quem não converteu. Recusa = motivo da validação do navegador. Antes = "pararam aqui" no período anterior, só com ${BASE} ou mais em cada período (p.p. = pontos percentuais).`, `How far visitors got in the form (field names only; typed values are never collected). Stopped here is the last field reached by visitors who did not convert. Error is the browser validation reason. Previous is the stopped-here rate in the previous period, only when both periods have at least ${BASE} observations (pp = percentage points).`),
         sugestoes.length ? h('ul', { className: 'sugestoes' }, sugestoes.map((t) => h('li', null, t)))
           : L('campos').length ? h('p', { className: 'vazio' }, T(`Sem sugestão ainda: elas aparecem quando ${BASE} visitas chegam a um campo e 10% ou mais param nele.`, `No suggestions yet: they appear when ${BASE} visits reach a field and at least 10% stop there.`)) : '',
@@ -2367,12 +2425,17 @@ async function carregar() {
             celVital('inp'),
             celVital('cls')])
             : h('p', { className: 'vazio' }, temMedida ? T('Todas as páginas medidas estão na faixa boa.', 'All measured pages are in the good range.') : T('Nada ainda.', 'Nothing yet.'))),
-        bloco(T('Aparelho e rede', 'Device and network'), T('Rede = qualidade estimada da conexão (4g = boa, mesmo no wi-fi); "—" = navegador que não informa (Safari, Firefox). Velocidade em p75.', 'Network is estimated connection quality (4G is considered good, including on Wi-Fi); "—" means the browser did not report it (Safari, Firefox). Speed is p75.'),
-          tabela(L('por_aparelho'), [[T('Aparelho', 'Device'), (x) => dispositivoNome(x.dispositivo)], [T('Rede', 'Network'), (x) => x.rede], [T('Visitas', 'Visits'), (x) => num(x.sessoes, 0), 1],
-            [T('Visitas com meta', 'Visits with a goal'), (x) => pct(x.conversoes, x.sessoes), 1, (x) => razao(x.conversoes, x.sessoes)], celVital('lcp'),
+        bloco(T('Aparelho e rede', 'Device and network'), T('A mesma visita pode aparecer em várias combinações de aparelho e rede. Em Audiência, cada visita aparece só no aparelho de entrada. A rede é uma estimativa da qualidade da conexão. Velocidade em p75.', 'A visit can appear in several device and network combinations. In Audience, each visit only counts toward its entry device. Network is estimated connection quality. Speed is p75.'),
+          visitasExtrasRede > 0 && h('p', { className: 'dica' },
+            T(`As combinações somam ${num(visitasExtrasRede, 0)} contagens a mais que o total de visitas.`,
+              `The combinations add ${num(visitasExtrasRede, 0)} counts beyond total visits.`)),
+          tabela(L('por_aparelho'), [[T('Aparelho', 'Device'), (x) => dispositivoNome(x.dispositivo)], [T('Rede', 'Network'), (x) => x.rede], [T('Visitas na combinação', 'Visits in this combination'), (x) => num(x.sessoes, 0), 1],
+            [T('Taxa de visitas com meta', 'Share of visits with a goal'), (x) => pct(x.conversoes, x.sessoes), 1, (x) => razao(x.conversoes, x.sessoes)], celVital('lcp'),
             celVital('inp'), celVital('cls')])),
         // largura total: 5 colunas e mensagens longas não cabem em meia tela
         bloco(T('Erros no site', 'Site errors'), T('Erros de JavaScript e arquivos que não carregaram.', 'JavaScript errors and files that failed to load.'),
+          N(r.total_erros) != null && h('p', { className: 'dica' },
+            T(`${num(totalErros(r), 0)} ocorrências no período. A lista mostra até 50 grupos de erros.`, `${num(totalErros(r), 0)} occurrences in this period. The list shows up to 50 groups of errors.`)),
           tabela(L('erros'), [[T('Página', 'Page'), (e) => caminhoNome(e.caminho)], [T('Erro', 'Error'), (e) => e.mensagem], [T('Onde', 'Where'), (e) => e.fonte], [T('Vezes', 'Times'), (e) => num(e.vezes, 0), 1],
             [T('Último', 'Last seen'), (e) => e.ultimo && !isNaN(new Date(e.ultimo)) ? new Date(e.ultimo).toLocaleString(LOC, { dateStyle: 'short', timeStyle: 'short' }) : '—', 0, (e) => e.ultimo]]))];
     },
@@ -3336,8 +3399,12 @@ function abaCampanhas(projeto, per, n, feitas) {
       const mais = total - ds.length;
       return ds.join(', ') + (mais > 0 ? T(`${ds.length ? ' e ' : ''}mais ${num(mais, 0)}`, `${ds.length ? ' and ' : ''}${num(mais, 0)} more`) : '');
     };
-    const notaGasto = (x) => gastoFalta(x) && h('small', { className: 'camp-meta gasto-pendente', title: T('retorno e custos só com todos os dias de gasto conferidos', 'return and costs need every spend day checked') },
-      T(`${num(x.cobertura_investimento.dias_verificados, 0)} de ${num(x.cobertura_investimento.dias_previstos, 0)} dias conferidos`, `${num(x.cobertura_investimento.dias_verificados, 0)} of ${num(x.cobertura_investimento.dias_previstos, 0)} days checked`));
+    const notaGasto = (x) => [gastoFalta(x) && h('small', { className: 'camp-meta gasto-pendente', title: T('retorno e custos só com todos os dias de gasto conferidos', 'return and costs need every spend day checked') },
+      T(`${num(diasCampanhaVerificados(x.cobertura_investimento), 0)} de ${num(x.cobertura_investimento.dias_previstos, 0)} dias conferidos`, `${num(diasCampanhaVerificados(x.cobertura_investimento), 0)} of ${num(x.cobertura_investimento.dias_previstos, 0)} days checked`)),
+      x.investimento_por_origem && tot.investimento_por_origem && h('button', { type: 'button', className: 'link camp-meta', onclick: (e) => {
+        const prova = e.currentTarget.closest('.campanhas-roi')?.querySelector('.prova-investimento');
+        if (prova) { prova.open = true; prova.scrollIntoView({ block: 'nearest' }); prova.querySelector('summary').focus(); }
+      } }, T('Origem, datas conferidas e total', 'Spend sources, checked dates, and total'))];
     const assist = (a) => a ? h('small', { title: T('Negócios em que foi toque intermediário (nem o primeiro nem o último). Não soma com a receita.', 'Deals where the campaign was a middle touch (neither first nor last). Not included in revenue.') },
       `${num(a.negocios, 0)} · ${moeda(a.receita)}`) : '—';
     // calendário: sem custo por negócio ganho nem retorno (a receita do mês vem de verba de meses antes)
@@ -3356,9 +3423,12 @@ function abaCampanhas(projeto, per, n, feitas) {
         `Today is left out: today's spend only arrives tomorrow, so visits, revenue and spend stop on the same day. `) : '',
       T('Visitas pela data em que entraram no site; contatos são as visitas que atingiram uma meta que conta como contato (não pessoas diferentes nem negócios fechados), contados até hoje. ', 'Visits are grouped by the date they arrived; contacts are visits that reached a goal counted as a contact (not unique people or closed deals), counted through today. '),
       T('Os filtros de página, fonte e aparelho não valem nesta aba. ', 'Page, source, and device filters do not apply on this tab. '),
-      neg ? T(`Receita pelo ${nomeToque}${safra ? ', dos negócios dessas visitas fechados até hoje' : ', pela data do fechamento'}. "~" = base menor que 30.`, `Revenue by ${nomeToque}${safra ? ', for deals from these visits closed through today' : ', by close date'}. "~" = fewer than 30 observations.`)
+      neg ? T(`A receita vem do CRM. O cartão soma as campanhas cadastradas pelo ${nomeToque}${safra ? ', dos negócios dessas visitas fechados até hoje' : ', pela data do fechamento'}. "~" = base menor que 30.`,
+        `Revenue comes from the CRM. The card totals registered campaigns by ${nomeToque}${safra ? ', for deals from these visits closed through today' : ', by close date'}. "~" = fewer than 30 observations.`)
         : T('Receita, custo por negócio ganho e retorno chegam com os negócios do CRM.', 'Revenue, cost per won deal, and return are available when CRM deals are connected.'));
     const nc = neg?.cobertura, mat = neg?.maturacao;
+    const foraJanela = tc?.fora_janela_importacao || [];
+    const centavosFora = foraJanela.reduce((s, p) => s + Number(p.centavos), 0);
     const avisos = [
       cob.estado === 'desligada' && h('p', { className: 'aviso', role: 'note' },
         T("Para ver visitas e contatos por campanha, ligue 'Guardar a origem das visitas por' em ", "To see visits and contacts by campaign, turn on 'Keep visit sources for' in "), linkConfig(T('Configurações', 'Settings')), '.'),
@@ -3369,12 +3439,17 @@ function abaCampanhas(projeto, per, n, feitas) {
         T(`${tot.campanhas_sem_investimento === 1 ? '1 campanha está' : tot.campanhas_sem_investimento + ' campanhas estão'} sem investimento lançado no período: os custos dela${tot.campanhas_sem_investimento === 1 ? '' : 's'} e os do total não aparecem. Lance em `,
           `${tot.campanhas_sem_investimento === 1 ? '1 campaign has' : tot.campanhas_sem_investimento + ' campaigns have'} no investment entered for the period, so their costs and the totals are not shown. Enter it in `),
         linkConfig(T('Configurações', 'Settings')), T(` (se foi de graça, lance ${moeda(0)}).`, ` (if it was free, enter ${moeda(0)}).`)),
-      gastoSemVinculo(tot) && h('p', { className: 'aviso gasto-vinculo', role: 'note' },
+      gastoSemVinculo(tot) && (!foraJanela.length || tc.tem_pendencias_na_janela) && h('p', { className: 'aviso gasto-vinculo', role: 'note' },
         T(`${moeda(tc.valor_pendente_vinculo)} de gasto importado aguardam vínculo nos dias `, `${moeda(tc.valor_pendente_vinculo)} in imported spend awaits a campaign match on `),
         listarDatas(tc.vinculos_pendentes, tc.vinculos_pendentes.length),
         T('. O valor entra no total do período. O ROAS do total e das campanhas afetadas fica suspenso. Resolva o vínculo em ',
           '. This spend is included in the period total. Total ROAS and ROAS for affected campaigns are on hold. Review the match in '),
         linkConfig(T('Configurações → Atribuição', 'Settings → Attribution')), '.'),
+      foraJanela.length > 0 && h('div', { className: 'aviso gasto-fora-janela', role: 'note' },
+        h('p', null, T(`Fora da janela de importação: ${moeda(centavosFora / 100)} de gasto importado permanecem no total do período, com vínculo decidido e sem lançamento na campanha. O ROAS continua suspenso.`,
+          `Outside the import window: ${moeda(centavosFora / 100)} in imported spend remains in the period total. A campaign match exists and the spend is still pending. ROAS remains on hold.`)),
+        h('ul', null, foraJanela.map((p) => h('li', null,
+          linhas.find((c) => Number(c.id) === Number(p.campanha))?.nome ?? `#${p.campanha}`, ' · ', diaBR(p.dia), ' · ', moeda(p.centavos / 100))))),
       gastoConflito(tot) && h('p', { className: 'aviso gasto-conflito', role: 'note' },
         T('Conflito de investimento: há gasto digitado e importado nos mesmos dias. O retorno fica suspenso. ', 'Investment conflict: spend was entered and imported for the same days. Return is on hold. '),
         linhas.filter(gastoConflito).map((c) => {
@@ -3382,13 +3457,21 @@ function abaCampanhas(projeto, per, n, feitas) {
           return `${c.nome} (${listarDatas(ds, ds.length)})`;
         }).join('; ')),
       gastoFalta(tot) && h('p', { className: 'aviso gasto-incompleto', role: 'note' },
-        T(`Gasto conferido em ${num(tc.dias_verificados, 0)} de ${num(tc.dias_previstos, 0)} dias de campanha no período. Sem os outros, o investimento é só o observado: retorno, custo por negócio ganho e custo por contato não aparecem. Faltam: `,
-          `Spend checked on ${num(tc.dias_verificados, 0)} of ${num(tc.dias_previstos, 0)} campaign days in the period. Without the rest, investment is only what was observed, so return, cost per won deal, and cost per contact are not shown. Missing: `),
+        T(`Gasto conferido em ${num(diasCampanhaVerificados(tc), 0)} de ${num(tc.dias_previstos, 0)} dias de campanha no período. Sem os outros, o investimento é só o observado: retorno, custo por negócio ganho e custo por contato não aparecem. Faltam: `,
+          `Spend checked on ${num(diasCampanhaVerificados(tc), 0)} of ${num(tc.dias_previstos, 0)} campaign days in the period. Without the rest, investment is only what was observed, so return, cost per won deal, and cost per contact are not shown. Missing: `),
         linhas.filter(gastoFalta).map((c) => { const k = c.cobertura_investimento;
           const pl = (k.fontes_pendentes || []).map((f) => f === 'meta' ? 'Meta Ads' : 'Google Ads');
           return `${c.nome} (${listarDatas(k.pendentes, diasSemGasto(c))}${pl.length ? T(`; falta conferir ${pl.join(' e ')}`, `; ${pl.join(' and ')} not checked`) : ''})`; }).join('; '),
         T('. Lance o gasto desses dias em ', '. Enter the spend for those days in '), linkConfig(T('Configurações', 'Settings')),
         T(` (sem gasto, lance ${moeda(0)}) ou espere a importação dos anúncios conferir.`, ` (no spend: enter ${moeda(0)}) or wait for the ad import to check them.`)),
+      linhas.some((c) => c.cobertura_investimento?.conta_nao_identificada?.length) &&
+        h('p', { className: 'aviso conta-nao-identificada', role: 'note' }, 'conta_nao_identificada · ',
+          linhas.filter((c) => c.cobertura_investimento?.conta_nao_identificada?.length).map((c) => {
+            const datas = c.cobertura_investimento.conta_nao_identificada;
+            return `${c.nome} (${listarDatas(datas, datas.length)})`;
+          }).join('; '),
+          T('. O total preserva o gasto legado nesses dias. Havendo duas contas na mesma plataforma, o gasto da segunda conta nesses dias fica fora do total.',
+            '. The total preserves legacy spend on these dates. When two accounts share the platform, spend from the second account on these dates is outside the total.')),
       linhas.some((c) => c.identidade) && h('p', { className: 'aviso identidade-conflito', role: 'note' },
         T(`Duas campanhas com a mesma utm_campaign (sem maiúscula, acento, espaço, "-" e "_"): ${linhas.filter((c) => c.identidade).map((c) => c.nome).join(', ')}. ${num(Math.max(...linhas.filter((c) => c.identidade).map((c) => N(c.identidade.visitas_sem_destino) || 0)), 0)} visitas com uma variante ficaram sem campanha, e o retorno delas fica suspenso até decidir em `,
           `Two campaigns share the same utm_campaign (ignoring case, accents, spaces, "-" and "_"): ${linhas.filter((c) => c.identidade).map((c) => c.nome).join(', ')}. ${num(Math.max(...linhas.filter((c) => c.identidade).map((c) => N(c.identidade.visitas_sem_destino) || 0)), 0)} visits with a variant were left unassigned, and their return is on hold until you decide in `),
@@ -3445,8 +3528,8 @@ function abaCampanhas(projeto, per, n, feitas) {
           neg && [h('td', { className: 'n' }, comReceita ? num(x.fechamentos, 0) : '—'), h('td', { className: 'n' }, comReceita ? moeda(x.receita) : '—')]))),
         ts && h('tfoot', null, h('tr', { className: 'total' }, h('td', null, T('Total sem campanha cadastrada', 'Total for unregistered campaigns')),
           h('td', { className: 'n' }, num(ts.visitas, 0)), h('td', { className: 'n' }, num(ts.contatos, 0)),
-          neg && [h('td', { className: 'n' }, comReceita ? num(sem.reduce((a, x) => a + (N(x.fechamentos) || 0), 0), 0) : '—'),
-            h('td', { className: 'n' }, comReceita ? moeda(sem.reduce((a, x) => a + (N(x.receita) || 0), 0)) : '—')])))));
+          neg && [h('td', { className: 'n' }, comReceita ? num(ts.fechamentos ?? sem.reduce((a, x) => a + (N(x.fechamentos) || 0), 0), 0) : '—'),
+            h('td', { className: 'n' }, comReceita ? moeda(ts.receita ?? sem.reduce((a, x) => a + (N(x.receita) || 0), 0)) : '—')])))));
     // Negócios fora das campanhas: origem declarada, código sem origem guardada e sem origem (linhas, não rodapé)
     const nomeCamp = (id) => linhas.find((c) => Number(c.id) === Number(id))?.nome || 'campanha #' + id;
     const fora = !comReceita ? [] : [
@@ -3477,7 +3560,7 @@ function abaCampanhas(projeto, per, n, feitas) {
       ['Linha', (x) => x.rotulo, false, 'Row'], ['Nome', (x) => x.nome, false, 'Name'],
       ['Investimento', (x) => !comInv(x) ? '' : x.investimento == null ? T('não lançado', 'not entered') : num(x.investimento, 2), false, 'Investment'],
       ['Investimento proporcional', (x) => x.tipo_linha === 'campanha' && x.rateado ? T('sim', 'yes') : '', false, 'Proportional investment'],
-      ['Dias de gasto conferidos', (x) => comInv(x) && x.cobertura_investimento?.dias_previstos != null ? `${x.cobertura_investimento.dias_verificados}/${x.cobertura_investimento.dias_previstos}` : '', false, 'Spend days checked'],
+      ['Dias de gasto conferidos', (x) => comInv(x) && x.cobertura_investimento?.dias_previstos != null ? `${diasCampanhaVerificados(x.cobertura_investimento)}/${x.cobertura_investimento.dias_previstos}` : '', false, 'Spend days checked'],
       ['Visitas', (x) => csvNum(x.visitas, 0), false, 'Visits'], ['Contatos', (x) => csvNum(x.contatos, 0), false, 'Contacts'],
       ['Contatos após o fim', (x) => comInv(x) ? csvNum(x.contatos_pos_campanha, 0) : '', false, 'Contacts after end'],
       ['Custo por contato', (x) => csvNum(x.custo_por_contato), false, 'Cost per contact'],
@@ -3562,7 +3645,7 @@ function abaCampanhas(projeto, per, n, feitas) {
       : tot.campanhas_em_conflito?.length ? T('suspenso: campanhas com a mesma utm_campaign', 'on hold: campaigns sharing a utm_campaign')
       : !neg.completo ? T('suspenso: período do CRM não declarado completo', 'on hold: CRM period not declared complete')
       : tot.investimento == null ? T('suspenso: falta lançar investimento', 'on hold: investment missing') : null;
-    const cobGasto = tc?.dias_previstos != null ? T(` · gasto conferido em ${num(tc.dias_verificados, 0)} de ${num(tc.dias_previstos, 0)} dias`, ` · spend checked on ${num(tc.dias_verificados, 0)} of ${num(tc.dias_previstos, 0)} days`) : '';
+    const cobGasto = tc?.dias_previstos != null ? T(` · gasto conferido em ${num(diasCampanhaVerificados(tc), 0)} de ${num(tc.dias_previstos, 0)} dias`, ` · spend checked on ${num(diasCampanhaVerificados(tc), 0)} of ${num(tc.dias_previstos, 0)} days`) : '';
     const cartaoRetorno = neg && card(T('Retorno (ROAS)', 'Return (ROAS)'), tot.retorno != null ? til(tot.retorno, tot.incerto?.retorno, retTxt)
       : gastoSemVinculo(tot) ? T('Vínculo pendente', 'Match pending') : gastoConflito(tot) ? T('Conflito de investimento', 'Investment conflict') : gastoFalta(tot) ? T('Sem cobertura', 'No coverage') : '—',
       tot.retorno == null && comReceita && (suspenso ? motivo(suspenso) : naoConclui), !comReceita && motivo(T('chega com os negócios do CRM', 'arrives with CRM deals')),
@@ -3581,12 +3664,29 @@ function abaCampanhas(projeto, per, n, feitas) {
       h('div', { className: 'cards' },
         neg && card(T('Receita atribuída', 'Attributed revenue'), comReceita ? moeda(tot.receita) : '—', comReceita && !neg.completo && motivo(T('observada, pode faltar negócio', 'observed, deals may be missing')), !comReceita && motivo(T('nenhum negócio recebido do CRM', 'no CRM deals received'))),
         card(T('Investimento', 'Investment'), tot.investimento == null ? T('não lançado', 'not entered') : moeda(tot.investimento), tot.investimento == null && motivo(T('falta lançar em alguma campanha', 'missing for some campaign')),
+          provaInvestimento(tot) && motivo(provaInvestimento(tot)),
           tot.investimento != null && gastoFalta(tot) && motivo(T(`observado: faltam ${num(diasSemGasto(tot), 0)} dias conferir`, `observed: ${num(diasSemGasto(tot), 0)} days not checked`))),
         cartaoRetorno,
         neg && card(T('Negócios ganhos', 'Won deals'), comReceita ? num(tot.fechamentos, 0) : '—'),
         card(T('Visitas com ação de contato', 'Visits with a contact action'), num(tot.contatos, 0)),
         card(T('Custo por contato', 'Cost per contact'), til(tot.custo_por_contato, tot.incerto?.custo_por_contato, moeda), tot.custo_por_contato == null && motivo(tot.investimento == null ? T('sem investimento lançado', 'no investment entered') : gastoFalta(tot) || gastoSemVinculo(tot) || tc?.estado === 'desconhecida' ? T('gasto não conferido', 'spend not checked') : T('sem contatos', 'no contacts'))),
         cartaoMaturacao),
+      tot.investimento_por_origem && h('details', { className: 'prova-investimento' },
+        h('summary', null, T('Origem, datas conferidas e total do investimento', 'Spend sources, checked dates, and total')),
+        h('p', null, T('O total do período soma as linhas por campanha e o investimento importado que aguarda vínculo.',
+          'The period total adds the campaign rows and imported spend awaiting a campaign match.')),
+        h('ul', null, linhas.map((c) => h('li', null, c.nome, ' · ', provaInvestimento(c),
+          ' · ', T('Dias conferidos: ', 'Checked dates: '),
+          datasConferidas(c.cobertura_investimento)?.map(diaBR).join(', ') || T('nenhum', 'none'))))),
+      comReceita && d.reconciliacao_receita && h('p', { className: 'prova-receita' },
+        referenciaReceita(d), ' ',
+        T(`Campanhas cadastradas: ${moeda(d.reconciliacao_receita.campanhas)}. Sem campanha cadastrada: ${moeda(d.reconciliacao_receita.sem_campanha)}.`,
+          `Registered campaigns: ${moeda(d.reconciliacao_receita.campanhas)}. No registered campaign: ${moeda(d.reconciliacao_receita.sem_campanha)}.`),
+        !safra && T(` Origem declarada: ${moeda(d.reconciliacao_receita.declarada)}. Código sem origem: ${moeda(d.reconciliacao_receita.codigo_sem_origem)}. Sem origem: ${moeda(d.reconciliacao_receita.sem_origem)}.`,
+          ` Declared source: ${moeda(d.reconciliacao_receita.declarada)}. Code with no source: ${moeda(d.reconciliacao_receita.codigo_sem_origem)}. No source: ${moeda(d.reconciliacao_receita.sem_origem)}.`),
+        ' ', neg.completo && neg.completo_desde && neg.completo_ate
+          ? T(`CRM declarado completo de ${diaBR(neg.completo_desde)} a ${diaBR(neg.completo_ate)}.`, `CRM declared complete from ${diaBR(neg.completo_desde)} to ${diaBR(neg.completo_ate)}.`)
+          : T('O CRM informa a cobertura dos negócios do período.', 'The CRM reports deal coverage for the period.')),
       // com base pequena a campanha de maior retorno não é "a melhor": é só o que se observou até agora
       melhor && (() => {
         // em maturação: a campanha com negócio aberto ou a safra inteira ainda abrindo (P03)
@@ -4446,7 +4546,7 @@ function metricas({r,s,a,L,cfg},camp) {
   add('saida',T('Saída na primeira página','First-page exit'),taxa(s,'sairam_na_primeira_pagina'),taxa(a,'sairam_na_primeira_pagina'),'%','ArrowUpDown');
   for(const [k,key] of [['lcp','lcp_p75_ms'],['inp','inp_p75_ms'],['cls','cls_p75']])
     add(k,k.toUpperCase(),cfg.velocidade?r.vitals?.[key]:null,null,k==='cls'?'decimal':'ms','Gauge',cfg.velocidade?T('Percentil 75','75th percentile'):T('Coleta desligada','Collection off'),T('Qualidade','Quality'));
-  add('erros',T('Erros registrados','Logged errors'),cfg.erros && Array.isArray(r.erros)?L('erros').reduce((t,x)=>t+(N(x.vezes)??0),0):null,null,'n','TriangleAlert',cfg.erros?T('Ocorrências','Occurrences'):T('Coleta desligada','Collection off'),T('Qualidade','Quality'));
+  add('erros',T('Erros registrados','Logged errors'),cfg.erros && (Array.isArray(r.erros) || N(r.total_erros) != null)?totalErros(r):null,null,'n','TriangleAlert',cfg.erros?T('Ocorrências','Occurrences'):T('Coleta desligada','Collection off'),T('Qualidade','Quality'));
   for(const [campo,chave,grupo] of [['goals','meta',T('Metas','Goals')],['eventos','evento',T('Eventos','Events')],['funil','etapa',T('Etapas','Steps')]]) {
     for (const x of L(campo)) {
       const nome = x.nome??x.etapa;
@@ -4461,8 +4561,9 @@ function metricas({r,s,a,L,cfg},camp) {
   // Retorno e custo só com o gasto conferido em todos os dias (cobertura_investimento do total). Sem o campo (servidor
   // antigo ou resposta adulterada), não há como saber: nada de ROAS, mesmo que a resposta traga um número.
   const cg=t?.cobertura_investimento,gastoOk=['completa','sem_dias'].includes(cg?.estado),semGasto=!gastoOk;
-  dinheiro('investimento',T('Gasto observado','Observed spend'),t?.investimento,'moeda',cg?.dias_previstos!=null&&semGasto?T(`${cg.dias_verificados} de ${cg.dias_previstos} dias conferidos`,`${cg.dias_verificados} of ${cg.dias_previstos} days checked`):T('Lançado ou importado','Entered or imported'));
-  dinheiro('receita',T('Receita atribuída','Attributed revenue'),recebido?t?.receita:null,'moeda',obs);
+  const prova=[provaInvestimento(t),referenciaInvestimento(t)].filter(Boolean).join(' · ');
+  dinheiro('investimento',T('Gasto observado','Observed spend'),t?.investimento,'moeda',prova||(cg?.dias_previstos!=null&&semGasto?T(`${diasCampanhaVerificados(cg)} de ${cg.dias_previstos} dias conferidos`,`${diasCampanhaVerificados(cg)} of ${cg.dias_previstos} days checked`):T('Lançado ou importado','Entered or imported')));
+  dinheiro('receita',T('Receita atribuída','Attributed revenue'),recebido?t?.receita:null,'moeda',recebido?obs+' · '+T('CRM · total das campanhas cadastradas','CRM · registered campaigns total'):obs);
   dinheiro('ganhos',T('Negócios ganhos','Won deals'),recebido?t?.fechamentos:null,'n');
   dinheiro('abertos',T('Negócios em aberto','Open deals'),recebido?crm?.maturacao?.abertos:null,'n');
   dinheiro('contatos',T('Contatos','Contacts'),ok&&camp?.contatos_configurados?t?.contatos:null,'n',ok?T('Visitas com contato','Visits with contact'):obs);
@@ -4627,13 +4728,20 @@ function linhasLista(l){
     return k==='abandono'?taxa(x.pararam,x.chegaram):k==='taxa'&&l!=='goals'?taxa(x.conversoes,x.sessoes):N(x[k]);
   };
   return {fin,comCRM,parcial:fin&&!(crm?.completo&&camp?.cobertura?.estado==='completa'),off:['goals','eventos'].includes(l)&&!cfg.metas||l==='campos'&&!cfg.cliques,
-    linhas:(fin?camp?.campanhas||[]:L(l)).map(x=>({nome:String(x[{fontes:'fonte',paginas:'caminho',entradas:'entrada',campos:'campo'}[l]||'nome']??T('Sem identificação','Unknown'))+(l==='fontes'?' · '+meioNome(x.meio):l==='campos'?' · '+x.caminho:''),v:k=>v(x,k)}))};
+    linhas:(fin?camp?.campanhas||[]:L(l)).map(x=>({nome:String(x[{fontes:'fonte',paginas:'caminho',entradas:'entrada',campos:'campo'}[l]||'nome']??T('Sem identificação','Unknown'))+(l==='fontes'?' · '+meioNome(x.meio):l==='campos'?' · '+x.caminho:''),v:k=>v(x,k),
+      ...(fin ? { provaGasto: [provaInvestimento(x), referenciaInvestimento(x)].filter(Boolean).join(' · ') } : {}) }))};
 }
-const tabelaLista=(l,linhas,cols)=>tabela(linhas,[[rotulos[l],x=>x.nome,0],...cols.map(k=>[colunasDe[l][k][0],x=>fmt(x.v(k),colunasDe[l][k][1]),1,x=>x.v(k)])]);
+function tabelaLista(l, linhas, cols) {
+  const t = tabela(linhas, [[rotulos[l],x=>x.nome,0],...cols.map(k=>[colunasDe[l][k][0],x=>fmt(x.v(k),colunasDe[l][k][1]),1,x=>x.v(k)])]);
+  if (t._csv && cols.includes('investimento') && linhas.some((x) => x.provaGasto)) {
+    t._csv.colunas.push([T('Conferência do investimento', 'Spend verification'), (x) => x.provaGasto || '']);
+  }
+  return t;
+}
 // Acesso aos valores de qualquer gráfico: a tabela inteira, ordenável, e o CSV com o recorte do cartão no cabeçalho
 const verValores=(c,montarTabela)=>ib(T('Ver valores','See values'),'Table',()=>{
   const t=montarTabela();
-  const cabeca=c.lista==='campanhas'?[nomeProjeto(),periodoTopo(),T('por visita · todo o projeto','by visit · entire project'),MOEDA,geradoEm()].filter(Boolean).join(' · ')
+  const cabeca=c.lista==='campanhas'?[nomeProjeto(),periodoTopo(),T('por visita · todo o projeto','by visit · entire project'),MOEDA,referenciaReceita(cam()),geradoEm()].filter(Boolean).join(' · ')
     :c.recorte?[nomeProjeto(),dizerRecorte(c.recorte),geradoEm()].filter(Boolean).join(' · '):undefined;
   janela(titulo(c)+(c.recorte?' · '+dizerRecorte(c.recorte):''),t,t._csv?[botao(T('Exportar CSV','Export CSV'),'Download',()=>baixarCSV(titulo(c),t._csv,cabeca))]:[],true);
 });
@@ -4652,15 +4760,33 @@ function lista(c){
   if(vazio)return div('e-bloco',cabecalho(c,aba),nota(medida),vazio);
   const ordem=visual==='tabela'&&c.ordem||chave,sentido=c.crescente?-1:1;
   if(!parcial)linhas.sort((a,b)=>{const x=a.v(ordem),y=b.v(ordem);return x==null||y==null?(x==null)-(y==null):sentido*(y-x);});
-  const vistas=linhas.slice(0,c.limite),resto=linhas.length-vistas.length;
+  const vistas=linhas.slice(0,c.limite),omitidas=linhas.slice(c.limite),resto=omitidas.length;
+  const somarOutras = (k) => {
+    const valores = omitidas.map((x) => x.v(k));
+    return valores.some((v) => v == null) ? null : valores.reduce((s, v) => s + v, 0);
+  };
+  const particao = ['fontes', 'entradas', 'campanhas'].includes(c.lista);
+  const outras = resto > 0 && particao ? {
+    nome: T(`Outras (${num(resto, 0)})`, `Other (${num(resto, 0)})`),
+    v(k) {
+      if (k === 'visitantes') return null;
+      if (k !== 'taxa') return somarOutras(k);
+      const conversoes = somarOutras('conversoes'), visitas = somarOutras('sessoes');
+      return visitas && conversoes != null ? 100 * conversoes / visitas : null;
+    },
+  } : null;
+  const comOutras = outras ? [...vistas, outras] : vistas;
   const corpo={
-    barras:()=>[barras(vistas.map(x=>[x.nome,x.v(chave)]),fin?'moeda':'n')],
-    composicao:()=>[rosca([...vistas.map(x=>[x.nome,x.v(chave)||0]),...resto?[[T(`Outras (${num(resto,0)})`,`Other (${num(resto,0)})`),linhas.slice(c.limite).reduce((t,x)=>t+(x.v(chave)||0),0),true]]:[]],colunasDe[c.lista][chave][0].toLowerCase())],
+    barras:()=>[barras(comOutras.map(x=>[x.nome,x.v(chave)]),fin?'moeda':'n')],
+    composicao:()=>[rosca([...vistas.map(x=>[x.nome,x.v(chave)||0]),...resto?[[T(`Outras (${num(resto,0)})`,`Other (${num(resto,0)})`),omitidas.reduce((t,x)=>t+(x.v(chave)||0),0),true]]:[]],colunasDe[c.lista][chave][0].toLowerCase())],
     dispersao:()=>dispersao(vistas,met('taxa').v),
-    tabela:()=>[tabelaLista(c.lista,vistas,c.colunas||colunasPadrao(c.lista))]
+    tabela:()=>[tabelaLista(c.lista,comOutras,c.colunas||colunasPadrao(c.lista))]
   }[visual]();
   return div('e-bloco',cabecalho(c,aba,verValores(c,()=>tabelaLista(c.lista,linhas,Object.keys(colunasDe[c.lista])))),nota(visual==='tabela'?T('Clique no nome da coluna para ordenar','Click a column name to sort'):visual==='dispersao'?T('Cada ponto é uma linha da lista abaixo','Each dot is a row in the list below'):medida),
-    ...corpo,resto>0&&visual!=='composicao'&&nota(T(`${num(vistas.length,0)} de ${num(linhas.length,0)} linhas`,`${num(vistas.length,0)} of ${num(linhas.length,0)} rows`)),parcial&&nota(T('Dados parciais. Ordem do relatório.','Partial data in report order.')));
+    fin && cam()?.total?.investimento_por_origem && nota(h('a', { href: '#campanhas' }, T('Origem, datas conferidas e total em Campanhas', 'Spend sources, checked dates, and total in Campaigns'))),
+    fin && referenciaReceita(cam()) && nota(referenciaReceita(cam())),
+    ...corpo,outras&&visual==='dispersao'&&nota(T(`Outras linhas: ${num(outras.v('sessoes'),0)} visitas.`, `Other rows: ${num(outras.v('sessoes'),0)} visits.`)),
+    resto>0&&visual!=='composicao'&&nota(T(`${num(vistas.length,0)} de ${num(linhas.length,0)} linhas`,`${num(vistas.length,0)} of ${num(linhas.length,0)} rows`)),parcial&&nota(T('Dados parciais. Ordem do relatório.','Partial data in report order.')));
 }
 // Volume (visitas) × taxa de conversão. O número do ponto leva à lista, que tem os valores: nada depende de passar o mouse.
 function dispersao(linhas,media){
@@ -4718,9 +4844,13 @@ function aparelhos(c){
   return div('e-bloco',cabecalho(c,'origem',verValores(c,()=>tabela(linhas,[[T('Dispositivo','Device'),x=>x[0]],[T('Visitas','Visits'),x=>num(x[1],0),1,x=>x[1]],[T('Parte','Share'),x=>num(100*x[1]/soma,1)+'%',1,x=>x[1]]]))),rosca(linhas,T('visitas','visits')),nota(T('Entre os dispositivos informados','Among reported devices')));
 }
 function dinheiro(c) {
-  const m=met('receita'),t=cam()?.total,g=cam()?.negocios?.maturacao;
+  const m=met('receita'),camp=cam(),t=camp?.total,k=t?.cobertura_investimento;
+  const receita = referenciaReceita(camp);
+  const gasto = [provaInvestimento(t), referenciaInvestimento(t)].filter(Boolean).join(' · ');
   return div('e-bloco',cabecalho(c,'campanhas'),nota(T('Por data da visita · todo o projeto','By visit date · entire project')),el('b','e-valor',fmt(m.v,'moeda')),
-    nota(m.nota),div('e-resumo',linha(T('Negócios ganhos','Won deals'),forte(num(met('ganhos').v,0))),linha(T('Em aberto','Open'),forte(num(met('abertos').v,0))),linha(T('Gasto observado','Observed spend'),forte(fmt(N(t?.investimento),'moeda')))),nota(t?.cobertura_investimento?.estado==='completa'?T('Gasto conferido em todos os dias.','Spend checked on every day.'):t?.cobertura_investimento?.dias_previstos!=null?T(`Gasto conferido em ${t.cobertura_investimento.dias_verificados} de ${t.cobertura_investimento.dias_previstos} dias.`,`Spend checked on ${t.cobertura_investimento.dias_verificados} of ${t.cobertura_investimento.dias_previstos} days.`):T('Cobertura diária do gasto não verificada.','Daily spend coverage unverified.')));
+    nota(m.nota),receita&&nota(receita),div('e-resumo',linha(T('Negócios ganhos','Won deals'),forte(num(met('ganhos').v,0))),linha(T('Em aberto','Open'),forte(num(met('abertos').v,0))),linha(T('Gasto observado','Observed spend'),forte(fmt(N(t?.investimento),'moeda')))),
+    nota(k?.estado==='completa'?T('Gasto conferido em todos os dias.','Spend checked on every day.'):k?.dias_previstos!=null?T(`Gasto conferido em ${diasCampanhaVerificados(k)} de ${k.dias_previstos} dias.`,`Spend checked on ${diasCampanhaVerificados(k)} of ${k.dias_previstos} days.`):T('Cobertura diária do gasto não verificada.','Daily spend coverage unverified.')),
+    gasto&&nota(gasto),gasto&&nota(h('a',{href:'#campanhas'},T('Origem, datas conferidas e total em Campanhas','Spend sources, checked dates, and total in Campaigns'))));
 }
 function alertas(c){
   const {L,cfg}=estado.ctx,lista=[];

@@ -225,6 +225,34 @@ const entrar = async (pg, servidor = 'abc123', chave = 'k1') => {
 
 const aba = async (pg, nome) => { await pg.click(`#abas a:text-is("${nome}")`); await pg.waitForTimeout(100); };
 
+// F6a Correção 1: os cortes de erros e entradas não escondem ocorrências.
+{
+  const t = await abrir();
+  const salvo = { erros: REL.erros, total_erros: REL.total_erros, funil_por_entrada: REL.funil_por_entrada };
+  REL.erros = Array.from({ length: 50 }, (_, i) => ({ mensagem: `Erro fictício ${i}`, caminho: '/ficticio-erros', vezes: 2 }));
+  REL.total_erros = 120;
+  REL.funil_por_entrada = Array.from({ length: 17 }, (_, i) => REL.funil.map(({ etapa, ordem }, j) => ({
+    etapa, ordem, entrada: `/ficticio-${i}`, sessoes: j ? 5 : 10,
+  }))).flat();
+  try {
+    await entrar(t.pg);
+    const verTodos = t.pg.locator('button', { hasText: /^Ver todos/ });
+    if (await verTodos.isVisible()) await verTodos.click();
+    const atencao = await t.pg.locator('.atencao li').filter({ hasText: 'Erros no site: 120 no período' }).count();
+    await t.pg.click('.resumo button:text-is("Personalizar")');
+    await t.pg.check('.escolha-resumo input[value="erros"]');
+    const cartao = await t.pg.locator('.resumo .card', { hasText: 'Erros no site' }).locator('b').allTextContents();
+    await aba(t.pg, 'Conversão');
+    const outras = await t.pg.getByRole('row').filter({ hasText: 'Outras entradas' }).locator('td').allTextContents();
+    await aba(t.pg, 'Saúde do site');
+    const total = await t.pg.getByText('120 ocorrências no período', { exact: false }).count();
+    assert.deepEqual({ atencao, cartao, outras: outras.slice(0, 2), total },
+      { atencao: 1, cartao: ['120'], outras: ['Outras entradas', '20'], total: 1 });
+  } finally {
+    Object.assign(REL, salvo);
+    await t.c.close();
+  }
+}
 // F3 R2 (fictício): 30 fizeram a→b→c, 30 só a, 40 só b, 20 só c e 20 só abriram a página.
 {
   const salvo = { resumo: REL.resumo, funil_base: REL.funil_base, funil: REL.funil, funil_transicoes: REL.funil_transicoes, funil_sequencia: REL.funil_sequencia };
@@ -414,8 +442,10 @@ const titulos = (pg) => pg.$$eval('main h2', (hs) => hs.map((x) => x.textContent
   assert.ok(h2.includes('Principais fontes') && h2.includes('Metas'), 'Essencial: fontes e metas');
   assert.ok(!h2.includes('Funil') && !h2.includes('Páginas'), 'Essencial sem o resto');
   assert.ok((await t.pg.textContent('main')).includes('Modo:'), 'modo à vista');
-  const linhasFontes = await t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Principais fontes$/ }) }).locator('tbody tr').count();
-  assert.ok(linhasFontes <= 5, 'só as 5 principais');
+  const linhasFontes = t.pg.locator('section', { has: t.pg.locator('h2', { hasText: /^Principais fontes$/ }) }).locator('tbody tr');
+  const titulosFontes = await linhasFontes.locator('td:first-child').allTextContents();
+  assert.equal(titulosFontes.length, Math.min(5, REL.fontes.length) + Number(REL.fontes.length > 5));
+  if (REL.fontes.length > 5) assert.equal(titulosFontes.at(-1), 'Outras origens');
   await aba(t.pg, 'Conversão');
   h2 = await titulos(t.pg);
   assert.ok(h2.includes('Funil') && h2.includes('Formulário') && h2.includes('Metas'));
@@ -2222,6 +2252,68 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   assert.match(falta, /7 de 30 dias/);
   assert.deepEqual(falta.match(/\d{2}\/11\/2026/g), Array.from({ length: 23 }, (_, i) => `${String(i + 1).padStart(2, '0')}/11/2026`));
   await t.c.close();
+}
+// F6a C1: a segunda conta não entra no total dos dias legados.
+{
+  const t = await abrir();
+  const k = { estado: 'completa', dias_previstos: 2, dias_verificados: 2, dias_pendentes: 0,
+    verificados: ['2026-11-01', '2026-11-02'], conta_nao_identificada: ['2026-11-01', '2026-11-02'] };
+  const periodo = { desde: '2026-11-01', ate: '2026-11-02' };
+  const campanha = { id: 1, nome: 'Fictício C1', canal: 'social', inicio: periodo.desde,
+    investimento: 200, investimento_por_origem: { digitado: 0, importado: 20000 }, cobertura_investimento: k };
+  t.definirCampanhas({ periodo, campanhas: [campanha], total: { investimento: 200,
+    investimento_por_origem: campanha.investimento_por_origem, cobertura_investimento: k } });
+  try {
+    await entrar(t.pg); await aba(t.pg, 'Campanhas');
+    const aviso = await t.pg.locator('.conta-nao-identificada').allTextContents();
+    assert.equal(aviso.length, 1, 'C1: mostra o aviso de conta legada');
+    assert.match(aviso[0], /conta_nao_identificada.*Fictício C1.*01\/11\/2026, 02\/11\/2026.*gasto da segunda conta.*fora do total/i);
+    const bloco = t.pg.locator('.prova-investimento');
+    const verProva = t.pg.getByRole('button', { name: 'Origem, datas conferidas e total', exact: true }).first();
+    await verProva.click();
+    assert.ok(await bloco.evaluate((el) => el.open), 'a linha da campanha abre o bloco de reconciliação');
+    assert.match(await bloco.textContent(), /total do período soma as linhas por campanha e o investimento importado que aguarda vínculo.*Digitado: R\$\s0,00.*Importado: R\$\s200,00.*Dias conferidos: 01\/11\/2026, 02\/11\/2026/);
+  } finally { await t.c.close(); }
+}
+// Uma pendência antiga já vinculada continua no total e tem campanha, data e valor no aviso.
+{
+  const t = await abrir();
+  const periodo = { desde: '2026-08-01', ate: '2026-08-02' };
+  const k = { estado: 'pendente_vinculo', valor_pendente_vinculo: 12.34, vinculos_pendentes: ['2026-08-01'],
+    fora_janela_importacao: [{ dia: '2026-08-01', campanha: 1, centavos: 1234 }], tem_pendencias_na_janela: false };
+  t.definirCampanhas({ periodo, campanhas: [{ id: 1, nome: 'Fictício antigo', canal: 'social', inicio: periodo.desde, investimento: 100 }],
+    total: { investimento: 112.34, cobertura_investimento: k } });
+  try {
+    await entrar(t.pg); await aba(t.pg, 'Campanhas');
+    const aviso = await t.pg.locator('.gasto-fora-janela').allTextContents();
+    assert.equal(aviso.length, 1);
+    assert.match(aviso[0], /Fora da janela de importação: R\$\s12,34.*total do período.*Fictício antigo.*01\/08\/2026.*R\$\s12,34/);
+    assert.equal(await t.pg.locator('.gasto-vinculo').count(), 0);
+  } finally { await t.c.close(); }
+}
+// F6a: as linhas agregadas aparecem com seus valores e a base da qualidade é explícita.
+{
+  const t = await abrir();
+  const salvo = { fontes: REL.fontes, sem_utm: REL.sem_utm, metas_por_origem: REL.metas_por_origem };
+  REL.fontes = Array.from({ length: 7 }, (_, i) => ({ fonte: `ficticia-${i}`, meio: 'social', sessoes: 10 - i, conversoes: 1 }));
+  REL.sem_utm = { sessoes: 11, conversoes: 2 };
+  REL.metas_por_origem = [{ nome: 'fictícia', fonte: 'ficticia-0', meio: 'social', sessoes: 1, vezes: 2, valor: 0.05 }];
+  try {
+    await entrar(t.pg);
+    const outras = t.pg.getByRole('row').filter({ hasText: 'Outras origens' });
+    const origens = (await outras.locator('td').allTextContents()).slice(0, 4);
+    const metasPorOrigem = await t.pg.getByText('Metas por origem', { exact: true }).count();
+    await aba(t.pg, 'Audiência');
+    const semUtm = t.pg.getByRole('row').filter({ hasText: 'Sem UTM de campanha' });
+    const utm = (await semUtm.locator('td').allTextContents()).slice(0, 4);
+    await aba(t.pg, 'Saúde do site');
+    const baseQualidade = await t.pg.getByRole('columnheader', { name: 'Visitas na combinação' }).count();
+    assert.deepEqual({ origens, metasPorOrigem, utm, baseQualidade },
+      { origens: ['Outras origens', '—', '9', '2'], metasPorOrigem: 1, utm: ['Sem UTM de campanha', '—', '11', '2'], baseQualidade: 1 });
+  } finally {
+    Object.assign(REL, salvo);
+    await t.c.close();
+  }
 }
 // F1 Correção 1 O1: período longo, com dados fictícios.
 {

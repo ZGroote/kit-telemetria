@@ -328,6 +328,88 @@ await test('F1 A2: duas origens vigentes suspendem o ROAS e preservam os valores
     [projeto, dia(10), dia(1)])).rows, [{ origem: 'digitado', c: 100000 }, { origem: 'importado', c: 100000 }]);
 });
 
+await test('F6a: total financeiro informa origem em centavos, datas verificadas e reconciliação', async () => {
+  const projeto = 'ficticio-f6a-financeiro';
+  const c = await prepararCorrecao(db, projeto);
+  await c.importar('act_9');
+  c.serie.push({ ...c.serie.at(-1), campaign_id: '100', spend: '12.34' });
+  await c.importar('act_9');
+  const m = await c.ler();
+  const k = m.total.cobertura_investimento;
+  assert.deepEqual(m.total.investimento_por_origem, { digitado: 0, importado: 101234 });
+  assert.deepEqual(k.verificados, c.serie.slice(0, -2).map((x) => x.date_start));
+  assert.equal(Math.round(m.total.investimento * 100),
+    m.campanhas.reduce((s, x) => s + Math.round(x.investimento * 100), 0) + Math.round(k.valor_pendente_vinculo * 100));
+  const registros = (await c.q('select plataforma, conta, campanha, dia::text, centavos from investimento_dias($1, $2, $3)',
+    [projeto, dia(10), dia(1)])).rows;
+  for (const dimensao of ['plataforma', 'conta', 'campanha', 'dia']) {
+    const partes = new Map();
+    for (const r of registros) partes.set(r[dimensao], (partes.get(r[dimensao]) ?? 0) + Number(r.centavos));
+    assert.equal([...partes.values()].reduce((s, x) => s + x, 0), 101234, dimensao);
+    assert.equal(partes.size, dimensao === 'dia' ? 10 : dimensao === 'campanha' ? 2 : 1);
+  }
+  const ant = (await tabelaCampanhas(c.banco, projeto, dia(10), dia(2))).m;
+  assert.deepEqual(ant.total.investimento_por_origem, { digitado: 0, importado: 90000 });
+  assert.deepEqual(ant.total.cobertura_investimento.verificados, k.verificados);
+});
+
+await test('F6a C1 item 7: dias por campanha e datas distintas têm nomes próprios', async () => {
+  const projeto = 'ficticio-f6a-c1-bases';
+  const c = await prepararCorrecao(db, projeto);
+  const outra = `${projeto}-b`;
+  await c.q("select campanha_salvar($1, null, 'social', $2, $2, null, $3, null)", [projeto, outra, dia(10)]);
+  c.serie.push(...c.serie.map((x) => ({ ...x, campaign_id: '101', campaign_name: outra })));
+  await c.importar('act_9');
+  const { total } = await c.ler(), k = total.cobertura_investimento;
+  assert.deepEqual([k.dias_campanha_verificados, k.datas_distintas_verificadas?.length, k.dias_verificados, k.verificados?.length],
+    [20, 10, 20, 10]);
+});
+
+await test('F6a C1 item 8: pendência fora da janela conserva valor e não prolonga a importação', async () => {
+  const projeto = 'ficticio-f6a-c1-janela', conta = 'act_9', antiga = dia(100);
+  const c = await prepararCorrecao(db, projeto);
+  await c.importar(conta);
+  await c.q('insert into anuncio_gasto_pendente (projeto, plataforma, conta, dia, externo, centavos, candidatos) values ($1,$2,$3,$4,$5,1234,$6)',
+    [projeto, 'meta', conta, antiga, '55', [c.campanha]]);
+  await c.q("select anuncio_vincular($1,'meta',$2,'55','Fictício',$3,'manual','Fictício')", [projeto, conta, c.campanha]);
+  const janelas = [];
+  for (let i = 0; i < 3; i++) janelas.push((await c.importar(conta)).meta.desde);
+  const { m } = await tabelaCampanhas(c.banco, projeto, antiga, dia(1));
+  assert.deepEqual([janelas, m.total.investimento, m.total.cobertura_investimento.fora_janela_importacao],
+    [[dia(10), dia(7), dia(7)], 1012.34, [{ dia: antiga, campanha: c.campanha, centavos: 1234 }]]);
+});
+
+await test('F6a O1: a primeira importação após decidir os dois vínculos alcança os dias antigos', async () => {
+  const projeto = 'ficticio-f6a-o1', conta = 'act_9';
+  const c = await prepararCorrecao(db, projeto);
+  const outra = `${projeto}-b`;
+  await c.q("select campanha_salvar($1, null, 'social', $2, $2, null, $3, null)", [projeto, outra, dia(10)]);
+  c.serie.push(...c.serie.map((x) => ({ ...x, campaign_id: '101', campaign_name: outra })));
+  c.serie.push({ ...c.serie[1], campaign_id: '100', spend: '12.34' });
+  const vincular = async (externo) => assert.equal((await c.banco.rpc('anuncio_vincular', {
+    p_projeto: projeto, p_plataforma: 'meta', p_conta: conta, p_externo: externo,
+    p_nome: projeto, p_campanha: c.campanha, p_origem: 'manual', p_por: 'Fictício',
+  })).error, null);
+  const verificar = async () => {
+    const m = await c.ler();
+    assert.equal(m.total.investimento, 2012.34);
+    assert.equal(m.total.cobertura_investimento.estado, 'pendente_vinculo');
+    assert.ok(m.total.cobertura_investimento.vinculos_pendentes.includes(dia(9)));
+  };
+  await c.importar(conta);
+  await verificar();
+  await vincular('100');
+  await c.importar(conta);
+  await verificar();
+  await vincular('99');
+  const r = await c.importar(conta);
+  const m = await c.ler();
+  assert.deepEqual([r.meta.erro, r.meta.desde, m.total.investimento,
+    m.campanhas.find((x) => x.id === c.campanha).investimento, m.total.cobertura_investimento.estado],
+  [undefined, dia(10), 2012.34, 1012.34, 'completa']);
+  assert.equal((await c.q('select count(*)::int n from anuncio_gasto_pendente where projeto = $1', [projeto])).rows[0].n, 0);
+});
+
 await test('F2 R1: gasto em disputa entra no total e suspende o ROAS no recorte afetado', async () => {
   const projeto = 'ficticio-f2-r1';
   const c = await prepararCorrecao(db, projeto);

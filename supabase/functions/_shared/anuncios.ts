@@ -41,7 +41,8 @@ export function janelaAnuncios(hoje: string, pendente?: { ja: boolean; desde: st
   const dia = (n: number) => new Date(Date.parse(`${hoje}T00:00:00Z`) - n * 864e5).toISOString().slice(0, 10);
   const limite = dia(MAX_DIAS);
   let desde = dia(DIAS_PARA_TRAS);
-  const antes = pendente?.ja ? pendente.desde : pendente ? inicioMaisAntigo : null;
+  const antes = [pendente?.desde, pendente && !pendente.ja ? inicioMaisAntigo : null]
+    .filter((d): d is string => !!d).sort()[0];
   if (antes && antes < desde) desde = antes < limite ? limite : antes;
   return { desde, ate: dia(1) };
 }
@@ -203,7 +204,8 @@ export async function importarAnuncios(db: Banco, projeto: string, hoje: string,
   const resultado: Record<string, unknown> = { em: new Date().toISOString(), desde, ate };
   if (!contas.meta && !contas.google) return resultado;
   // só rpc: o cliente do servidor da VPS (servidor/supabase-pg.ts) não tem os filtros do PostgREST
-  const { data: d, error: erro } = await db.rpc('anuncios_dados', { p_projeto: projeto, p_desde: new Date(Date.parse(`${hoje}T00:00:00Z`) - MAX_DIAS * 864e5).toISOString().slice(0, 10), p_ate: ate });   // lançamentos até onde a janela pode voltar
+  const limite = new Date(Date.parse(`${hoje}T00:00:00Z`) - MAX_DIAS * 864e5).toISOString().slice(0, 10);
+  const { data: d, error: erro } = await db.rpc('anuncios_dados', { p_projeto: projeto, p_desde: limite, p_ate: ate });
   if (erro) throw erro;
   const moeda = d.moeda ?? 'BRL', campanhas: CampanhaKit[] = d.campanhas ?? [], lancamentos = (d.lancamentos ?? []).map((x: Lancamento) => ({ ...x, valor: Number(x.valor) }));
   const vinculos: Vinculo[] = d.vinculos ?? [], apelidos = d.apelidos ?? [];
@@ -212,7 +214,8 @@ export async function importarAnuncios(db: Banco, projeto: string, hoje: string,
     if (!contas[plataforma]) continue;
     try {
       const conta = plataforma === 'meta' ? contas.meta!.conta : contas.google!.cliente;
-      const { data: pend, error: ep } = await db.rpc('anuncios_pendente', { p_projeto: projeto, p_fonte: plataforma, p_lancado_por: LANCADO_POR[plataforma] });
+      const { data: pend, error: ep } = await db.rpc('anuncios_pendente', { p_projeto: projeto, p_fonte: plataforma,
+        p_lancado_por: LANCADO_POR[plataforma], p_conta: conta, p_limite: limite });
       if (ep) throw ep;
       const { desde } = janelaAnuncios(hoje, pend, inicios[0] ?? null);
       const gastos = plataforma === 'meta' ? await gastoMeta(contas.meta!.conta, contas.meta!.token, desde, ate, buscar)

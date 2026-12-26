@@ -339,23 +339,43 @@ try{
   const roas=await pagina();let cobGasto='parcial';
   await roas.route('https://teste.supabase.co/**',async route=>{
     const q=new URL(route.request().url()).searchParams,ok=cobGasto==='completa';
-    const cobertura=cobGasto&&{estado:cobGasto,dias_previstos:30,dias_verificados:ok?30:7,dias_pendentes:ok?0:23,campanhas_pendentes:ok?[]:[1]};
-    const camp={...rel.campanhas_roi,campanhas:[{...rel.campanhas_roi.campanhas[0],cobertura_investimento:cobertura}],
-      total:{...rel.campanhas_roi.total,investimento:700,retorno:4.29,custo_por_ganho:23.33,cobertura_investimento:cobertura}};
-    const dados=!q.has('projeto')?[{id:'cliente',nome:'Projeto A',sessoes:13}]:q.has('campanhas')?camp:{...rel,resumo:{...rel.resumo,sessoes:13}};
+    const cobertura=cobGasto&&{estado:cobGasto,dias_previstos:30,dias_verificados:ok?30:7,dias_pendentes:ok?0:23,campanhas_pendentes:ok?[]:[1],
+      dias_campanha_verificados:ok?30:7,datas_distintas_verificadas:['2026-11-06']};
+    const origem={digitado:20000,importado:50000};
+    const camp={...rel.campanhas_roi,campanhas:[{...rel.campanhas_roi.campanhas[0],investimento:700,investimento_por_origem:origem,cobertura_investimento:cobertura}],
+      reconciliacao_receita:{base:'safra_com_origem_medida',total:34100},
+      total:{...rel.campanhas_roi.total,investimento:700,investimento_por_origem:origem,retorno:4.29,custo_por_ganho:23.33,cobertura_investimento:cobertura}};
+    const dados=!q.has('projeto')?[{id:'cliente',nome:'Projeto A',sessoes:13}]:q.has('campanhas')?camp:{...rel,resumo:{...rel.resumo,sessoes:13},
+      erros:Array.from({length:50},(_,i)=>({mensagem:`Fictício ${i}`,caminho:'/',vezes:2})),total_erros:120};
     await route.fulfill({headers:{'access-control-allow-origin':'*'},json:dados});
   });
   await roas.goto(arquivo('painel/index.html?idioma=pt#painel').href);await roas.locator('#servidor').fill('teste');await roas.locator('#chave').fill('exemplo');await roas.locator('#entrar button').click();
   await roas.waitForSelector('.e-plot');
   await bot('Meus painéis',roas).click();await bot('Importar',roas).click();
   await roas.locator('.e-modal input[type=file]').setInputFiles({name:'roas.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({versao:1,nome:'ROAS',marca:'Telemetria',tema:'horizonte',
-    cartoes:[{tipo:'valor',metrica:'retorno',titulo:'',cor:'auto',largura:3},{tipo:'dinheiro',largura:4}]}))});
+    cartoes:[{tipo:'valor',metrica:'retorno',titulo:'',cor:'auto',largura:3},{tipo:'dinheiro',largura:4},
+      {tipo:'lista',lista:'campanhas',visual:'tabela',largura:8,limite:5,colunas:['receita','investimento'] },
+      {tipo:'valor',metrica:'erros',titulo:'',cor:'auto',largura:3}]}))});
   await bot('Criar cópia',roas).click();await bot('Salvar painel',roas).click();
   const valorRoas=()=>roas.locator('article.e-card').first().locator('b.e-valor').innerText();
   await roas.waitForTimeout(300);
   assert.equal(await valorRoas(),'—','7 de 30 dias: sem ROAS');
   assert.match(await roas.locator('article.e-card').first().innerText(),/Gasto não conferido/);
   assert.match(await roas.locator('article.e-card').nth(1).innerText(),/Gasto conferido em 7 de 30 dias/);
+  const dinheiroF6 = await roas.locator('.e-dinheiro').innerText();
+  const receitaF6 = roas.locator('article.e-card').nth(2);
+  const listaF6 = await receitaF6.innerText();
+  await bot('Ver valores', receitaF6).click();
+  const download = roas.waitForEvent('download');
+  await bot('Exportar CSV', roas.locator('.e-modal')).click();
+  const csvF6 = readFileSync(await (await download).path(), 'utf8');
+  await roas.keyboard.press('Escape');
+  assert.equal(await roas.locator('article.e-card').nth(3).locator('b.e-valor').innerText(), '120');
+  assert.deepEqual({
+    cartao: /Digitado:.*Importado:[\s\S]*06\/11\/2026[\s\S]*Total da aba Campanhas/i.test(dinheiroF6),
+    lista: /Origem, datas conferidas e total/i.test(listaF6),
+    csv: /Digitado:.*Importado:.*06\/11\/2026.*Total da aba Campanhas/i.test(csvF6),
+  }, { cartao: true, lista: true, csv: true });
   for(const [estado,esperado] of [[null,/^—$/],['completa',/4,29/]]){
     cobGasto=estado;await roas.reload();await roas.waitForSelector('.e-plot, article.e-card b.e-valor');await roas.waitForTimeout(400);
     assert.match(await valorRoas(),esperado,String(estado));
