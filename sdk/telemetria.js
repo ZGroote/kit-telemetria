@@ -44,7 +44,12 @@
   }
   var sessao, inicio, MEIA_HORA = 18e5;   // inicio: ms em que a visita começou (o tempo entre passos do funil conta daqui)
   var abrindo = 0;   // 1 até a primeira view da visita nova sair (vai marcada com entrada: 1)
-  function novaVisita() { sessao = novoId(); inicio = Date.now(); abrindo = 1; guardar('sessao', sessao); guardar('inicio', inicio); guardar('camp', ''); }
+  function novaVisita() {
+    if (fila) fila = [];
+    pendenciaSerializada = []; bytesPendentes = 0;
+    sessao = novoId(); inicio = Date.now(); abrindo = 1;
+    guardar('sessao', sessao); guardar('inicio', inicio); guardar('camp', '');
+  }
 
   // ---- reconhecer quem volta (OPCIONAL, desligado por padrão; README "Reconhecer quem volta") ----
   // "id" (código no navegador) ou "impressao" (assinatura do aparelho), SÓ depois de Telemetria.consentir().
@@ -89,16 +94,20 @@
   }
 
   // ---- configurações do projeto (aba Configurações do painel) ----
-  // Até a resposta chegar, nada sai além da abertura de página no modo mais restrito (ESTRITO): os eventos esperam
-  // (até 10 s) e saem filtrados pela configuração de verdade. Sem resposta, vale o ESTRITO. O servidor filtra de novo.
+  // Só uma configuração válida autoriza o envio. O servidor filtra de novo.
   var cfg = { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, identificar: 'off', estrito: false, conversoes: false };
-  var ESTRITO = { tempo: false, cliques: false, erros: false, velocidade: false, metas: false, estrito: true };
-  var cfgChegou = false, cfgFalhou = false, cfgDesde = +new Date(), consentiuAntes = false;
-  function semConfig() { cfgFalhou = true; for (var k in ESTRITO) cfg[k] = ESTRITO[k]; }
+  var cfgChegou = false, consentiuAntes = false;
+  function configValida(c) {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return false;
+    for (var k in cfg) if (typeof c[k] !== typeof cfg[k]) return false;
+    return typeof c.visitante_dia === 'boolean' &&
+      (c.identificar === 'off' || c.identificar === 'id' || c.identificar === 'impressao');
+  }
   function aplicarConfig(c) {
-    for (var k in cfg) if (c && typeof c[k] === typeof cfg[k]) cfg[k] = c[k];
+    for (var k in cfg) cfg[k] = c[k];
     modoId = cfg.identificar === 'id' || cfg.identificar === 'impressao' ? cfg.identificar : '';
     cfgChegou = true;
+    pendenciaSerializada = []; bytesPendentes = 0;
     if (consentiuAntes && modoId) { consentiuAntes = false; gravarConsentimento(); }
     if (lerConsentimento()) { if (!pessoa) ligarIdentificacao(); } else pessoa = '';
     if (fila && fila.length) enviar();   // o que esperava a configuração
@@ -106,12 +115,16 @@
   // por projeto e servidor: dois projetos no mesmo domínio dividem o sessionStorage da aba
   var cfgGuardada = null, CHAVE_CFG = 'tel-config:' + projeto + '@' + COLETA;
   try { cfgGuardada = JSON.parse(sessionStorage.getItem(CHAVE_CFG) || 'null'); } catch (e) {}
-  if (cfgGuardada) aplicarConfig(cfgGuardada);
-  else if (window.fetch) {   // uma vez por aba
+  if (configValida(cfgGuardada)) aplicarConfig(cfgGuardada);
+  else if (window.fetch) {   // sem configuração válida na aba: uma tentativa nesta página
+    var limiteConfig = performance.now() + 1e4;
     fetch(COLETA + '?projeto=' + encodeURIComponent(projeto)).then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (c) { if (!c) return semConfig(); aplicarConfig(c); try { sessionStorage.setItem(CHAVE_CFG, JSON.stringify(c)); } catch (e) {} })
-      .catch(semConfig);
-  } else semConfig();
+      .then(function (c) {
+        if (performance.now() >= limiteConfig || !configValida(c)) return;
+        try { sessionStorage.setItem(CHAVE_CFG, JSON.stringify(c)); } catch (e) {}
+        aplicarConfig(c);
+      }).catch(nada);
+  }
   function permitido(ev, c) {
     var t = ev.tipo, d = ev.dados;
     if ((t === 'clique' || t === 'inventario' || t === 'campo') && !c.cliques) return false;
@@ -134,22 +147,29 @@
 
   // ---- envio em lote ----
   var fila = [], timer = 0, pag, contando = 0;   // contando: metas à espera do hash do contato (RM-02)
+  var MAX_PENDENTES = 120, MAX_BYTES_PENDENTES = 64e3;
+  var pendenciaSerializada = [], bytesPendentes = 0;
+  function porPendente(ev) {
+    var json, bytes;
+    try { json = JSON.stringify(ev); bytes = new Blob([json]).size + 1; } catch (e) { return; }
+    fila.push(ev); pendenciaSerializada.push({ json: json, bytes: bytes }); bytesPendentes += bytes;
+    var envelope = new Blob([JSON.stringify({ s: sessao, e: [] })]).size - 1;   // a última vírgula não existe
+    while (fila.length && (fila.length > MAX_PENDENTES || envelope + bytesPendentes > MAX_BYTES_PENDENTES)) {
+      fila.shift(); bytesPendentes -= pendenciaSerializada.shift().bytes;
+    }
+  }
+  function guardarPendencia() {
+    // A cópia foi serializada na inclusão, antes de calcular o hash do contato.
+    var eventos = pendenciaSerializada.map(function (ev) { return ev.json; }).join(',');
+    guardar('pendente', '{"s":' + JSON.stringify(sessao) + ',"e":[' + eventos + ']}');
+  }
   function enviar(saindo) {
     clearTimeout(timer); timer = 0;
-    if (contando && !saindo) { timer = setTimeout(enviar, 1000); return; }
-    if (!cfgChegou && !cfgFalhou && +new Date() - cfgDesde > 1e4) semConfig();
-    // sair sem a configuração (ainda não veio, ou a busca foi cortada pela própria saída): o mesmo caminho
-    if (!cfgChegou && (saindo || !cfgFalhou)) {
-      // a configuração ainda não veio: na saída vai só o que qualquer configuração aceita; o resto continua esperando
-      if (!saindo) { timer = setTimeout(enviar, 1000); return; }
-      var ja = fila.filter(function (ev) { return ev.tipo === 'view'; });
-      fila = fila.filter(function (ev) { return ev.tipo !== 'view'; });
-      // o resto fica na aba: se a pessoa abrir outra página da mesma visita, sai lá, filtrado pela configuração
-      // (fechou a aba: não sai). Antes, a meta de quem saía antes da configuração se perdia (auditoria S09).
-      fila.forEach(function (ev) { delete ev.dados.ids; });   // o hash do contato não fica guardado nem na aba
-      if (fila.length) guardar('pendente', JSON.stringify({ s: sessao, e: fila }));
-      return mandar(ja.filter(function (ev) { return permitido(ev, ESTRITO); }));
+    if (!cfgChegou) {
+      if (saindo) guardarPendencia();
+      return;
     }
+    if (contando && !saindo) { timer = setTimeout(enviar, 1000); return; }
     fila = fila.filter(function (ev) { return permitido(ev, cfg); });   // o que estiver desligado nem sai do navegador
     mandar(fila); fila = []; guardar('pendente', '');
   }
@@ -178,7 +198,9 @@
       .catch(function () { return fetch(COLETA, { method: 'POST', body: corpo }); }).catch(nada);
   }
   function por(tipo, dados) {
-    fila.push({ tipo: tipo, pv: pag.pv, caminho: pag.caminho, dados: dados || {} });
+    var ev = { tipo: tipo, pv: pag.pv, caminho: pag.caminho, dados: dados || {} };
+    if (!cfgChegou) { porPendente(ev); return; }
+    fila.push(ev);
     if (!timer) timer = setTimeout(enviar, 5000);
   }
 
@@ -291,8 +313,20 @@
     enviar(true);
     guardar('ultimo', ultimaMexida);
   }
-  try { var pendente = JSON.parse(lido('pendente') || 'null'); if (pendente && pendente.s === sessao) fila = pendente.e; } catch (e) {}
-  guardar('pendente', '');
+  function lerPendencia() {
+    try {
+      var pendente = JSON.parse(lido('pendente') || 'null');
+      if (pendente && pendente.s === sessao && Array.isArray(pendente.e)) {
+        pendente.e.forEach(function (ev) {
+          delete ev.dados.ids;
+          if (cfgChegou) fila.push(ev);
+          else porPendente(ev);
+        });
+      }
+    } catch (e) {}
+    guardar('pendente', '');
+  }
+  lerPendencia();
   abrirPagina(true);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', observarClicaveis);
   addEventListener('load', observarClicaveis);
@@ -314,7 +348,16 @@
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) { ocultaEm = Math.min(ocultaEm, performance.now()); fecharPagina(); }
   });
-  addEventListener('pagehide', fecharPagina);
+  addEventListener('pagehide', function (e) {
+    fecharPagina();
+    // Se o navegador guardar este documento, a próxima página ainda pode consumir a pendência.
+    if (e.persisted && !cfgChegou) { fila = []; pendenciaSerializada = []; bytesPendentes = 0; }
+  });
+  addEventListener('pageshow', function (e) {
+    if (!e.persisted) return;
+    lerPendencia();
+    if (cfgChegou && fila.length) enviar();
+  });
 
   // ---- tempo ativo, rolagem e seções ----
   // 1 s por segundo visível com mexida nos últimos 30 s; a seção é a do meio da tela.

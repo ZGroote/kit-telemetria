@@ -25,7 +25,7 @@ Falhas neste repositório que quebrem as garantias de segurança e privacidade d
 - **Banco e `servidor/` (`supabase/migrations/`, `servidor/`):** leitura ou escrita direta por `anon`/`authenticated` (quebra de RLS ou de `revoke execute`), injeção de SQL, falsificação de IP por cabeçalhos na VPS (`X-Real-IP`) ou exposição de serviços internos na configuração padrão.
 - **Vazamento de IP ou dado pessoal:** gravação, log ou retorno de IP; identificação entre dias sem consentimento (`consentir()`); retenção do sal diário vencido; leitura de valores digitados em formulários; envio de parâmetros da URL além de `utm_*` e do nome do identificador de clique; falha na máscara `texto()`.
 - **Integração com anúncios (`supabase/functions/_shared/anuncios.ts`):** vazamento das credenciais `META_ANUNCIOS` e `GOOGLE_ADS_*` em resposta, log, banco, URL ou mensagem de erro mostrada no painel; uso da conta de um projeto para puxar ou lançar investimento em outro; lançamento fora das campanhas cadastradas, sobrescrita de investimento digitado à mão ou lançamento em outra moeda.
-- **Contorno da configuração desligada:** coleta ou gravação de eventos ou campos desativados nas configurações do projeto (incluindo o modo de privacidade máxima) ou contorno das origens permitidas a partir do navegador.
+- **Contorno da configuração:** envio de eventos pelo SDK antes de uma configuração válida do projeto, recebida do servidor ou guardada na aba. O servidor também filtra eventos e campos desativados. Coleta, envio ou gravação de campos desligados (incluindo o modo de privacidade máxima) e contorno das origens permitidas entram no escopo.
 
 ## Fora do escopo
 

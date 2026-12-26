@@ -10,8 +10,12 @@ import { chromium, firefox, webkit, devices } from 'playwright';
 
 const SDK = readFileSync(new URL('./sdk/telemetria.js', import.meta.url), 'utf8');
 const COLETA = 'https://coleta.teste/functions/v1/coletar';
+const CHAVE_CFG = 'tel-config:teste@' + COLETA;
+const CHAVE_PENDENTE = 'tel-pendente:teste@' + COLETA;
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
-const TUDO = { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true, identificar: 'off' };
+const TUDO = { tempo: true, cliques: true, erros: true, velocidade: true, metas: true, visitante_dia: true,
+  identificar: 'off', estrito: false, conversoes: false };
+const CABECALHOS_COLETA = { 'access-control-allow-origin': '*' };
 const pagina = (corpo = '') => `<!doctype html><html><head><title>Teste</title>
 <script src="/telemetria.js" data-projeto="teste" data-endpoint="${COLETA}"></script></head><body>${corpo}</body></html>`;
 
@@ -23,7 +27,8 @@ const PERFIS = {
 let navegador, perfil, nomePerfil;
 const tempos = {};
 // Abre um "site" em https://site.teste com o script e devolve os lotes que ele enviou.
-async function abrir({ html = pagina(), url = 'https://site.teste/', config = TUDO, ua, ctx, atraso = 0 } = {}) {
+async function abrir({ html = pagina(), url = 'https://site.teste/', config = TUDO, ua, ctx, atraso = 0,
+  responderConfig, relogio = false } = {}) {
   const c = ctx ?? await navegador.newContext({ viewport: { width: 1000, height: 700 }, ...perfil, userAgent: ua ?? perfil.userAgent ?? CHROME });
   await c.addInitScript(() => Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }));
   const lotes = [];
@@ -32,6 +37,7 @@ async function abrir({ html = pagina(), url = 'https://site.teste/', config = TU
     : r.fulfill({ contentType: 'text/html; charset=utf-8', body: typeof html === 'function' ? html(r.request().url()) : html }));
   await c.route(COLETA + '**', async (r) => {
     if (r.request().method() === 'GET') {
+      if (responderConfig) return responderConfig(r);
       if (atraso) await new Promise((ok) => setTimeout(ok, atraso));
       const cfg = typeof config === 'function' ? config(r.request().url()) : config;
       if (cfg === null) return r.fulfill({ status: 500, headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
@@ -41,6 +47,7 @@ async function abrir({ html = pagina(), url = 'https://site.teste/', config = TU
     return r.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } });
   });
   const pg = await c.newPage();
+  if (relogio) await pg.clock.install();
   await pg.goto(url);
   await pg.waitForTimeout(400);
   const eventos = () => lotes.flatMap((l) => l.eventos.map((e) => ({ ...e, pessoa: l.pessoa, sessao: l.sessao })));
@@ -49,6 +56,31 @@ async function abrir({ html = pagina(), url = 'https://site.teste/', config = TU
 }
 
 async function cenarios() {
+// F4: só o GET pode sair enquanto a página não tem configuração válida, inclusive ao sair.
+{
+  const indevidos = {};
+  for (const caso of ['atraso', 'HTTP 500', 'erro de rede', 'mais de 10 s']) {
+    const resposta = Promise.withResolvers();
+    let buscas = 0;
+    const t = await abrir({ relogio: true, responderConfig: async (r) => {
+      buscas++;
+      if (caso === 'erro de rede') return r.abort('failed');
+      if (caso === 'atraso' || caso === 'mais de 10 s') await resposta.promise;
+      return r.fulfill({ status: caso === 'HTTP 500' ? 500 : 200,
+        json: TUDO, headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
+    } });
+    await t.pg.evaluate(() => Telemetria.goal('meta-ficticia'));
+    if (caso === 'mais de 10 s') await t.pg.clock.fastForward(11_000);
+    await t.fechar();
+    indevidos[caso] = t.lotes.length;
+    assert.equal(buscas, 1, caso + ': fez o GET de configuração');
+    await t.pg.close();
+    resposta.resolve();
+    await t.c.close();
+  }
+  assert.deepEqual(indevidos, { atraso: 0, 'HTTP 500': 0, 'erro de rede': 0, 'mais de 10 s': 0 },
+    'F4: POSTs indevidos para a coleta antes de haver configuração válida');
+}
 // 1) origem: utm e o NOME do identificador de clique; o valor do fbclid nunca sai do navegador
 {
   const t = await abrir({ url: 'https://site.teste/?utm_source=ig&utm_campaign=x&fbclid=SEGREDO123' });
@@ -165,61 +197,112 @@ async function cenarios() {
   assert.match(v.idioma, /^[a-z]{2}$/i);
   await t.c.close();
 }
-// 5c) configuração lenta (1,2 s) num projeto estrito sem cliques nem metas: clique e meta logo no começo e a página
-// fecha antes da resposta. Só a abertura de página sai, já no modo estrito; o resto espera e sai filtrado de verdade.
+// 5c) configuração lenta em modo estrito: a fila inteira espera, e o que estiver desligado é filtrado.
 {
   const t = await abrir({ config: { ...TUDO, estrito: true, cliques: false, metas: false }, atraso: 1200, html: pagina('<button>B</button>') });
   await t.pg.click('text=B'); await t.pg.evaluate(() => Telemetria.goal('cedo'));
   await t.fechar();
-  assert.deepEqual(t.eventos().map((e) => e.tipo), ['view'], 'antes da configuração, só a abertura de página');
-  const v = t.eventos()[0].dados;
-  assert.ok(!('fuso' in v) && !('rede' in v) && /^[a-z]{2}$/i.test(v.idioma), 'abertura de página no modo estrito');
+  assert.equal(t.lotes.length, 0, 'antes da configuração, nenhum POST');
   await t.pg.waitForTimeout(1500);
   const tipos = t.eventos().map((e) => e.tipo);
   assert.ok(!tipos.includes('clique') && !tipos.includes('goal') && !tipos.includes('inventario'), 'desligado nunca sai: ' + tipos);
   assert.equal(tipos.filter((x) => x === 'view').length, 1, 'a abertura de página sai uma vez');
+  const v = t.eventos().find((e) => e.tipo === 'view').dados;
+  assert.ok(!('fuso' in v) && !('rede' in v) && /^[a-z]{2}$/i.test(v.idioma), 'abertura de página no modo estrito');
   await t.c.close();
 }
 // 5c2) auditoria S09: saiu antes da configuração (navegou para outra página da mesma visita): a meta e o tempo da
 //      primeira página saem na seguinte, uma vez, filtrados pela configuração; num projeto sem metas, a meta nunca sai
-for (const [config, metas] of [[TUDO, 1], [{ ...TUDO, metas: false }, 0]]) {
+for (const [config, metas] of [[{ ...TUDO, conversoes: true }, 1], [{ ...TUDO, metas: false, estrito: true }, 0]]) {
   const t = await abrir({ atraso: 1500, config });
-  await t.pg.evaluate(() => Telemetria.goal('cedo'));
+  await t.pg.evaluate(() => Telemetria.goal('cedo', null, { email: 'ficticio@example.invalid' }));
   await t.fechar();   // a saída (os lotes de uma página que está descarregando não passam pela rota simulada)
-  assert.deepEqual(t.eventos().map((e) => e.tipo), ['view'], 'na saída, só a abertura');
+  assert.equal(t.lotes.length, 0, 'na saída sem configuração, nenhum POST');
   await t.pg.goto('https://site.teste/dois'); await t.pg.waitForTimeout(2200);
   await t.fechar(); await t.pg.waitForTimeout(300);
   const ev = t.eventos();
   assert.equal(ev.filter((e) => e.tipo === 'goal').length, metas, 'a meta da 1ª página: ' + JSON.stringify(config.metas));
   assert.ok(ev.some((e) => e.tipo === 'tempo' && e.caminho === '/'), 'o tempo da 1ª página');
   assert.equal(new Set(t.lotes.map((l) => l.sessao)).size, 1, 'na mesma visita');
-  assert.equal(ev.filter((e) => e.tipo === 'view').length, 2);
+  assert.deepEqual(ev.filter((e) => e.tipo === 'view').map((e) => e.caminho), ['/', '/dois']);
+  if (metas) assert.equal(ev.find((e) => e.tipo === 'goal').dados.ids, undefined, 'o hash não é guardado');
+  if (config.estrito) assert.ok(ev.filter((e) => e.tipo === 'view').every((e) => !('fuso' in e.dados) && !('rede' in e.dados)));
   await t.c.close();
 }
 // 5d) configuração lenta num projeto que mede tudo: a meta do começo espera e sai uma vez quando a resposta chega
 {
-  const t = await abrir({ atraso: 1200 });
-  await t.pg.evaluate(() => Telemetria.goal('cedo'));
+  const t = await abrir({ atraso: 1200, config: { ...TUDO, identificar: 'id' } });
+  await t.pg.evaluate(() => { Telemetria.consentir(); Telemetria.goal('cedo'); });
   await t.pg.waitForTimeout(400);
   assert.equal(t.eventos().length, 0, 'nada sai antes da configuração');
   await t.pg.waitForTimeout(1600);
-  assert.equal(t.eventos().filter((e) => e.tipo === 'goal').length, 1);
+  const metas = t.eventos().filter((e) => e.tipo === 'goal');
+  assert.equal(metas.length, 1);
+  assert.match(metas[0].pessoa, /^p[a-z0-9]{8,40}$/, 'consentimento dado antes da configuração');
   assert.equal(t.eventos().filter((e) => e.tipo === 'view').length, 1);
   await t.c.close();
 }
-// 5e) a configuração não vem (erro do servidor): vale o modo mais restrito
-{
-  const t = await abrir({ config: null });
-  await t.pg.evaluate(() => Telemetria.goal('x')); await t.pg.waitForTimeout(300);
+// 5e) Falha ou resposta tardia deixa a fila para a próxima página, que tenta de novo.
+for (const falha of ['http', 'rede', 'invalida', 'timeout']) {
+  const resposta = Promise.withResolvers(), respondida = Promise.withResolvers();
+  let buscas = 0;
+  const t = await abrir({ relogio: true, responderConfig: async (r) => {
+    if (++buscas > 1) return r.fulfill({ json: TUDO, headers: CABECALHOS_COLETA });
+    if (falha === 'rede') return r.abort('failed');
+    if (falha === 'timeout') await resposta.promise;
+    await r.fulfill({ status: falha === 'http' ? 503 : 200,
+      json: falha === 'invalida' ? { ...TUDO, cliques: 'false' } : TUDO, headers: CABECALHOS_COLETA });
+    respondida.resolve();
+  } });
+  await t.pg.evaluate(() => Telemetria.goal('ficticia'));
+  if (falha === 'timeout') {
+    await t.pg.clock.fastForward(11_000);
+    resposta.resolve();
+    await respondida.promise;
+  }
   await t.fechar();
-  assert.deepEqual([...new Set(t.eventos().map((e) => e.tipo))], ['view']);
-  assert.ok(!('fuso' in t.eventos()[0].dados));
+  assert.equal(t.lotes.length, 0, falha + ': nenhum POST');
+  assert.equal(await t.pg.evaluate((k) => sessionStorage.getItem(k), CHAVE_CFG), null);
+  await t.pg.goto('https://site.teste/dois');
+  await t.fechar();
+  assert.equal(buscas, 2, falha + ': nova tentativa');
+  assert.deepEqual(t.eventos().filter((e) => e.tipo === 'goal').map((e) => e.caminho), ['/']);
+  await t.pg.goto('https://site.teste/tres');
+  await t.fechar();
+  assert.equal(buscas, 2, 'a configuração válida da aba dispensa outro GET');
+  assert.ok(t.eventos().some((e) => e.tipo === 'view' && e.caminho === '/tres'));
+  await t.c.close();
+}
+// Um objeto guardado sem os campos da configuração não autoriza o envio.
+{
+  const ctx = await navegador.newContext({ ...perfil, userAgent: perfil.userAgent ?? CHROME });
+  await ctx.addInitScript((k) => sessionStorage.setItem(k, '{}'), CHAVE_CFG);
+  let buscas = 0;
+  const t = await abrir({ ctx, responderConfig: (r) => { buscas++; return r.abort('failed'); } });
+  await t.fechar();
+  assert.equal(buscas, 1);
+  assert.equal(t.lotes.length, 0);
+  await t.c.close();
+}
+// A pendência conserva os eventos mais recentes, por quantidade e por bytes UTF-8.
+for (const caso of [{ n: 140, texto: '', retidos: 119 }, { n: 10, texto: 'á'.repeat(10_000), retidos: 3 }]) {
+  const t = await abrir({ config: null });
+  await t.pg.evaluate(({ n, texto }) => {
+    for (let i = 0; i < n; i++) Telemetria.evento('ficticio-' + i, { texto });
+  }, caso);
+  await t.fechar();
+  const corpo = await t.pg.evaluate((k) => sessionStorage.getItem(k), CHAVE_PENDENTE);
+  const pendente = JSON.parse(corpo).e;
+  assert.ok(pendente.length <= 120 && Buffer.byteLength(corpo, 'utf8') <= 64_000);
+  assert.deepEqual(pendente.filter((e) => e.tipo === 'evento').map((e) => e.dados.nome),
+    Array.from({ length: caso.retidos }, (_, i) => 'ficticio-' + (caso.n - caso.retidos + i)));
+  assert.equal(t.lotes.length, 0);
   await t.c.close();
 }
 // 5f) dois projetos no mesmo domínio e na mesma aba: o segundo, estrito, não herda a configuração do primeiro
 {
   const t = await abrir({ html: (u) => u.includes('/b') ? pagina('<button id="b">B</button>').replace('data-projeto="teste"', 'data-projeto="estrito"') : pagina(),
-    config: (u) => u.includes('projeto=estrito') ? { tempo: false, cliques: false, erros: false, velocidade: false, metas: false, identificar: 'off', estrito: true } : TUDO });
+    config: (u) => u.includes('projeto=estrito') ? { ...TUDO, tempo: false, cliques: false, erros: false, velocidade: false, metas: false, estrito: true } : TUDO });
   await t.pg.goto('https://site.teste/b'); await t.pg.waitForTimeout(400);
   await t.pg.evaluate(() => Telemetria.goal('x')); await t.pg.click('#b'); await t.pg.waitForTimeout(300);
   await t.fechar();

@@ -31,7 +31,8 @@ async function abrir(config, { status = 200, contato = 'mailto:dpo@site.teste', 
   const { c, texto } = await abrir(TUDO);
   const t = await texto();
   for (const trecho of ['Onde as pessoas clicam', 'velocidade de carregamento', 'Erros do site', 'pedir um orçamento',
-    'visitante do dia', '400 dias', 'Anônimo entre dias', 'Não guardamos seu endereço IP', 'dpo@site.teste']) assert.ok(t.includes(trecho), trecho);
+    'visitante do dia', '400 dias', 'Anônimo entre dias', 'Não guardamos seu endereço IP', 'dpo@site.teste',
+    'Os eventos esperam uma configuração válida', 'os eventos pendentes ficam na aba']) assert.ok(t.includes(trecho), trecho);
   assert.ok(!t.includes('reconhecido.'), 'modo anônimo não fala em aceitar ser reconhecido');
   await c.close();
 }
@@ -64,7 +65,9 @@ async function abrir(config, { status = 200, contato = 'mailto:dpo@site.teste', 
   assert.ok(t.includes('guardamos por 730 dias só de onde cada visita veio') && t.includes('sem nome, contato ou endereço IP') && t.includes('pode ligá-la ao seu contato'), 'prazo da atribuição e o código que vai no WhatsApp');
   await c.close();
   const en = await abrir({ ...TUDO, guardar_atribuicao_dias: 730 }, { locale: 'en-US' });
-  assert.ok((await en.texto()).includes('we keep for 730 days only where each visit came from'));
+  const textoEn = await en.texto();
+  assert.ok(textoEn.includes('we keep for 730 days only where each visit came from'));
+  assert.ok(textoEn.includes('Events wait for valid settings') && textoEn.includes('pending events stay in the tab'));
   await en.c.close();
   const x = await abrir({ ...TUDO, guardar_atribuicao_dias: '<b>9</b>' });
   assert.ok(!(await x.texto()).includes('qual divulgação'), 'valor estranho ignorado');

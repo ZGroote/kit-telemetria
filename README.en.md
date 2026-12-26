@@ -23,7 +23,7 @@
 
 ## Why use it
 
-- **Privacy by default.** No cookies and no IP stored: to count visitors, the server uses a daily hash calculated with a random salt that is wiped the next day. In the default configuration, no one is tracked across days.
+- **Privacy by default.** The script waits for valid project settings before sending events. Pending events stay in the tab, so a single-page visit that ends before the settings arrive is not counted. No cookies or stored IP addresses. To count visitors, the server uses a daily hash calculated with a random salt that is wiped the next day. In the default configuration, no one is tracked across days.
 - **Your data, your database.** Everything lives in a Postgres database that belongs to you. You can query via SQL, export to CSV, or read via the API ([guide, in Portuguese](docs/api.md): Google Sheets, Excel, Metabase, Looker Studio).
 - **Answers, not just numbers.** Goals and conversion rates by source, the largest drop in progression between SDK steps, buttons that appeared on screen that nobody clicked ("Ninguém clicou" / nobody clicked), and page sections that nobody reaches.
 - **Knows where visitors came from, even when apps hide it.** Clicking a bio link on Instagram opens the website inside the app's in-app browser, which often arrives as "direct". The kit recognizes this case, as well as `utm` parameters, ads (`gclid`, `fbclid`…), search engines, social networks, and AI tools like ChatGPT.
@@ -65,6 +65,14 @@
 | **Optional** | Returning visitor recognition (browser token or device fingerprinting), disabled by default and only with explicit consent |
 
 ## How it works
+
+The SDK discards project settings that arrive after 10 seconds, even if the page is still open. If the request
+fails or times out, that page sends no events and makes no further attempt. The next page in the same visit
+tries again.
+
+The limits of 120 events and 64,000 bytes (UTF-8 JSON) apply to all pending events accumulated in the tab over
+the visit. When either limit is exceeded, the oldest pending events are dropped to make room for new ones,
+including events from later pages.
 
 In the funnel, **reach** counts visits that did a step in any order. **Progression** counts visits that completed every step through that point in order. Both use the visits in the report summary. Each advance rate uses progression through the previous step as its denominator. The table includes the transition from the site visit to the first SDK step. The largest-drop highlight compares transitions between SDK steps with at least 30 eligible visits.
 

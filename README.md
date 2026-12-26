@@ -603,10 +603,20 @@ Para cada site, sem mexer em código e sem republicar o site:
 O que estiver desligado **nem sai do navegador** do visitante (o script lê as configurações uma vez por aba) e,
 se chegar mesmo assim, o servidor descarta. O servidor passa a obedecer em até 1 minuto. No navegador, uma aba
 já aberta segue com as configurações que leu ao abrir; abas novas recebem as novas em até 5 minutos. Como o servidor
-descarta o que estiver desligado, nada desligado é gravado depois desse 1 minuto. Enquanto as configurações não
-chegam (normalmente menos de 1 segundo), os eventos esperam no navegador; se a pessoa sai antes, vai só a abertura
-da página, sem fuso nem rede, e se elas não chegam em 10 segundos vale o modo mais restrito. Numa visita que dura
-menos que isso, um clique ou meta do começo pode não ser contado. Salvar exige a chave do painel.
+descarta o que estiver desligado, nada desligado é gravado depois desse 1 minuto. Salvar exige a chave do painel.
+
+O SDK só envia eventos após receber uma configuração válida ou encontrar a configuração válida guardada na aba
+para o mesmo projeto e servidor. Enquanto espera, a única requisição do SDK à coleta é o GET da configuração.
+Se a configuração chegar depois de 10 segundos, o SDK a descarta mesmo que a página ainda esteja aberta.
+Em caso de falha ou atraso, a página fica sem enviar eventos e sem nova tentativa. A próxima página da mesma
+visita tenta buscar a configuração de novo.
+
+O teto de 120 eventos e 64.000 bytes (JSON em UTF-8) vale para toda a pendência acumulada na aba ao longo da
+visita. Quando um dos limites é ultrapassado, os eventos mais antigos dão lugar aos novos, inclusive aos de
+páginas seguintes. A pendência inclui aberturas de página e é guardada sem o hash do contato. Na próxima
+página da mesma visita, a configuração disponível nela filtra a pendência antes do envio, e o servidor filtra
+de novo. Ao fechar a aba, a pendência se perde. Uma visita de página única que termina antes de a configuração
+chegar deixa de ser contada.
 
 Os números principais (visitas, visitantes, páginas, tempo, saídas e conversões) vêm com a **comparação com o período anterior** de mesma duração (▲ subiu, ▼ caiu).
 Toda tabela tem **Exportar CSV**, que abre certo no Excel.
