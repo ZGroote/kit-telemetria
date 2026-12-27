@@ -410,6 +410,105 @@ await test('F6a O1: a primeira importação após decidir os dois vínculos alca
   assert.equal((await c.q('select count(*)::int n from anuncio_gasto_pendente where projeto = $1', [projeto])).rows[0].n, 0);
 });
 
+async function prepararF6b(caso, diaGasto = dia(1)) {
+  const projeto = 'ficticio-f6b-' + caso, conta = 'act_9', nome = 'Anúncio fictício sem candidata';
+  const c = await prepararCorrecao(db, projeto);
+  const anuncio = { date_start: diaGasto, spend: '12.34', campaign_id: '100', campaign_name: nome, account_currency: 'BRL' };
+  c.serie.push(anuncio);
+  const importar = () => c.importar(conta);
+  const r = await importar();
+  assert.deepEqual(r.meta.sem_vinculo.map((a) => [a.id, a.valor]), [['100', 12.34]]);
+  const decidir = async (acao, campanha = null, alvo = projeto) => {
+    const { error } = await c.banco.rpc('anuncio_decidir', { p_projeto: alvo, p_plataforma: 'meta', p_conta: conta,
+      p_externo: '100', p_acao: acao, p_campanha: campanha, p_por: 'Operador fictício' });
+    if (error) throw error;
+  };
+  return { ...c, importar, decidir, projeto, conta, nome, anuncio };
+}
+
+await test('F6b ignorar: remove o gasto do total e declara nome, valor e data', async () => {
+  const c = await prepararF6b('ignorar');
+  assert.equal((await c.ler()).total.investimento, 1012.34);
+  await c.decidir('ignorar');
+  const { total } = await c.ler();
+  assert.equal(total.investimento, 1000);
+  assert.equal(total.retorno, 1);
+  assert.deepEqual(total.cobertura_investimento.ignorados.map((a) => [a.nome, a.centavos, a.datas]), [[c.nome, 1234, [dia(1)]]]);
+});
+
+await test('F6b atribuir: segue o vínculo e recupera gasto além dos sete dias', async () => {
+  const c = await prepararF6b('atribuir', dia(9));
+  await c.decidir('atribuir', c.campanha);
+  const r = await c.importar();
+  assert.equal(r.meta.erro, undefined);
+  assert.ok(r.meta.desde <= dia(9), 'a primeira importação alcança a pendência antiga');
+  const { campanhas, total } = await c.ler();
+  assert.deepEqual([campanhas[0].investimento, total.investimento, total.cobertura_investimento.estado], [1012.34, 1012.34, 'completa']);
+});
+
+await test('F6b desfazer: o gasto volta a ficar pendente e a decisão é registrada', async () => {
+  const c = await prepararF6b('desfazer');
+  await c.decidir('ignorar');
+  await c.decidir('desfazer');
+  const { total } = await c.ler();
+  assert.deepEqual([total.investimento, total.retorno, total.cobertura_investimento.estado], [1012.34, null, 'pendente_vinculo']);
+  const { rows } = await c.q('select acao, por, em from anuncio_decisoes where projeto = $1 order by id', [c.projeto]);
+  assert.deepEqual(rows.map((r) => [r.acao, r.por, !!r.em]), [
+    ['ignorar', 'Operador fictício', true], ['desfazer', 'Operador fictício', true],
+  ]);
+});
+
+await test('F6b ACL: somente a interface oficial tem acesso à RPC de decisão', async () => {
+  const assinatura = 'public.anuncio_decidir(text,text,text,text,text,bigint,text)';
+  const { rows } = await db.query(`select has_function_privilege('anon', $1, 'execute') anon,
+    has_function_privilege('authenticated', $1, 'execute') authenticated,
+    has_function_privilege(current_user, $1, 'execute') servidor`, [assinatura]);
+  assert.deepEqual(rows[0], { anon: false, authenticated: false, servidor: true });
+});
+
+await test('F6b outro projeto: rejeita campanha alheia e não toca anúncio alheio', async () => {
+  const c = await prepararF6b('dono'), outro = await prepararF6b('outro');
+  await assert.rejects(c.decidir('atribuir', outro.campanha), /campanha nao encontrada/);
+  const { semCandidata } = await tabelaCampanhas(outro.banco, outro.projeto, dia(10), dia(1));
+  const { error } = await c.banco.rpc('anuncio_decidir', { p_projeto: c.projeto, p_plataforma: 'meta', p_conta: null,
+    p_externo: semCandidata[0].referencia, p_acao: 'ignorar', p_campanha: null, p_por: 'Operador fictício' });
+  assert.match(error?.message ?? '', /anuncio pendente nao encontrado/);
+  assert.equal((await c.ler()).total.investimento, 1012.34);
+  assert.equal((await outro.ler()).total.investimento, 1012.34);
+});
+
+await test('F6b C1 O3: a chamada direta grava a mesma autoria aparada no vínculo e na decisão', async () => {
+  const c = await prepararF6b('por-aparado');
+  await c.q("select anuncio_decidir($1,'meta',$2,'100','atribuir',$3,'  Operador fictício  ')",
+    [c.projeto, c.conta, c.campanha]);
+  const { rows } = await c.q('select v.por vinculo, d.por decisao from anuncio_vinculos v join anuncio_decisoes d using (projeto, plataforma, conta, externo) where v.projeto = $1', [c.projeto]);
+  assert.deepEqual(rows, [{ vinculo: 'Operador fictício', decisao: 'Operador fictício' }]);
+});
+
+await test('F6b reimportar: valor atualizado continua ignorado sem duplicar', async () => {
+  const c = await prepararF6b('reimportar');
+  await c.decidir('ignorar');
+  c.anuncio.spend = '23.45';
+  c.anuncio.campaign_name = c.projeto;
+  await c.importar();
+  await c.importar();
+  const { total } = await c.ler();
+  assert.equal(total.investimento, 1000);
+  assert.deepEqual(total.cobertura_investimento.ignorados.map((a) => a.centavos), [2345]);
+});
+
+await test('F6b fechamento: importado soma campanhas, pendentes e ignorados', async () => {
+  const c = await prepararF6b('fechamento');
+  await c.decidir('ignorar');
+  c.serie.push({ ...c.anuncio, campaign_id: '101', spend: '4.56' });
+  await c.importar();
+  const { campanhas, total } = await c.ler();
+  const prova = total.cobertura_investimento;
+  assert.deepEqual([total.investimento, total.investimento_por_origem.importado], [1004.56, 101690]);
+  assert.equal(total.investimento_por_origem.importado, campanhas[0].investimento_por_origem.importado
+    + Math.round(prova.valor_pendente_vinculo * 100) + prova.ignorados.reduce((s, a) => s + a.centavos, 0));
+});
+
 await test('F2 R1: gasto em disputa entra no total e suspende o ROAS no recorte afetado', async () => {
   const projeto = 'ficticio-f2-r1';
   const c = await prepararCorrecao(db, projeto);

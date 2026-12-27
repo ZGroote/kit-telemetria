@@ -696,8 +696,10 @@ const somarDias = (iso, n) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTC
 function provaInvestimento(x, cod = MOEDA) {
   const p = x?.investimento_por_origem;
   if (!p) return '';
-  return T(`Digitado: ${moedaEm(p.digitado / 100, cod)} · Importado: ${moedaEm(p.importado / 100, cod)}`,
-    `Entered: ${moedaEm(p.digitado / 100, cod)} · Imported: ${moedaEm(p.importado / 100, cod)}`);
+  const ignorado = (x.cobertura_investimento?.ignorados || []).reduce((s, a) => s + Number(a.centavos), 0);
+  const importado = moedaEm((p.importado - ignorado) / 100, cod);
+  return T(`Digitado: ${moedaEm(p.digitado / 100, cod)} · Importado: ${importado}`,
+    `Entered: ${moedaEm(p.digitado / 100, cod)} · Imported: ${importado}`);
 }
 const diasCampanhaVerificados = (k) => k?.dias_campanha_verificados ?? k?.dias_verificados;
 const datasConferidas = (k) => k?.datas_distintas_verificadas ?? k?.verificados;
@@ -3392,6 +3394,65 @@ function abaCampanhas(projeto, per, n, feitas) {
     };
     const gastoFalta = (x) => ['parcial', 'pendente'].includes(x.cobertura_investimento?.estado) || ((gastoConflito(x) || gastoSemVinculo(x)) && diasSemGasto(x) > 0);
     const tc = tot.cobertura_investimento;
+    const semCandidata = d.anuncios_sem_candidata || [], ignorados = tc?.ignorados || [];
+    const podeDecidir = !DEMO && CHAVE_TIPO !== 'leitura';
+    const alcanceDecisao = T('A decisão vale para o anúncio inteiro, em todos os períodos, inclusive gastos futuros.',
+      'The decision applies to the entire ad in all periods, including future spend.');
+    const notaLegado = (semCandidata.length > 0 || ignorados.length > 0) && h('p', { className: 'dica' },
+      T('Anúncios legados sem nome exibem o ID externo porque não há nome gravado.',
+        'Legacy ads without a name display the external ID because no name was stored.'));
+    const nomeDecisor = h('input', { type: 'text', maxLength: 80, autocomplete: 'off' });
+    const estadoDecisao = h('p', { role: 'status' });
+    let salvandoDecisao = false;
+    const decidir = async (a, acao, campanha = null) => {
+      if (salvandoDecisao) return;
+      const por = nomeDecisor.value.trim();
+      if (!por) {
+        estadoDecisao.textContent = T('Escreva quem decide.', 'Enter the name of the decision maker.');
+        nomeDecisor.focus();
+        return;
+      }
+      salvandoDecisao = true;
+      try {
+        await pedir(`?projeto=${encodeURIComponent(projeto)}&atribuicao=1`, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ anuncio_decisao: { plataforma: a.plataforma, referencia: a.referencia, acao, campanha, por } }),
+        });
+        anunciar(acao === 'atribuir' ? T('Vínculo salvo. O gasto vai para a campanha na próxima importação.', 'Match saved. Spend moves to the campaign on the next import.')
+          : T('Decisão salva.', 'Decision saved.'));
+        invalidarCampanhas?.();
+      } catch (e) { estadoDecisao.textContent = e.message; }
+      finally { salvandoDecisao = false; }
+    };
+    const controlesAnuncio = podeDecidir && (semCandidata.length || ignorados.length) ? h('div', { className: 'aviso' },
+      semCandidata.length > 0 && h('p', null, alcanceDecisao),
+      h('label', null, T('Quem decide ', 'Decision maker '), nomeDecisor), estadoDecisao,
+      semCandidata.length > 0 && h('ul', null, semCandidata.map((a) => {
+        const destino = h('select', { 'aria-label': T('Campanha para ', 'Campaign for ') + a.nome },
+          h('option', { value: '' }, T('Escolha a campanha', 'Choose a campaign')),
+          (d.campanhas_para_anuncios || []).map((c) => h('option', { value: c.id }, c.nome)));
+        const atribuir = h('button', { type: 'button', className: 'mini', disabled: true,
+          onclick: () => decidir(a, 'atribuir', Number(destino.value)) }, T('Atribuir', 'Assign'));
+        destino.onchange = () => { atribuir.disabled = !destino.value; };
+        return h('li', null, a.nome, ' · ', moeda(a.centavos / 100), ' ', destino, ' ', atribuir, ' ',
+          h('button', { type: 'button', className: 'mini', onclick: () => decidir(a, 'ignorar') }, T('Ignorar', 'Ignore')));
+      }))) : null;
+    const listaIgnorados = ignorados.map((a) => h('li', null, a.nome, ' · ', T('ignorado pelo operador', 'ignored by operator'),
+      ' · ', moeda(a.centavos / 100), ' · ', a.datas.map(diaBR).join(', ') || T('sem gasto no período', 'no spend in the period'),
+      ' · ', alcanceDecisao, ' ',
+      podeDecidir && h('button', { type: 'button', className: 'mini', onclick: () => decidir(a, 'desfazer') }, T('Desfazer', 'Undo'))));
+    const prova = (tot.investimento_por_origem || ignorados.length > 0) && h('details', { className: 'prova-investimento', open: ignorados.length > 0 },
+      h('summary', null, T('Origem, datas conferidas e total do investimento', 'Spend sources, checked dates, and total')),
+      h('p', null, T('O total do período soma as linhas por campanha e o investimento importado que aguarda vínculo.',
+        'The period total adds the campaign rows and imported spend awaiting a campaign match.')),
+      h('ul', null, linhas.map((c) => h('li', null, c.nome, ' · ', provaInvestimento(c),
+        ' · ', T('Dias conferidos: ', 'Checked dates: '),
+        datasConferidas(c.cobertura_investimento)?.map(diaBR).join(', ') || T('nenhum', 'none')))),
+      ignorados.length > 0 && h('div', null,
+        h('p', null, tot.investimento_por_origem && T(
+          `Importado bruto: ${moeda(tot.investimento_por_origem.importado / 100)} = campanhas + pendentes + ignorados. O gasto ignorado fica fora do total e do ROAS.`,
+          `Gross imported spend: ${moeda(tot.investimento_por_origem.importado / 100)} = campaigns + pending + ignored. Ignored spend is excluded from the total and ROAS.`)),
+        h('ul', null, listaIgnorados)));
     let datasRestantes = 31;
     const listarDatas = (datas, total) => {
       const ds = (datas || []).slice(0, datasRestantes).map(diaBR);
@@ -3552,7 +3613,9 @@ function abaCampanhas(projeto, per, n, feitas) {
     const csvLinhas = [...linhas.map((c) => ({ ...c, tipo_linha: 'campanha', rotulo: T('Campanha', 'Campaign') })),
       { ...tot, tipo_linha: 'total', rotulo: T('Total das campanhas cadastradas', 'Total for registered campaigns'), nome: '' },
       ...sem.map((x) => ({ ...x, tipo_linha: 'sem', rotulo: T('Sem campanha cadastrada', 'Unregistered campaign'), nome: origem(x) })),
-      ...fora.map((x) => ({ tipo_linha: 'fora', rotulo: T('Fora das campanhas (pela data de fechamento)', 'Outside campaigns (by close date)'), nome: x.origem, fechamentos: x.fechamentos, receita: x.receita }))];
+      ...fora.map((x) => ({ tipo_linha: 'fora', rotulo: T('Fora das campanhas (pela data de fechamento)', 'Outside campaigns (by close date)'), nome: x.origem, fechamentos: x.fechamentos, receita: x.receita })),
+      ...ignorados.map((a) => ({ tipo_linha: 'ignorado', rotulo: T('Ignorado pelo operador', 'Ignored by operator'),
+        nome: a.nome, gasto_ignorado: a.centavos / 100, datas_ignoradas: a.datas.map(diaBR).join(', ') }))];
     const comInv = (x) => x.tipo_linha === 'campanha' || x.tipo_linha === 'total';
     const recebido = comReceita ? diaBR(String(neg.recebido_em).slice(0, 10)) : '';
     btnCsv.hidden = btnPdf.hidden = false;
@@ -3569,7 +3632,9 @@ function abaCampanhas(projeto, per, n, feitas) {
       ['Retorno por 1 investido (ROAS)', (x) => csvNum(x.retorno), false, 'Return per 1 invested (ROAS)'],
       ['Taxa de fechamento (%)', (x) => x.taxa_fechamento == null ? '' : csvNum(100 * x.taxa_fechamento, 0), false, 'Win rate (%)'],
       ['Toques intermediários (negócios)', (x) => csvNum(x.assistidos?.negocios, 0), false, 'Middle touches (deals)'], ['Toques intermediários (receita)', (x) => csvNum(x.assistidos?.receita), false, 'Middle touches (revenue)'],
-      ['Base pequena (menos de 30)', pequenas, false, 'Small base (under 30)']] },
+      ['Base pequena (menos de 30)', pequenas, false, 'Small base (under 30)'],
+      [ignorados.length && 'Gasto ignorado', (x) => csvNum(x.gasto_ignorado), false, 'Ignored spend'],
+      [ignorados.length && 'Datas do gasto ignorado', (x) => x.datas_ignoradas, false, 'Ignored spend dates']] },
       T(`Campanhas · visão ${safra ? 'safra' : 'calendário'} · ${nomeToque}${d.periodo ? ` · ${diaBR(d.periodo.desde)} a ${diaBR(d.periodo.ate)}` : ''} · moeda ${MOEDA}` + `${cob.estado === 'completa' ? ' · origem das visitas completa' : cob.estado === 'parcial' ? ` · origem das visitas parcial (guardada desde ${diaBR(cob.desde)})` : cob.estado === 'desligada' ? ' · origem das visitas desligada' : ''}`
         + (!neg ? '' : !comReceita ? ' · nenhum negócio recebido do CRM' : ` · último negócio recebido ${recebido} · ${neg.completo ? 'período declarado completo' : 'período não declarado completo (receita observada)'} · fechados no período ${num(nc?.fechados ?? 0, 0)}, com origem medida ${num(nc?.medidos ?? 0, 0)}`),
         `Campaigns · ${safra ? 'cohort' : 'calendar'} view · ${nomeToque}${d.periodo ? ` · ${diaBR(d.periodo.desde)} to ${diaBR(d.periodo.ate)}` : ''} · currency ${MOEDA}` + `${cob.estado === 'completa' ? ' · visit sources complete' : cob.estado === 'parcial' ? ` · visit sources partial (stored since ${diaBR(cob.desde)})` : cob.estado === 'desligada' ? ' · visit sources off' : ''}`
@@ -3589,7 +3654,7 @@ function abaCampanhas(projeto, per, n, feitas) {
         return h('span', { className: 'cp-plat' }, h('strong', null, nome + ' '), h('span', { className: nivel }, (FAIXA_ICONE[nivel] ? FAIXA_ICONE[nivel] + ' ' : '') + txt));
       }), linkConfig(T('Gerenciar integrações', 'Manage integrations')));
     if (!linhas.length) {
-      corpo.replaceChildren(...[sincronia].filter(Boolean), nota, ...avisos, h('p', { className: 'vazio' },
+      corpo.replaceChildren(...[sincronia, notaLegado, controlesAnuncio, prova].filter(Boolean), nota, ...avisos, h('p', { className: 'vazio' },
         T('Nenhuma campanha cadastrada ainda. Cadastre em ', 'No campaigns yet. Add them in '), linkConfig(T('Configurações → Atribuição e investimento', 'Settings → Attribution and investment')), '.'), ...[tabSem, tabFora].filter(Boolean));
       return;
     }
@@ -3671,13 +3736,7 @@ function abaCampanhas(projeto, per, n, feitas) {
         card(T('Visitas com ação de contato', 'Visits with a contact action'), num(tot.contatos, 0)),
         card(T('Custo por contato', 'Cost per contact'), til(tot.custo_por_contato, tot.incerto?.custo_por_contato, moeda), tot.custo_por_contato == null && motivo(tot.investimento == null ? T('sem investimento lançado', 'no investment entered') : gastoFalta(tot) || gastoSemVinculo(tot) || tc?.estado === 'desconhecida' ? T('gasto não conferido', 'spend not checked') : T('sem contatos', 'no contacts'))),
         cartaoMaturacao),
-      tot.investimento_por_origem && h('details', { className: 'prova-investimento' },
-        h('summary', null, T('Origem, datas conferidas e total do investimento', 'Spend sources, checked dates, and total')),
-        h('p', null, T('O total do período soma as linhas por campanha e o investimento importado que aguarda vínculo.',
-          'The period total adds the campaign rows and imported spend awaiting a campaign match.')),
-        h('ul', null, linhas.map((c) => h('li', null, c.nome, ' · ', provaInvestimento(c),
-          ' · ', T('Dias conferidos: ', 'Checked dates: '),
-          datasConferidas(c.cobertura_investimento)?.map(diaBR).join(', ') || T('nenhum', 'none'))))),
+      prova,
       comReceita && d.reconciliacao_receita && h('p', { className: 'prova-receita' },
         referenciaReceita(d), ' ',
         T(`Campanhas cadastradas: ${moeda(d.reconciliacao_receita.campanhas)}. Sem campanha cadastrada: ${moeda(d.reconciliacao_receita.sem_campanha)}.`,
@@ -3745,7 +3804,7 @@ function abaCampanhas(projeto, per, n, feitas) {
       h('summary', null, T('Ver todos os números (visitas, contatos após o fim, taxa de fechamento, toques intermediários)', 'See all numbers (visits, contacts after end, win rate, middle touches)')),
       nota, tab, linhas.some((c) => c.rateado) && h('p', { className: 'dica nota-rateado' }, T('proporcional = parte do investimento que cai nos dias do período.', 'proportional = the share of investment allocated to the days in this period.')));
     for (const t of [simples, tab, tabSem, tabFora]) if (t) ordenavel(t.querySelector('table'));
-    corpo.replaceChildren(...[resumo, sincronia, ...avisos, (graficoIR || graficoRet) && h('div', { className: 'duas' }, graficoIR, graficoRet), cobertura, simples, detalhes, tabSem, tabFora].filter(Boolean));
+    corpo.replaceChildren(...[resumo, sincronia, notaLegado, controlesAnuncio, ...avisos, (graficoIR || graficoRet) && h('div', { className: 'duas' }, graficoIR, graficoRet), cobertura, simples, detalhes, tabSem, tabFora].filter(Boolean));
   }).catch((e) => {
     if (n !== seq || e.message === 'chave') return;
     delete feitas.campanhas;

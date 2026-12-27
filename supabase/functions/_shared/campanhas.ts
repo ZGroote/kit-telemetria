@@ -11,8 +11,8 @@ export async function tabelaCampanhas(db: Banco, projeto: string, desde: string,
   // tabela e cobertura do gasto no mesmo retrato do banco (auditoria R06): uma importação entre duas leituras juntava
   // investimento antigo com cobertura nova
   const { data: junto, error: ej } = await db.rpc('campanhas_com_cobertura', { p_projeto: projeto, p_desde: desde, p_ate: ate, p_visao: visao, p_toque: toque });
-  let t: Banco, cob: Banco = null, pendencias: Banco = [];
-  if (!ej) ({ tabela: t, cobertura: cob, pendencias_vinculo: pendencias = [] } = junto);
+  let t: Banco, cob: Banco = null, pendencias: Banco = [], ignorados: Banco = [], semCandidata: Banco = [];
+  if (!ej) ({ tabela: t, cobertura: cob, pendencias_vinculo: pendencias = [], ignorados = [], anuncios_sem_candidata: semCandidata = [] } = junto);
   else {
     // banco sem a migração 20261223 (ou erro dela): duas leituras, a cobertura ANTES. A importação lança e só depois
     // confere; então o dia que a cobertura já dá como conferido tem o valor gravado antes, e a tabela lida em seguida
@@ -26,7 +26,7 @@ export async function tabelaCampanhas(db: Banco, projeto: string, desde: string,
     t = data;
     if (t.investimentos?.some((x: { campanha: unknown }) => x.campanha === null)) cob = null;
   }
-  return { t, m: montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes, negocios: t.negocios, visao, toque, conflitos: t.conflitos }, t.investimentos ?? [], cob, pendencias) };
+  return { t, semCandidata, m: montarCampanhas(t.campanhas ?? [], { ...t.metricas, contatos_configurados: !!t.conversoes, negocios: t.negocios, visao, toque, conflitos: t.conflitos }, t.investimentos ?? [], cob, pendencias, ignorados) };
 }
 export async function alertasDeCampanha(db: Banco, projeto: string, hoje: string) {
   const DIAS = 30, ate = menosDias(hoje, 1), desde = menosDias(ate, DIAS - 1);

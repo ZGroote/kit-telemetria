@@ -101,7 +101,7 @@ export async function gastoGoogle(cliente: string, env: (k: string) => string | 
 }
 
 type Pendente = { conta: string; id: string; nome: string; valor: number; candidatos?: number[] };
-type GastoPendente = { externo: string; dia: string; centavos: number; candidatos: number[] };
+type GastoPendente = { externo: string; dia: string; centavos: number; candidatos: number[]; nome: string };
 // A chave espelha a PK de anuncio_vinculos dentro do projeto. A tupla preserva os limites de cada campo.
 const chaveAnuncio = (plataforma: Plataforma, conta: string, id: string) => JSON.stringify([plataforma, conta, id]);
 const chaveDestino = (conta: string, campanha: number) => JSON.stringify([conta, campanha]);
@@ -109,7 +109,8 @@ const chaveDestino = (conta: string, campanha: number) => JSON.stringify([conta,
 // Um lançamento por campanha do kit e dia na conta consultada. Vínculos existentes prevalecem e podem compartilhar
 // o destino. Para novos vínculos, cada destino aceita no máximo um ID externo por conta da plataforma.
 export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas: CampanhaKit[], lancamentos: Lancamento[], moeda: string,
-  vinculos: Vinculo[] = [], apelidos: { chave: string; campanha: number }[] = [], janela: { desde: string; ate: string } | null = null, conta?: string) {
+  vinculos: Vinculo[] = [], apelidos: { chave: string; campanha: number }[] = [], janela: { desde: string; ate: string } | null = null, conta?: string,
+  ignorados: ReadonlySet<string> = new Set<string>()) {
   const linhas = gastos.filter((g) => g.plataforma === plataforma && (!conta || g.conta === conta));
   const outra = linhas.map((g) => g.moeda).filter((m) => m && m !== moeda).sort()[0];
   const erro = outra ? `a conta de anúncios está em ${outra} e o projeto em ${moeda}`
@@ -130,29 +131,31 @@ export function planoAnuncios(plataforma: Plataforma, gastos: Gasto[], campanhas
   const anuncios = [...grupos.keys()].sort().map((chave) => {
     const dias = grupos.get(chave)!;
     const { conta, id } = dias[0];
+    const ignorado = ignorados.has(id);
     const nomes = [...new Set(dias.map((g) => g.nome).filter(Boolean))].sort();
     const salvo = ligado.get(chave);
-    const candidatos = salvo == null ? [...new Set(nomes.flatMap((nome) => {
+    const candidatos = salvo == null && !ignorado ? [...new Set(nomes.flatMap((nome) => {
       const r = resolverCampanha(nome, campanhas, apelidos);
       return r.campanha == null ? r.candidatos : [r.campanha];
     }))].sort((a, b) => a - b) : [];
     const destino = candidatos.length === 1 ? chaveDestino(conta, candidatos[0]) : null;
     if (destino != null) destinos.set(destino, (destinos.get(destino) ?? 0) + 1);
-    return { dias, conta, id, nome: nomes[0] ?? '', salvo, candidatos, destino };
+    return { dias, conta, id, nome: nomes[0] ?? '', salvo, candidatos, destino, ignorado };
   });
   const somas = new Map<string, number>(), semPar = new Set<string>(), casadas = new Set<number>();
   const vincular: { conta: string; externo: string; nome: string; campanha: number }[] = [], pendentes: Pendente[] = [];
-  for (const { dias, conta, id, nome, salvo, candidatos, destino } of anuncios) {
-    const c = salvo ?? (destino != null && destinos.get(destino) === 1 ? candidatos[0] : null);
+  for (const { dias, conta, id, nome, salvo, candidatos, destino, ignorado } of anuncios) {
+    const c = ignorado ? null : salvo ?? (destino != null && destinos.get(destino) === 1 ? candidatos[0] : null);
     if (c == null) {
       const porDia = new Map<string, number>();
       for (const g of dias) porDia.set(g.dia, (porDia.get(g.dia) ?? 0) + Math.round(g.valor * 100));
       let totalCentavos = 0;
       for (const dia of [...porDia.keys()].sort()) {
         const centavos = porDia.get(dia)!;
-        if (centavos !== 0) gastos_pendentes.push({ externo: id, dia, centavos, candidatos });
+        if (centavos !== 0) gastos_pendentes.push({ externo: id, dia, centavos, candidatos, nome });
         totalCentavos += centavos;
       }
+      if (ignorado) continue;
       const valor = totalCentavos / 100;
       if (valor > 0) semPar.add(nome || id);
       if (valor > 0 || candidatos.length) pendentes.push({ conta, id, nome, valor, ...(candidatos.length ? { candidatos } : {}) });
@@ -220,7 +223,8 @@ export async function importarAnuncios(db: Banco, projeto: string, hoje: string,
       const { desde } = janelaAnuncios(hoje, pend, inicios[0] ?? null);
       const gastos = plataforma === 'meta' ? await gastoMeta(contas.meta!.conta, contas.meta!.token, desde, ate, buscar)
         : await gastoGoogle(contas.google!.cliente, env, desde, ate, buscar);
-      const plano = planoAnuncios(plataforma, gastos, campanhas, lancamentos, moeda, vinculos, apelidos, { desde, ate }, conta);
+      const plano = planoAnuncios(plataforma, gastos, campanhas, lancamentos, moeda, vinculos, apelidos, { desde, ate }, conta,
+        new Set<string>(pend?.ignorados ?? []));
       if (plano.erro) { resultado[plataforma] = { erro: plano.erro }; continue; }
       // vínculo antes do lançamento: a próxima vez acha pelo ID, mesmo que o anúncio mude de nome
       for (const v of plano.vincular) {

@@ -221,7 +221,7 @@ Deno.serve(async (req) => {
       if (/projeto nao encontrado/i.test(msg)) return json({ erro: 'projeto não existe' }, 404);
       return /periodo invalido/i.test(msg) ? json({ erro: 'período inválido' }, 400) : json({ erro: 'falha ao consultar campanhas' }, 500);
     }
-    const { t, m: montado } = lido;
+    const { t, m: montado, semCandidata } = lido;
     // estado da importação dos anúncios (a aba Campanhas mostra se sincronizou); só lê com conta ligada, e falha aqui não derruba a tabela
     let anuncios = null;
     const contas = contasDoProjeto(projeto, ambiente);
@@ -234,7 +234,9 @@ Deno.serve(async (req) => {
     const { data: regra, error: er } = await db.from('projetos').select('atribuicao').eq('id', projeto).maybeSingle();
     if (er) console.error('atribuicao:', er.message);
     const metas = regra?.atribuicao?.conversoes;
-    return json({ periodo, moeda: t.moeda ?? 'BRL', ...montado, contatos_metas: er ? null : Array.isArray(metas) ? metas : [], anuncios });
+    return json({ periodo, moeda: t.moeda ?? 'BRL', ...montado, contatos_metas: er ? null : Array.isArray(metas) ? metas : [], anuncios,
+      ...(!leitura && semCandidata.length ? { anuncios_sem_candidata: semCandidata,
+        campanhas_para_anuncios: (t.campanhas ?? []).map(({ id, nome }: { id: number; nome: string }) => ({ id, nome })) } : {}) });
   }
 
   // ---- teste do webhook de alertas (Configurações → Alertas → Enviar teste) ----
@@ -279,10 +281,23 @@ Deno.serve(async (req) => {
     let b: Record<string, any>;
     try { b = await lerJson(); } catch (e) { return json({ erro: (e as Error).message === 'grande' ? 'corpo maior que 1 MB' : 'JSON inválido' }, 400); }
     // uma operação por POST: nada de salvar o prazo e depois falhar na campanha
-    const ops = ['atribuicao', 'guardar_atribuicao_dias', 'campanha', 'investimento', 'negocios_completo', 'anuncios_puxar', 'apelido', 'vinculo'].filter((k) => b && typeof b === 'object' && Object.hasOwn(b, k));
-    if (ops.length !== 1) return json({ erro: 'envie exatamente um de: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo, anuncios_puxar, apelido, vinculo' }, 400);
+    const permitidas = ['atribuicao', 'guardar_atribuicao_dias', 'campanha', 'investimento', 'negocios_completo', 'anuncios_puxar', 'apelido', 'vinculo', 'anuncio_decisao'];
+    const ops = permitidas.filter((k) => b && typeof b === 'object' && Object.hasOwn(b, k));
+    if (ops.length !== 1) return json({ erro: 'envie exatamente um de: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo, anuncios_puxar, apelido, vinculo, anuncio_decisao' }, 400);
     const quem = (x: unknown) => typeof x === 'string' && x.trim() && x.length <= 80 ? texto(x.trim(), 80) : null;
     const idCampanha = (x: unknown) => x === null || (typeof x === 'number' && Number.isSafeInteger(x) && x > 0);
+    if (ops[0] === 'anuncio_decisao') {
+      const a = b.anuncio_decisao, campanha = a?.campanha ?? null, por = quem(a?.por);
+      if (!a || !['meta', 'google'].includes(a.plataforma) || !['atribuir', 'ignorar', 'desfazer'].includes(a.acao)
+        || typeof a.referencia !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(a.referencia)
+        || !por || !idCampanha(campanha) || (a.acao === 'atribuir') !== (campanha !== null)) {
+        return json({ erro: 'decisão de anúncio inválida' }, 400);
+      }
+      const { error } = await db.rpc('anuncio_decidir', { p_projeto: id, p_plataforma: a.plataforma, p_conta: null,
+        p_externo: a.referencia, p_acao: a.acao, p_campanha: campanha, p_por: por });
+      if (error) return json({ erro: 'não foi possível salvar a decisão. Atualize Campanhas e tente novamente.' }, 400);
+      return json({ ok: true });
+    }
     // duas campanhas com a mesma chave: para qual vai a variante ({ valor, campanha } ou campanha null para desfazer)
     if (ops[0] === 'apelido') {
       const a = b.apelido;

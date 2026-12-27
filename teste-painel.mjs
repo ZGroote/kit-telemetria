@@ -73,7 +73,7 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt
       const desde = u.searchParams.get('desde') ? new Date(u.searchParams.get('desde')) : new Date(+ate - dias * 864e5);
       if (isNaN(+desde) || isNaN(+ate) || desde >= ate || +ate - +desde > 400 * 864e5) return json({ erro: 'período inválido' }, 400);
       const periodo = { desde: diaSP(desde), ate: diaSP(new Date(+ate - 1)) };
-      const base = typeof campanhasRoi === 'function' ? campanhasRoi(periodo) : campanhasRoi;
+      const base = typeof campanhasRoi === 'function' ? await campanhasRoi(periodo) : campanhasRoi;
       // servidor atual: sem cobertura_investimento na resposta de teste, o gasto está conferido; _antigo simula o anterior
       if (base?.total && !('cobertura_investimento' in base.total) && !base._antigo) {
         const ok = { estado: 'completa' };
@@ -111,6 +111,7 @@ async function abrir({ chave = 'k1', erro401 = false, url = PAINEL, locale = 'pt
       if (q.method() === 'GET') {
         return json({ atribuicao: atrib.atribuicao, guardar_atribuicao_dias: atrib.guardar_atribuicao_dias, campanhas: atrib.campanhas.map(campComContatos), investimentos: atrib.investimentos, negocios: atrib.negocios, identidade: atrib.identidade, anuncios: atrib.anuncios });
       }
+      if (corpo?.anuncio_decisao && atrib.decidirAnuncio) return json(await atrib.decidirAnuncio(corpo.anuncio_decisao));
       if (q.method() !== 'POST' || !corpo || typeof corpo !== 'object') return json({ erro: 'pedido inválido' }, 400);
       if (corpo.apelido || corpo.vinculo) { (atrib.decisoes ??= []).push(corpo); return json(corpo); }
       if (corpo.anuncios_puxar) {
@@ -2150,6 +2151,69 @@ for (const dia of [null, '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23',
   await aba(t.pg, 'Mapa de calor');
   assert.match(await t.pg.locator('.ql-contagem').textContent(), /cliques nesta página/, 'o mapa veio junto, como antes');
   await t.c.close();
+}
+// F6b: o navegador recebe os totais calculados pelo Kit num banco PGlite.
+{
+  const { fixtureF6b } = await import('./fixture-f6b.mjs');
+  const f = await fixtureF6b();
+  const t = await abrir();
+  t.definirCampanhas(f.ler);
+  t.atrib().decidirAnuncio = async ({ plataforma, referencia, acao, campanha, por }) => {
+    const { data, error } = await f.rpc('anuncio_decidir', { p_projeto: f.projeto, p_plataforma: plataforma, p_conta: null,
+      p_externo: referencia, p_acao: acao, p_campanha: campanha, p_por: por });
+    assert.ifError(error);
+    if (acao === 'atribuir') await f.importar();
+    return data;
+  };
+  try {
+    await entrar(t.pg);
+    await aba(t.pg, 'Campanhas');
+    const sec = t.pg.locator('.campanhas-roi');
+    const anuncio = sec.locator('li').filter({ hasText: f.nome });
+    const ignorar = anuncio.getByRole('button', { name: 'Ignorar', exact: true });
+    await ignorar.waitFor({ timeout: 5000 });
+    const prova = sec.locator('.prova-investimento');
+    const escopo = /todos os períodos.*gastos futuros/i;
+    const antes = await sec.textContent();
+    const referencia = (await f.ler()).anuncios_sem_candidata.find((a) => a.nome === f.nome).referencia;
+    const pedidos = () => t.pedidos.filter((p) => p.corpo?.anuncio_decisao).map((p) => p.corpo.anuncio_decisao);
+    assert.deepEqual(await anuncio.locator('option').allTextContents(), ['Escolha a campanha', f.nomeCampanha]);
+    assert.match(await sec.locator('.camp-simples').textContent(), /113,34/);
+    await t.pg.getByLabel('Quem decide').fill('Operador fictício');
+    await ignorar.click();
+    const ignorado = prova.locator('li').filter({ hasText: f.nome });
+    await ignorado.getByText(/ignorado pelo operador/).waitFor();
+    const linhaIgnorada = await ignorado.textContent();
+    const dataBR = f.dia.split('-').reverse().join('/');
+    assert.ok(linhaIgnorada.includes(dataBR));
+    assert.match(await sec.locator('.camp-simples').textContent(), /101,00/);
+    assert.deepEqual(pedidos().at(-1), { plataforma: 'meta', referencia, acao: 'ignorar', campanha: null, por: 'Operador fictício' });
+    const [csv] = await Promise.all([t.pg.waitForEvent('download'), sec.getByText('Exportar CSV').click()]);
+    const linhasCsv = readFileSync(await csv.path(), 'utf8').split(/\r?\n/);
+    const ignoradoCsv = linhasCsv.find((l) => l.includes(f.nome)) || '';
+    await t.pg.getByLabel('Quem decide').fill('Operador fictício');
+    await ignorado.getByRole('button', { name: 'Desfazer' }).click();
+    await ignorar.waitFor();
+    assert.equal(pedidos().at(-1).acao, 'desfazer');
+    await t.pg.getByLabel('Quem decide').fill('Operador fictício');
+    await anuncio.locator('select').selectOption(String(f.campanha));
+    await anuncio.getByRole('button', { name: 'Atribuir', exact: true }).click();
+    await ignorar.waitFor({ state: 'detached' });
+    assert.equal(pedidos().at(-1).acao, 'atribuir');
+    assert.equal(pedidos().at(-1).campanha, f.campanha);
+    const contabilizado = await f.ler();
+    assert.equal(contabilizado.campanhas[0].investimento, 112.34);
+    assert.equal(contabilizado.total.investimento, 113.34);
+    assert.match(await sec.locator('.camp-simples').textContent(), /112,34.*113,34/s);
+    assert.deepEqual({
+      R1_antes: escopo.test(antes), R1_ignorado: escopo.test(linhaIgnorada),
+      R2: /ignorado pelo operador/i.test(ignoradoCsv) && ignoradoCsv.includes('12,34') && ignoradoCsv.includes(dataBR),
+      R3: /sem nome.*ID externo.*não há nome/i.test(antes) && /\b101\b/.test(antes),
+    }, { R1_antes: true, R1_ignorado: true, R2: true, R3: true });
+  } finally {
+    await t.c.close();
+    await f.db.close();
+  }
 }
 // Identificação das campanhas: conflito de chave, anúncio sem par ou ambíguo, vínculos e histórico; decidir pede quem
 

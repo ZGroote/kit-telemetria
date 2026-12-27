@@ -438,6 +438,7 @@ type PeriodoNegocios = { configurado: boolean; recebido_em?: string | null; comp
 type PeriodoComCampanhas = { cobertura: CoberturaCampanhas; campanhas: MetricaCampanha[] | null; sem_campanha?: SemCampanha[] | null; contatos_configurados?: boolean; negocios?: PeriodoNegocios; visao?: 'safra' | 'calendario'; toque?: 'ultimo' | 'primeiro'; conflitos?: ConflitoCampanha[] | null };
 type InvestimentoCampanha = { campanha: number | string | null; valor: number | string; rateado: boolean };
 type GastoPendenteVinculo = { dia: string; centavos: number | string; candidatos: (number | string)[]; campanha_fora_janela?: number | null };
+type GastoIgnorado = { referencia: string; plataforma: string; nome: string; centavos: number; datas: string[]; por: string; em: string };
 const diasPendentesVinculo = (xs: GastoPendenteVinculo[]) => [...new Set(xs.map((x) => x.dia))].sort();
 const valorPendenteVinculo = (xs: GastoPendenteVinculo[]) => xs.reduce((s, x) => s + Number(x.centavos), 0) / 100;
 // duas campanhas com a mesma chave, sem decisão, e visitas do período que não foram para nenhuma (SQL campanhas_tabela)
@@ -477,7 +478,7 @@ const dinheiro = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 // - gasto observado não é gasto completo: retorno, custo por ganho e custo por contato só com todos os dias previstos
 //   da campanha conferidos (cobertura); sem a cobertura (null), nenhum deles. Um dia sem gasto só vale zero conferido.
 export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComCampanhas, investimentos: InvestimentoCampanha[], cobertura: CoberturaGasto[] | null = null,
-  gastosPendentes: GastoPendenteVinculo[] = []) {
+  gastosPendentes: GastoPendenteVinculo[] = [], ignorados: GastoIgnorado[] = []) {
   const coberturas = new Map((cobertura ?? []).map((x) => [String(x.campanha), x] as const));
   const pendentesPorCampanha = new Map<string, GastoPendenteVinculo[]>();
   for (const gasto of gastosPendentes) for (const id of gasto.candidatos) {
@@ -601,7 +602,7 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
   const investimentoPorOrigem = cobertura && linhas.every((x) => x.investimento_por_origem) ? {
     digitado: linhas.reduce((s, x) => s + Number(x.investimento_por_origem?.digitado ?? 0), 0),
     importado: linhas.reduce((s, x) => s + Number(x.investimento_por_origem?.importado ?? 0),
-      gastosPendentes.reduce((s, x) => s + Number(x.centavos), 0)),
+      gastosPendentes.reduce((s, x) => s + Number(x.centavos), 0) + ignorados.reduce((s, x) => s + Number(x.centavos), 0)),
   } : null;
   const coberturaTotal = { estado: (gastosPendentes.length ? 'pendente_vinculo' : conflitosGasto.length ? 'conflito' : cobs.some((x) => x.estado === 'desconhecida') ? 'desconhecida' : gastoTodo ? (previstosTotal ? 'completa' : 'sem_dias')
       : verificadosTotal ? 'parcial' : 'pendente') as EstadoGasto,
@@ -613,6 +614,7 @@ export function montarCampanhas(campanhas: CampanhaLinha[], periodo: PeriodoComC
     ...(foraJanela.size ? { fora_janela_importacao: [...foraJanela.values()],
       tem_pendencias_na_janela: gastosPendentes.some((p) => p.campanha_fora_janela == null) } : {}),
     ...(gastosPendentes.length ? { vinculos_pendentes: diasPendentesVinculo(gastosPendentes), valor_pendente_vinculo: valorPendenteVinculo(gastosPendentes) } : {}),
+    ...(ignorados.length ? { ignorados } : {}),
     campanhas_pendentes: linhas.filter((x) => !gastoConferido(x.cobertura_investimento)).map((x) => x.id) };
   const emConflito = linhas.filter((x) => x.identidade).map((x) => x.id);
   const invTotal = eficiencia && completa && semInvestimento === 0 && gastoTodo && !emConflito.length ? totalInvestimento : null;
@@ -712,7 +714,7 @@ const ERROS_EN: Record<string, string> = {
   'destino do webhook na rede interna: ligue WEBHOOK_REDE_INTERNA=1 no servidor para permitir': 'webhook destination is on the internal network: set WEBHOOK_REDE_INTERNA=1 on the server to allow it',
   'o webhook não aceitou o envio (confira o endereço)': 'the webhook rejected the request (check the URL)',
   'falha ao consultar atribuição': 'could not load attribution',
-  'envie exatamente um de: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo, anuncios_puxar, apelido, vinculo': 'send exactly one of: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo, anuncios_puxar, apelido, vinculo',
+  'envie exatamente um de: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo, anuncios_puxar, apelido, vinculo, anuncio_decisao': 'send exactly one of: atribuicao, guardar_atribuicao_dias, campanha, investimento, negocios_completo, anuncios_puxar, apelido, vinculo, anuncio_decisao',
   'nenhuma conta de anúncios configurada para este projeto (segredos META_ANUNCIOS ou GOOGLE_ANUNCIOS)': 'no ad account is set up for this project (META_ANUNCIOS or GOOGLE_ANUNCIOS secrets)',
   'falha ao puxar os anúncios': 'could not pull ad spend',
   'use { desde: AAAA-MM-DD, ate: AAAA-MM-DD } ou null': 'use { desde: YYYY-MM-DD, ate: YYYY-MM-DD } or null',
@@ -729,6 +731,8 @@ const ERROS_EN: Record<string, string> = {
   'apelido: informe valor, campanha (ou null para desfazer) e por': 'alias: enter value, campaign (or null to undo), and by',
   'apelido: a campanha precisa ter a mesma chave do valor': 'alias: the campaign must have the same key as the value',
   'não foi possível salvar a decisão': 'could not save the decision', 'não foi possível salvar o vínculo': 'could not save the link',
+  'decisão de anúncio inválida': 'invalid ad decision',
+  'não foi possível salvar a decisão. Atualize Campanhas e tente novamente.': 'could not save the decision. Refresh Campaigns and try again.',
   'vinculo: informe plataforma (meta ou google), externo, campanha (ou null para desligar) e por': 'link: enter platform (meta or google), external id, campaign (or null to unlink), and by', 'não foi possível salvar a campanha (confira os dados e a utm_campaign)': 'could not save the campaign (check the data and the utm_campaign)',
   'informe campanha, inicio e fim (AAAA-MM-DD)': 'enter campaign, start, and end (YYYY-MM-DD)', 'moeda deve ser o código ISO (ex.: BRL)': 'currency must be the ISO code (e.g. BRL)',
   'valor deve ser um número de 0 a 999.999.999.999,99 (arredondado a centavos)': 'value must be a number from 0 to 999,999,999,999.99 (rounded to cents)',

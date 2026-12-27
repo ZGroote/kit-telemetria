@@ -556,10 +556,11 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
   const chamadas = [];
   let atender;
   globalThis.Deno = {
-    env: { get: (k) => k === 'RELATORIO_CHAVE' ? 'ficticio-f5' : undefined },
+    env: { get: (k) => ({ RELATORIO_CHAVE: 'ficticio-f5', LEITURA_CHAVE: 'ficticio-f5:ficticio-leitura' })[k] },
     serve: (handler) => { atender = handler; },
-    banco: { rpc: async (nome) => {
+    banco: { rpc: async (nome, args) => {
       chamadas.push(nome);
+      if (nome === 'anuncio_decidir') return f.rpc(nome, args);
       return { data: {}, error: null };
     } },
   };
@@ -569,6 +570,8 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
       return proximo(especificador.startsWith('npm:@supabase/supabase-js@') ? modulo : especificador, contexto);
     },
   });
+  const { fixtureF6b } = await import('./fixture-f6b.mjs');
+  const f = await fixtureF6b('ficticio-f5');
   try {
     await import('./supabase/functions/relatorio/index.ts');
     for (const [mapa, esperada] of [['0', 'relatorio'], ['1', 'relatorio_mapa']]) {
@@ -579,9 +582,30 @@ for (const c of ['natal-2026-12-24', 'promo 11999998888', 'k3j9x0a1bqmif8zq2cxx7
       assert.equal((await atender(req)).status, 200);
       assert.deepEqual(chamadas, [esperada], `F5: RPCs de mapa=${mapa}`);
     }
+    const antes = await f.ler();
+    const referencia = antes.anuncios_sem_candidata.find((a) => a.nome === f.nome).referencia;
+    assert.equal(antes.total.investimento, 113.34);
+    const postarDecisao = (chave) => atender(new Request('https://ficticio.invalid/relatorio?projeto=ficticio-f5&atribuicao=1', {
+      method: 'POST', headers: { 'x-chave': chave, 'content-type': 'application/json' },
+      body: JSON.stringify({ anuncio_decisao: { plataforma: 'meta', referencia,
+        acao: 'ignorar', por: '  Operador fictício  ' } }),
+    }));
+    chamadas.length = 0;
+    assert.equal((await postarDecisao('')).status, 401);
+    assert.equal((await postarDecisao('ficticio-leitura')).status, 403);
+    assert.deepEqual(chamadas, []);
+    assert.equal((await f.ler()).total.investimento, 113.34);
+    assert.equal((await postarDecisao('ficticio-f5')).status, 200);
+    assert.deepEqual(chamadas, ['anuncio_decidir']);
+    const depois = (await f.ler()).total;
+    assert.deepEqual([depois.investimento, depois.investimento_por_origem.importado,
+      depois.cobertura_investimento.valor_pendente_vinculo], [101, 11334, 1]);
+    assert.deepEqual(depois.cobertura_investimento.ignorados.map((a) => [a.nome, a.centavos, a.datas, a.por]),
+      [[f.nome, 1234, [f.dia], 'Operador fictício']]);
   } finally {
     hooks.deregister();
     delete globalThis.Deno;
+    await f.db.close();
   }
   console.log('ok — F5: mapa=0 chama só relatorio, mapa=1 chama só relatorio_mapa');
 }

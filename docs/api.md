@@ -53,7 +53,10 @@ curl -H "x-chave: SUA-CHAVE" "https://SEU-ID.supabase.co/functions/v1/relatorio?
  (duas campanhas com a mesma chave de `utm_campaign` e visitas que não foram para nenhuma; o total lista em `campanhas_em_conflito`) e `contatos_metas` (as metas que o site conta como contato; servidor anterior não manda). Campos: README, seção 6, "Ler os dados por programa (API)". |
 
 Na resposta de campanhas, `investimento_por_origem` traz centavos digitados e importados. No total, o importado
-inclui `valor_pendente_vinculo` convertido em centavos. `cobertura_investimento.dias_campanha_verificados`
+é o gasto bruto observado, em centavos. Soma o importado das campanhas, `valor_pendente_vinculo` convertido
+em centavos e os centavos de `cobertura_investimento.ignorados`. Cada ignorado traz nome, datas do recorte,
+valor e a autoria e hora da decisão. `total.investimento` e o ROAS excluem o gasto ignorado.
+`cobertura_investimento.dias_campanha_verificados`
 conta os dias conferidos de cada campanha. No total, dois dias conferidos na mesma data em duas campanhas
 contam como dois dias de campanha. `datas_distintas_verificadas` lista cada data uma vez no recorte.
 `dias_verificados` e `verificados` continuam como aliases de compatibilidade dessas duas bases, respectivamente.
@@ -66,6 +69,18 @@ e acrescenta a receita declarada, de código sem origem e sem origem. O CRM info
 As pendências com vínculo decidido anteriores à janela de 90 dias aparecem em
 `cobertura_investimento.fora_janela_importacao`, com data, campanha e centavos. Continuam no gasto observado
 e ficam fora das próximas janelas automáticas.
+
+A aba Campanhas usa `anuncios_sem_candidata` e `campanhas_para_anuncios` para mostrar as opções ao dono.
+Quando uma pendência legada não tem nome gravado, a tela e a API mostram o ID externo porque não há nome
+para recuperar dessa linha. A prova preserva o rótulo disponível quando a decisão foi gravada.
+Com a chave completa, `POST ?projeto=...&atribuicao=1` recebe
+`{ "anuncio_decisao": { "plataforma": "meta", "referencia": "...", "acao": "ignorar", "por": "..." } }`.
+Use a referência exibida para o próprio projeto. A ação `atribuir` também requer `campanha` cadastrada no projeto
+e usa o fluxo de vínculo manual, com lançamento na próxima importação. A decisão vale para o anúncio inteiro,
+em todos os períodos, inclusive gastos futuros. O CSV de Campanhas declara o nome, o valor e as datas de cada
+ignorado no recorte. Para `desfazer`, use a referência do
+item em `ignorados`. A migração `20270106000000_decisoes_anuncios.sql` vem depois de
+`20270105000000_reconciliacao.sql` e antes de publicar o importador, o relatório e o painel da F6b.
 
 Os três filtros se combinam. As datas são em UTC: `03:00:00Z` é meia-noite em Brasília. Os dias de `por_dia` são
 contados no fuso da função `fuso()` do banco (Brasília, se você não mudou).
